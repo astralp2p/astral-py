@@ -1,0 +1,87 @@
+{
+  "Source": "astral-go 1259299911432779b2f47f2469520a8bdbb9a57d (main, PR #199): auth.Contract and auth.SignedContract written by WriteTo and json.Marshal. Issuer and Subject are secp256k1 G and 2G; ApprovalID is the ObjectID of string16 \"approval\".",
+  "Vectors": [
+    {
+      "Name": "contract_with_approval_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946",
+      "ID": "data1pfdfty9thtmxamw5engm7i5uhp3ac875rkcaezbt1qozopzzukont",
+      "JSON": {
+        "ApprovalID": "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg",
+        "ExpiresAt": "2030-01-01T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          },
+          {
+            "Action": "mod.user.swarm_membership_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "contract_without_approval_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d5000000",
+      "ID": "data1ki4x445ponpjyr54qbrxt8iq5mjr36wxruh6qejup4wrhesm6wjwf",
+      "JSON": {
+        "ApprovalID": null,
+        "ExpiresAt": "2030-01-01T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          },
+          {
+            "Action": "mod.user.swarm_membership_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "signed_contract_with_approval_id",
+      "Type": "mod.auth.signed_contract",
+      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946010461736e31000301020301066269703133370001aa",
+      "ID": "data1xbyua7kaqnzch6gn81hyz66kuhueixhd58po4yrgf5rk1doew6icw",
+      "JSON": {
+        "Contract": {
+          "ApprovalID": "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg",
+          "ExpiresAt": "2030-01-01T00:00:00Z",
+          "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "Permits": [
+            {
+              "Action": "mod.auth.see_objects_action",
+              "Constraints": null,
+              "Delegation": 2
+            },
+            {
+              "Action": "mod.user.swarm_membership_action",
+              "Constraints": null,
+              "Delegation": 0
+            }
+          ],
+          "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        },
+        "IssuerSig": {
+          "Data": "AQID",
+          "Scheme": "asn1"
+        },
+        "SubjectSig": {
+          "Data": "qg==",
+          "Scheme": "bip137"
+        }
+      }
+    }
+  ]
+}

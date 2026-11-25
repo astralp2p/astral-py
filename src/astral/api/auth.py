@@ -191,7 +191,7 @@ from ..object import Ack, Bundle
 from ..objectid import object_id
 from ..record import record, wire
 from ..spec import Primitive, Ptr, Slice, Spec
-from ..types import Duration, Identity, Nonce, Time
+from ..types import Duration, Identity, Nonce, ObjectID, Time
 from .base import ModuleClient
 
 __all__ = [
@@ -316,10 +316,22 @@ class Permit:
 class Contract:
     """An unsigned authorization grant from one identity to another.
 
-    Field order is the node's own: `Issuer`, `Subject`, `Permits`, `ExpiresAt`,
-    read from `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`
-    this session. The zero value's payload is fourteen bytes -- two nil flags, a
-    zero count, and eight bytes of timestamp.
+    Field order is astral-go's: `Issuer`, `Subject`, `Permits`, `ExpiresAt`,
+    `ApprovalID`. The first four were read from
+    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `ApprovalID`
+    is read at astral-go `12592999`, ahead of the pins: `api/auth/contract.go:30`
+    there appends `ApprovalID *astral.ObjectID` after `ExpiresAt`, and astrald
+    `787489bb` is the first astrald master commit whose `go.mod` requires it.
+    The zero value's payload is fifteen bytes -- two nil flags, a zero count,
+    eight bytes of timestamp, and `ApprovalID`'s nil flag.
+
+    `approval_id` names the approval the contract carries out: the entry ID of
+    the stored `mod.user.signed_approval`. It is `None` when the contract
+    carries out no approval, as with a membership the user key signs in a
+    ceremony. A contract encoded without the field, as astrald `6974d9e7`
+    writes it, does not decode here, and astral-go `12592999` refuses it the
+    same way: its own comment on the field says older contracts no longer
+    decode.
 
     A permit is `None` where the wire carried a nil element: `Permits` is
     `[]*Permit` in Go, whose elements each carry their own nil flag, so absence
@@ -336,6 +348,7 @@ class Contract:
     subject: Identity | None = wire("Subject", Ptr("identity"))
     permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
     expires_at: Time = wire("ExpiresAt", Primitive("time"))
+    approval_id: ObjectID | None = wire("ApprovalID", Ptr("object_id.sha256"))
 
     @property
     def expired(self) -> bool:

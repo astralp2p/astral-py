@@ -1,8 +1,9 @@
 """The `auth` module client, its four wire types, and the action field base.
 
-Three tiers in one file, and every Tier-A vector in it is bytes the node sent
-rather than bytes this SDK produced, so a round trip cannot agree with itself
-while disagreeing with `furry-bolt`:
+Three tiers in one file, and every Tier-A vector in it is bytes the node or
+astral-go wrote rather than bytes this SDK produced, so a round trip cannot
+agree with itself while disagreeing with them. The contract vectors are
+astral-go `12592999`'s, because `furry-bolt` predates `ApprovalID`:
 
 - **Tier A** pins the schema and the two embed rules. The node's own
   `astral.blueprint` for each of the three types is compared field for field
@@ -66,6 +67,7 @@ from astral.errors import (
     RangeError,
     RemoteError,
     RouteNotFound,
+    ShortRead,
 )
 from astral.errors import QueryTimeout
 from astral.object import Bundle
@@ -148,6 +150,38 @@ NODE_ZERO_JSON = {
         '{"Contract":null,"IssuerSig":null,"SubjectSig":null}'
     ),
 }
+
+# astral-go `12592999` appends `ApprovalID *astral.ObjectID` to `auth.Contract`
+# (`api/auth/contract.go:30` there), and `furry-bolt` predates it, so the
+# contract vectors above are the pre-ApprovalID form, which no longer decodes.
+# These are the same three values as astral-go `12592999` writes them: the
+# payload of `astral.BlueprintOf`, then `WriteTo` and `json.Marshal` of
+# `astral.New("mod.auth.contract")`, from a program linked against that commit.
+GO_CONTRACT_BLUEPRINT = (
+    "00116d6f642e617574682e636f6e7472616374000000050100064973737565721961"
+    "737472616c2e626c75657072696e742e7074725f7370656300086964656e74697479"
+    "0100075375626a6563741961737472616c2e626c75657072696e742e7074725f7370"
+    "656300086964656e746974790100075065726d6974731b61737472616c2e626c7565"
+    "7072696e742e736c6963655f73706563000f6d6f642e617574682e7065726d697401"
+    "00094578706972657341741f61737472616c2e626c75657072696e742e7072696d69"
+    "746976655f73706563000474696d6501000a417070726f76616c4944196173747261"
+    "6c2e626c75657072696e742e7074725f7370656300106f626a6563745f69642e7368"
+    "613235360000"
+)
+GO_CONTRACT_ZERO_BINARY = "000000000000a1b203eb3d1a000000"
+GO_CONTRACT_ZERO_JSON = (
+    '{"ApprovalID":null,"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,'
+    '"Permits":[],"Subject":null}'
+)
+
+
+def zero_binary(name: str) -> str:
+    """The zero payload the SDK must match: astral-go `12592999`'s for the
+    contract, the node's for the two types the field did not change."""
+    if name == "mod.auth.contract":
+        return GO_CONTRACT_ZERO_BINARY
+    return NODE_ZERO_BINARY[name]
+
 
 # Every action type on the node flattens its embedded `auth.Action`. Both
 # façades, captured the same way.
@@ -310,11 +344,29 @@ class BlueprintParityTest(unittest.TestCase):
     """
 
     def test_every_declaration_equals_the_node_s_own_blueprint(self):
-        for cls in (Contract, Permit, SignedContract):
+        for cls in (Permit, SignedContract):
             with self.subTest(type=cls.ASTRAL_TYPE):
                 raw = bytes.fromhex(NODE_BLUEPRINTS[cls.ASTRAL_TYPE])
                 theirs = blueprint.Blueprint.read_payload(object_reader(raw))
                 self.assertEqual(theirs, blueprint.of(cls))
+
+    def test_the_contract_declaration_equals_astral_go_s_blueprint(self):
+        raw = bytes.fromhex(GO_CONTRACT_BLUEPRINT)
+        theirs = blueprint.Blueprint.read_payload(object_reader(raw))
+        self.assertEqual(theirs, blueprint.of(Contract))
+        self.assertEqual(payload_bytes(theirs), raw)
+
+    def test_the_node_s_contract_blueprint_is_astral_go_s_without_approval_id(self):
+        """The only schema change is the appended field: the node's four
+        fields are astral-go `12592999`'s first four, in order."""
+        node = blueprint.Blueprint.read_payload(
+            object_reader(bytes.fromhex(NODE_BLUEPRINTS["mod.auth.contract"]))
+        )
+        go = blueprint.Blueprint.read_payload(
+            object_reader(bytes.fromhex(GO_CONTRACT_BLUEPRINT))
+        )
+        self.assertEqual(list(node.fields), list(go.fields)[:-1])
+        self.assertEqual(str(list(go.fields)[-1].name), "ApprovalID")
 
     def test_the_node_s_blueprint_re_encodes_byte_for_byte(self):
         """The vector is the node's bytes, so decode-then-encode is the identity
@@ -333,6 +385,7 @@ class BlueprintParityTest(unittest.TestCase):
                 ("Subject", Ptr("identity")),
                 ("Permits", Slice("mod.auth.permit")),
                 ("ExpiresAt", Primitive("time")),
+                ("ApprovalID", Ptr("object_id.sha256")),
             ],
         )
 
@@ -372,9 +425,17 @@ class ZeroValueTest(unittest.TestCase):
     def test_every_zero_payload_decodes_and_re_encodes(self):
         for cls in (Contract, Permit, SignedContract):
             with self.subTest(type=cls.ASTRAL_TYPE):
-                raw = bytes.fromhex(NODE_ZERO_BINARY[cls.ASTRAL_TYPE])
+                raw = bytes.fromhex(zero_binary(cls.ASTRAL_TYPE))
                 value = cls.read_payload(object_reader(raw))
                 self.assertEqual(payload_bytes(value), raw)
+
+    def test_the_node_s_pre_approval_id_zero_contract_is_refused(self):
+        """Fourteen bytes stop where `ApprovalID`'s nil flag should be, so the
+        decode runs out of input, as astral-go `12592999`'s does."""
+        raw = bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"])
+        self.assertEqual(raw + b"\x00", bytes.fromhex(GO_CONTRACT_ZERO_BINARY))
+        with self.assertRaises(ShortRead):
+            Contract.read_payload(object_reader(raw))
 
     def test_the_permit_and_signed_contract_zeros_are_this_sdk_s_too(self):
         """Three bytes each, and the SDK constructs the same value the node
@@ -390,18 +451,20 @@ class ZeroValueTest(unittest.TestCase):
         """astral-go's zero `Time` is Go's zero `time.Time`, year 1, whose
         `UnixNano()` overflows int64; the SDK's zero `time` is the Unix epoch.
         The first six bytes -- two nil flags and a zero permit count -- are
-        identical, and the eight that follow are the only difference."""
-        theirs = bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"])
+        identical, the eight that follow are the only difference, and the last
+        byte is `ApprovalID`'s nil flag in both."""
+        theirs = bytes.fromhex(GO_CONTRACT_ZERO_BINARY)
         mine = payload_bytes(Contract())
         self.assertEqual(len(theirs), len(mine))
         self.assertEqual(theirs[:6], mine[:6])
-        self.assertNotEqual(theirs[6:], mine[6:])
+        self.assertNotEqual(theirs[6:14], mine[6:14])
+        self.assertEqual(theirs[14:], mine[14:])
 
     def test_the_node_s_zero_timestamp_reads_as_the_instant_its_bytes_encode(self):
         """`a1b203eb3d1a0000` is what Go writes for year 1 and reads back as
         1754-08-30. The SDK reproduces the bytes and the instant, because the
         wire is int64 nanoseconds and that is the value on it."""
-        raw = bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"])
+        raw = bytes.fromhex(GO_CONTRACT_ZERO_BINARY)
         contract = Contract.read_payload(object_reader(raw))
         self.assertEqual(str(contract.expires_at), "1754-08-30T22:43:41.128654848Z")
 
@@ -436,7 +499,7 @@ class EmbedTest(unittest.TestCase):
         self.assertEqual(sorted(value), ["Contract", "IssuerSig", "SubjectSig"])
         self.assertEqual(
             sorted(value["Contract"]),
-            ["ExpiresAt", "Issuer", "Permits", "Subject"],
+            ["ApprovalID", "ExpiresAt", "Issuer", "Permits", "Subject"],
         )
 
     def test_the_embedded_contract_flattens_in_binary(self):
@@ -686,6 +749,97 @@ class SignedContractTest(unittest.TestCase):
         self.assertEqual(payload_bytes(SignedContract(contract=None))[0], 0x00)
 
 
+class ApprovalIdGoVectorTest(unittest.TestCase):
+    """`mod.auth.contract` and `mod.auth.signed_contract` as astral-go
+    `12592999` writes them, with `ApprovalID` set and nil.
+
+    `vectors/contract_approval_id.json` is pure data: a program linked against
+    astral-go `12592999` wrote each value with `WriteTo` and `json.Marshal` and
+    resolved its ObjectID; its `Source` names the values. Each payload must
+    decode, re-encode to the same bytes and hash to Go's ID, and each JSON
+    form must read back to the same payload.
+    """
+
+    GO_REV = "12592999"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = pathlib.Path(__file__).parent / "vectors" / "contract_approval_id.json"
+        cls.vectors = {v["Name"]: v for v in json.loads(path.read_text())["Vectors"]}
+
+    def decoded(self, name: str):
+        vector = self.vectors[name]
+        cls = default_blueprints().find(vector["Type"])
+        return cls.read_payload(object_reader(bytes.fromhex(vector["Payload"])))
+
+    def contract_of(self, name: str) -> Contract:
+        value = self.decoded(name)
+        return value.contract if isinstance(value, SignedContract) else value
+
+    def test_the_three_vectors_are_present(self):
+        self.assertEqual(
+            sorted(self.vectors),
+            [
+                "contract_with_approval_id",
+                "contract_without_approval_id",
+                "signed_contract_with_approval_id",
+            ],
+        )
+
+    def test_every_payload_decodes_and_re_encodes_byte_for_byte(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                self.assertEqual(payload_bytes(self.decoded(name)).hex(), vector["Payload"])
+
+    def test_every_object_id_is_go_s(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                self.assertEqual(str(object_id(self.decoded(name))), vector["ID"])
+
+    def test_approval_id_is_read_where_it_is_set_and_none_where_it_is_nil(self):
+        approval = ObjectID.parse(
+            "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg"
+        )
+        self.assertEqual(self.contract_of("contract_with_approval_id").approval_id, approval)
+        self.assertIsNone(self.contract_of("contract_without_approval_id").approval_id)
+        self.assertEqual(
+            self.contract_of("signed_contract_with_approval_id").approval_id, approval
+        )
+
+    def test_the_nil_and_set_forms_differ_in_the_last_field_alone(self):
+        """A nil `ApprovalID` is one `0x00`; a set one is `0x01` and the
+        40-byte ObjectID. Everything before it is the same bytes."""
+        with_id = bytes.fromhex(self.vectors["contract_with_approval_id"]["Payload"])
+        without = bytes.fromhex(self.vectors["contract_without_approval_id"]["Payload"])
+        self.assertEqual(without[-1:], b"\x00")
+        self.assertEqual(with_id[: len(without) - 1], without[:-1])
+        self.assertEqual(len(with_id), len(without) + 40)
+        self.assertEqual(with_id[len(without) - 1], 0x01)
+
+    def test_the_signed_contract_carries_both_signatures(self):
+        signed = self.decoded("signed_contract_with_approval_id")
+        self.assertTrue(signed.fully_signed)
+
+    def test_the_go_json_reads_back_to_the_go_payload_and_marshals_to_itself(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                value = jsoncodec.unmarshal(vector["Type"], vector["JSON"])
+                self.assertEqual(payload_bytes(value).hex(), vector["Payload"])
+                self.assertEqual(jsoncodec.marshal(self.decoded(name)), vector["JSON"])
+
+    def test_astral_go_appends_approval_id_after_expires_at(self):
+        """The citation in `Contract`'s docstring, read at astral-go
+        `12592999` rather than at the pin, which predates the field."""
+        try:
+            source = reference.read(reference.ASTRAL_GO, "api/auth/contract.go", self.GO_REV)
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        lines = source.splitlines()
+        self.assertIn("ApprovalID *astral.ObjectID", lines[30 - 1])
+        self.assertIn("ExpiresAt astral.Time", lines[18 - 1])
+        self.assertEqual(lines[31 - 1], "}")
+
+
 class DivergenceTest(unittest.TestCase):
     """Two places where this SDK and the node do not agree, both recorded.
 
@@ -701,6 +855,7 @@ class DivergenceTest(unittest.TestCase):
         which astral-go reads back as a nil slice, so the divergence is in the
         emission and not in the round trip."""
         self.assertIn('"Permits":[]', NODE_ZERO_JSON["mod.auth.contract"])
+        self.assertIn('"Permits":[]', GO_CONTRACT_ZERO_JSON)
         self.assertIsNone(jsoncodec.marshal(Contract())["Permits"])
         self.assertEqual(
             jsoncodec.unmarshal("mod.auth.contract", {"Permits": []}).permits, []
@@ -713,12 +868,8 @@ class DivergenceTest(unittest.TestCase):
         binary arrives as `a1b203eb3d1a0000` and decodes, because that is the
         wrapped int64 Go actually wrote."""
         with self.assertRaises(RangeError):
-            jsoncodec.unmarshal(
-                "mod.auth.contract", json.loads(NODE_ZERO_JSON["mod.auth.contract"])
-            )
-        Contract.read_payload(
-            object_reader(bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"]))
-        )
+            jsoncodec.unmarshal("mod.auth.contract", json.loads(GO_CONTRACT_ZERO_JSON))
+        Contract.read_payload(object_reader(bytes.fromhex(GO_CONTRACT_ZERO_BINARY)))
 
 
 # --- Tier B: the four ops, against the mock ------------------------------
@@ -1064,7 +1215,7 @@ class LiveAuthTest(live_support.LiveCase):
                     self.assertIsInstance(value, cls)
                     self.assertEqual(
                         payload_bytes(value).hex(),
-                        NODE_ZERO_BINARY[cls.ASTRAL_TYPE],
+                        zero_binary(cls.ASTRAL_TYPE),
                     )
         await self.assert_no_open_sockets()
 

@@ -118,9 +118,10 @@ from astral.errors import (
     ProtocolError,
     QueryTimeout,
     RemoteError,
+    ShortRead,
 )
 from astral.object import Bundle
-from astral.objectid import object_id
+from astral.objectid import object_id, object_id_of_bytes, preimage
 from astral.primitives import Uint64
 from astral.querystring import parse
 from astral.registry import default_blueprints
@@ -249,6 +250,10 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 # `astral.ResolveObjectID`. `info_claimed`'s contract is the one `furry-bolt`
 # signed, which the program decoded from that node's capture of `user.info`
 # before `State` and `Manager` existed; its manager is the secp256k1 base point.
+# `info_claimed` is astral-go `12592999`'s output instead: the same program read
+# `2481dd7a`'s JSON for it into `user.Info` and wrote the four forms, which adds
+# the contract's nil `ApprovalID`. Its `ContractID` is still the node's, the ID
+# of the contract as `furry-bolt` wrote it before `ApprovalID` existed.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     "info_fresh": (
         "0000000005667265736800",
@@ -275,38 +280,38 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
         "0000000401206d6f642e757365722e737761726d5f6d656d626572736869705f616374"
         "696f6e000001156d6f642e757365722e657870656c5f616374696f6e000101156d6f64"
         "2e757365722e61646f70745f616374696f6e000101146d6f642e757365722e696e666f"
-        "5f616374696f6e00011935f826fb049d74010461736e31004830460221008ff2ac7dab"
-        "887549f53049289582dbc9eeb0f35030bf3696e400588fc456e76d022100cacc8bfa2e"
-        "5be25063543a69aebb12ad2e6b58ebf5f6e2121b0c7d437df28c00010461736e310047"
-        "30450220057543b8ad4c959f8df427b4023ee63c207830c9de78665ffb56d2db76cf0a"
-        "240221008f061c31de5c022eac244054b76ccfbebf70ccc6ebf28cb9fd940e622f7893"
-        "a907636c61696d6564010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d9"
-        "59f2815b16f81798",
-        '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID"'
-        ':"data1zspxoximp6nh7wdpmkhg9fnuw4tj98h5ykhd15qub16mwx85d5w8z","Contract"'
-        ':{"Contract":{"ExpiresAt":"2027-07-26T19:41:11.017692532Z","Issuer":"03a'
-        '40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad652839f941d","Permit'
-        's":[{"Action":"mod.user.swarm_membership_action","Constraints":null,"Del'
-        'egation":0},{"Action":"mod.user.expel_action","Constraints":null,"Delega'
-        'tion":1},{"Action":"mod.user.adopt_action","Constraints":null,"Delegatio'
-        'n":1},{"Action":"mod.user.info_action","Constraints":null,"Delegation":1'
-        '}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df811'
-        '85bd7ae1"},"IssuerSig":{"Data":"MEYCIQCP8qx9q4h1SfUwSSiVgtvJ7rDzUDC/Npbk'
-        'AFiPxFbnbQIhAMrMi/ouW+JQY1Q6aa67Eq0ua1jr9fbiEhsMfUN98owA","Scheme":"asn1'
-        '"},"SubjectSig":{"Data":"MEUCIAV1Q7itTJWfjfQntAI+5jwgeDDJ3nhmX/tW0tt2zwo'
-        'kAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6k=","Scheme":"asn1"}},"St'
-        'ate":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce'
-        '28d959f2815b16f81798"}',
-        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAXs18H1W"
-        "3wudoNq1cN8op01FPz82BXBy26YZeXR59j3Q9wEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3"
-        "RF9gitZSg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAAEASBtb2Qu"
-        "dXNlci5zd2FybV9tZW1iZXJzaGlwX2FjdGlvbgAAARVtb2QudXNlci5leHBlbF9hY3Rpb24A"
-        "AQEVbW9kLnVzZXIuYWRvcHRfYWN0aW9uAAEBFG1vZC51c2VyLmluZm9fYWN0aW9uAAEZNfgm"
-        "+wSddAEEYXNuMQBIMEYCIQCP8qx9q4h1SfUwSSiVgtvJ7rDzUDC/NpbkAFiPxFbnbQIhAMrM"
-        "i/ouW+JQY1Q6aa67Eq0ua1jr9fbiEhsMfUN98owAAQRhc24xAEcwRQIgBXVDuK1MlZ+N9Ce0"
-        "Aj7mPCB4MMneeGZf+1bS23bPCiQCIQCPBhwx3lwCLqwkQFS3bM++v3DMxuvyjLn9lA5iL3iT"
-        "qQdjbGFpbWVkAQJ5vmZ++dy7rFWgYpXOhwsHApv82y3OKNlZ8oFbFvgXmA==",
-        "data16dmn1u7o6ipy7jhra8fqxtpouz1z37nni361c31i8h8uocjj7uxwn",
+        "5f616374696f6e00011935f826fb049d7400010461736e31004830460221008ff2ac7d"
+        "ab887549f53049289582dbc9eeb0f35030bf3696e400588fc456e76d022100cacc8bfa"
+        "2e5be25063543a69aebb12ad2e6b58ebf5f6e2121b0c7d437df28c00010461736e3100"
+        "4730450220057543b8ad4c959f8df427b4023ee63c207830c9de78665ffb56d2db76cf"
+        "0a240221008f061c31de5c022eac244054b76ccfbebf70ccc6ebf28cb9fd940e622f78"
+        "93a907636c61696d6564010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28"
+        "d959f2815b16f81798",
+        '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
+        'data1zspxoximp6nh7wdpmkhg9fnuw4tj98h5ykhd15qub16mwx85d5w8z","Contract":{'
+        '"Contract":{"ApprovalID":null,"ExpiresAt":"2027-07-26T19:41:11.017692532'
+        'Z","Issuer":"03a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad6528'
+        '39f941d","Permits":[{"Action":"mod.user.swarm_membership_action","Constr'
+        'aints":null,"Delegation":0},{"Action":"mod.user.expel_action","Constrain'
+        'ts":null,"Delegation":1},{"Action":"mod.user.adopt_action","Constraints"'
+        ':null,"Delegation":1},{"Action":"mod.user.info_action","Constraints":nul'
+        'l,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf9'
+        '4b6b54a3978df81185bd7ae1"},"IssuerSig":{"Data":"MEYCIQCP8qx9q4h1SfUwSSiV'
+        'gtvJ7rDzUDC/NpbkAFiPxFbnbQIhAMrMi/ouW+JQY1Q6aa67Eq0ua1jr9fbiEhsMfUN98owA'
+        '","Scheme":"asn1"},"SubjectSig":{"Data":"MEUCIAV1Q7itTJWfjfQntAI+5jwgeDD'
+        'J3nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6k=","Sche'
+        'me":"asn1"}},"State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce87'
+        '0b07029bfcdb2dce28d959f2815b16f81798"}',
+        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAXs18H1W3"
+        "wudoNq1cN8op01FPz82BXBy26YZeXR59j3Q9wEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9"
+        "gitZSg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAAEASBtb2QudXNlc"
+        "i5zd2FybV9tZW1iZXJzaGlwX2FjdGlvbgAAARVtb2QudXNlci5leHBlbF9hY3Rpb24AAQEVbW9"
+        "kLnVzZXIuYWRvcHRfYWN0aW9uAAEBFG1vZC51c2VyLmluZm9fYWN0aW9uAAEZNfgm+wSddAABB"
+        "GFzbjEASDBGAiEAj/KsfauIdUn1MEkolYLbye6w81AwvzaW5ABYj8RW520CIQDKzIv6LlviUGN"
+        "UOmmuuxKtLmtY6/X24hIbDH1DffKMAAEEYXNuMQBHMEUCIAV1Q7itTJWfjfQntAI+5jwgeDDJ3"
+        "nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6kHY2xhaW1lZAE"
+        "Ceb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5g=",
+        "data16f8r5s5kpisdxbugc4bw3tfoxkoci4fs383xbc8wfxch77s4t5jyp",
     ),
     "info_zero": (
         "000000000000",
@@ -330,6 +335,8 @@ LIVE_NEW_NODE_CONTRACT_BODY = bytes.fromhex(
 """`user.new_node_contract?user=<node>` on an unclaimed node at astrald
 `26bb51d5`, captured the same way. `user` is named because an unclaimed node has
 no user to default to; the node named itself, so issuer and subject are one."""
+
+
 
 LIVE_SWARM_STATUS_BODY = bytes.fromhex(
     "166d6f642e75736572732e737761726d5f6d656d6265720000002e"   # frame, 46 B
@@ -410,6 +417,35 @@ def frames_of(body: bytes) -> list[tuple[str, bytes]]:
         type_name = reader.string8()
         out.append((type_name, reader.raw(reader.uint32())))
     return out
+
+
+def with_nil_approval_id(body: bytes, expires_at: str) -> bytes:
+    """One captured frame as astral-go `12592999` writes the same value.
+
+    The captures predate `ApprovalID`, which astral-go `12592999` appends to
+    `auth.Contract` after `ExpiresAt` (`api/auth/contract.go:30` there), so
+    they no longer decode. A nil pointer is one `0x00`, so the derived form is
+    the capture with that byte after the contract's `ExpiresAt` and a frame
+    length one greater. It is derived, not captured: the signatures and the
+    node's `ContractID` still cover the bytes the node wrote.
+    """
+    (type_name, payload), = frames_of(body)
+    stamp = bytes.fromhex(expires_at)
+    if payload.count(stamp) != 1:  # pragma: no cover -- a fixture error
+        raise ValueError("ExpiresAt is not unique in the payload")
+    at = payload.index(stamp) + len(stamp)
+    payload = payload[:at] + b"\x00" + payload[at:]
+    name = type_name.encode()
+    return bytes([len(name)]) + name + len(payload).to_bytes(4, "big") + payload
+
+
+INFO_CLAIMED_BODY = with_nil_approval_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
+"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `ApprovalID`."""
+
+NEW_NODE_CONTRACT_BODY = with_nil_approval_id(
+    LIVE_NEW_NODE_CONTRACT_BODY, "1945d65912793c2a"
+)
+"""`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `ApprovalID`."""
 
 
 def frame_error(message: str) -> tuple[str, bytes]:
@@ -497,7 +533,7 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertEqual(payload_bytes(info), payload)
 
     def test_the_claimed_info_frame_decodes_to_a_typed_info(self):
-        info, _ = self.info(LIVE_INFO_CLAIMED_BODY)
+        info, _ = self.info(INFO_CLAIMED_BODY)
         self.assertEqual(info.state, STATE_CLAIMED)
         self.assertEqual(info.manager, LIVE_MANAGER)
         self.assertEqual(info.node_alias, "posh-whack")
@@ -512,18 +548,27 @@ class LiveCaptureTest(unittest.TestCase):
         `Info`, a `SignedContract`, a `Contract`, three `Permit` elements each
         with its own presence byte, two `Signature` pointers, then `State` and
         the `Manager` pointer."""
-        info, payload = self.info(LIVE_INFO_CLAIMED_BODY)
+        info, payload = self.info(INFO_CLAIMED_BODY)
         self.assertEqual(payload_bytes(info), payload)
 
     def test_the_node_s_contract_id_is_the_id_this_sdk_computes(self):
-        """`ContractID` is `astral.ResolveObjectID(contract)` on the node. The
-        SDK recomputing the same 40 bytes from the decoded object proves the
-        re-encoding is byte-exact, because a content hash has no slack."""
-        info, _ = self.info(LIVE_INFO_CLAIMED_BODY)
-        self.assertEqual(object_id(info.contract), info.contract_id)
+        """`ContractID` is `astral.ResolveObjectID(contract)` on the node, over
+        the contract as it wrote it, without `ApprovalID`. The SDK hashing the
+        same bytes gets the same 40, and the contract it encodes today, nil
+        `ApprovalID` included, has another ID: the field is in the hash."""
+        info, _ = self.info(INFO_CLAIMED_BODY)
+        stamp = bytes.fromhex("19549323c0d33653")
+        current = payload_bytes(info.contract)
+        captured = current.replace(stamp + b"\x00", stamp, 1)
+        self.assertEqual(
+            object_id_of_bytes(preimage(SignedContract.ASTRAL_TYPE, captured)),
+            info.contract_id,
+        )
+        self.assertNotEqual(object_id(info.contract), info.contract_id)
 
     def test_the_captured_contract_is_a_fully_signed_management_contract(self):
-        info, _ = self.info(LIVE_INFO_CLAIMED_BODY)
+        info, _ = self.info(INFO_CLAIMED_BODY)
+        self.assertIsNone(info.contract.contract.approval_id)
         self.assertTrue(info.contract.fully_signed)
         self.assertTrue(is_node_contract(info.contract.contract))
         self.assertEqual(
@@ -546,8 +591,14 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertEqual(len(result.token), 32)
         self.assertEqual(payload_bytes(result), payload)
 
+    def test_the_pre_approval_id_contract_capture_is_refused(self):
+        """The capture stops where `ApprovalID`'s nil flag belongs."""
+        (_, payload), = frames_of(LIVE_NEW_NODE_CONTRACT_BODY)
+        with self.assertRaises(ShortRead):
+            Contract.read_payload(object_reader(payload))
+
     def test_the_new_node_contract_frame_is_three_permits_and_re_encodes(self):
-        (type_name, payload), = frames_of(LIVE_NEW_NODE_CONTRACT_BODY)
+        (type_name, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
         self.assertEqual(type_name, Contract.ASTRAL_TYPE)
         contract = Contract.read_payload(object_reader(payload))
         self.assertEqual(
@@ -712,7 +763,7 @@ class InfoGoVectorTest(unittest.TestCase):
         claimed = self.value("info_claimed")
         self.assertEqual((claimed.state, claimed.manager), (STATE_CLAIMED, manager))
         self.assertEqual(claimed.node_alias, FURRY_BOLT_ALIAS)
-        self.assertEqual(object_id(claimed.contract), claimed.contract_id)
+        self.assertIsNone(claimed.contract.contract.approval_id)
 
     def test_state_and_manager_follow_the_four_older_fields(self):
         """Appended in Go field order: the claimed payload is the four older
@@ -1031,7 +1082,7 @@ class NodeContractHelperTest(unittest.TestCase):
         and this helper's three-permit form must be the same object but for
         the parties and the expiry. Compared against the contract astrald
         `26bb51d5` built."""
-        (_, payload), = frames_of(LIVE_NEW_NODE_CONTRACT_BODY)
+        (_, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
         live = Contract.read_payload(object_reader(payload))
         local = new_node_contract_local(
             live.issuer, live.subject, management_node=True
@@ -1235,7 +1286,7 @@ class UserCase(unittest.IsolatedAsyncioTestCase):
 class InfoOpTest(UserCase):
     """`user.info`: RR, one object, no `eos`."""
 
-    def info_frame(self, body: bytes = LIVE_INFO_CLAIMED_BODY) -> tuple[str, bytes]:
+    def info_frame(self, body: bytes = INFO_CLAIMED_BODY) -> tuple[str, bytes]:
         return frames_of(body)[0]
 
     @bounded()
