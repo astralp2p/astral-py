@@ -19,9 +19,14 @@ the pin here, re-read the module, update the prose -- instead of a surprise.
 to read one claim somewhere else. The pin governs every `path:line` in
 `astral/api/*.py` at once, so moving it is a re-read of the whole package.
 
-**No module passes `rev` today.** The SDK supports the node at the pins and no
+**One claim passes `rev`.** The SDK supports the node at the pins and no
 older one, so a claim about another revision has nowhere to live: every citation
-resolves at a pin or it is deleted. `rev` stays because a claim named in prose
+resolves at a pin or it is deleted. The exception is `mod.auth.contract`'s
+`ApprovalID`, which `test_api_auth.ApprovalIdGoVectorTest` reads at astral-go
+`12592999`: the field arrived there, after the pins, and changes every
+contract's bytes, so the SDK reads contracts as `12592999` writes them before
+the pins move. Moving the astral-go pin to `12592999` or later ends the
+exception. `rev` also stays because a claim named in prose
 and never read is prose no test can check, which is how `api/apphost.py` once
 carried a security note that had stopped being true.
 
