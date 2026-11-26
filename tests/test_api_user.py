@@ -2507,8 +2507,6 @@ class CitationTest(unittest.TestCase):
         ("mod/user/src/op_introduce.go", 59): "nodeID.IsEqual(mod.node.Identity()) || nodeID.IsEqual(ac.Issuer)",
         ("mod/user/src/op_introduce.go", 61): "}",
         ("mod/user/src/op_introduce.go", 70): "}",
-        ("mod/user/src/op_introduce.go", 80): "func (mod *Module) introduce(",
-        ("mod/user/src/op_introduce.go", 102): "}",
         ("mod/user/src/op_contract.go", 24): "func (mod *Module) OpContract(",
         ("mod/user/src/op_contract.go", 28): "if !mod.Nodes.IsLinked(q.Caller()) {",
         ("mod/user/src/op_contract.go", 37): "return ch.Send(ac)",

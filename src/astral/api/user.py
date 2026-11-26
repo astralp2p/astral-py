@@ -1101,13 +1101,14 @@ class User(ModuleClient):
         )
 
     async def introduce(self, node: Identity | str, **kw: Any) -> None:
-        """Push this node's active contract to `node`, then sync with it. RR,
-        one `ack`. **Mutates.**
+        """Offer this node's active contract to `node`'s SwarmState, then sync
+        with it. RR, one `ack`. **Mutates.**
 
-        `node` indexes the contract and so joins the local swarm of this node's
-        user; the sync carries the rest of the swarm
-        (`mod/user/src/op_introduce.go:80-102`). The `ack` arrives once the
-        push succeeded and the sync is scheduled, not when it finished.
+        `node` stores the membership in its SwarmState, so this node joins its
+        local swarm; the sync carries the rest of the swarm (astrald's
+        `introduce` in `mod/user/src/op_introduce.go` since G7). The `ack`
+        arrives once the push succeeded and the sync is scheduled, not when it
+        finished.
 
         Answers, in this order: `origin not allowed: network` for a network
         origin, `no active contract`, `unknown identity` when `node` does not
