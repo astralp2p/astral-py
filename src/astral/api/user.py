@@ -1,10 +1,8 @@
-"""`user.*` -- the swarm a node belongs to: membership, siblings, assets, bans.
+"""`user.*` -- the swarm a node belongs to: membership, siblings, bans.
 
-Tier 2 and the largest module of it: seventeen ops, eleven wire types,
-and the one op in the SDK whose stream ends with a **value** instead of a
-terminator. The ops other than `user.introduce` and `user.contract` are on
-the `shell.spec` registry of an isolated astrald built from `5f17900d`, each
-verified there, and the argument names and types were read out of
+Tier 2 and the largest module of it: twelve ops and eight wire types. The ops other than
+`user.introduce` and `user.contract` are on the `shell.spec` registry of an
+isolated astrald built from `5f17900d`, each verified there, and the argument names and types were read out of
 `routing.op_spec`. `user.introduce`
 and `user.contract` arrived later and are read from the sources at the pin
 alone (`mod/user/src/op_introduce.go:38`, `mod/user/src/op_contract.go:24`).
@@ -13,8 +11,7 @@ A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
 the **active contract**, and three ops here answer `no active contract` when
 there is none. The user's other nodes are **siblings**; the set of them is the **swarm**.
-An **asset** is an object ID the user's swarm keeps; an **expulsion** is an
-identity-level, irreversible ban.
+An **expulsion** is an identity-level, irreversible ban.
 
 **Op surface, and the shape each one declares** (design section 4.7; a shape is a
 per-op contract and is **not** discoverable from the wire):
@@ -22,8 +19,6 @@ per-op contract and is **not** discoverable from the wire):
 | Op | Mode | Answer | Effect |
 |---|---|---|---|
 | `user.accept_contract` | WA | `ack` \\| `error_message` | **mutates** |
-| `user.add_asset` | RR | `ack` | **mutates** |
-| `user.assets` | ST | `object_id.sha256` x n ++ `eos` | read-only |
 | `user.bootstrap` | WA | `mod.user.bootstrap_result` \\| `error_message` | **mutates** |
 | `user.expel` | RR | `mod.user.signed_expulsion` \\| `error_message` | **irreversible** |
 | `user.info` | RR | `mod.user.info` | read-only |
@@ -32,53 +27,30 @@ per-op contract and is **not** discoverable from the wire):
 | `user.list_expelled` | ST | `mod.user.signed_expulsion` x n ++ `eos` | read-only |
 | `user.list_siblings` | ST | `identity` x n ++ `eos` | read-only |
 | `user.new_node_contract` | RR | `mod.auth.contract` \\| `error_message` | read-only |
-| `user.remove_asset` | RR | `ack` | **mutates** |
 | `user.swarm_status` | ST | `mod.users.swarm_member` x n ++ `eos` | read-only |
-| `user.sync_assets` | ST+value | `mod.user.op_update` x n ++ `uint64`, **no `eos`** | read-only |
-| `user.sync_with` | RR | `ack` \\| `error_message` | **mutates** |
 | `user.derive_identity` | WA | `mod.user.derive_identity_result` \\| `error_message` | read-only |
 | `user.join` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 
-**`user.sync_assets` is the third streaming shape and the reason design section
-3.10 has one.** Zero or more `mod.user.op_update` objects, then a bare `uint64`
-that is the next unread height, then the close -- and **no `eos` at any point**
-(`astrald/mod/user/src/op_sync_assets.go:52`, the op's last statement). Every
-generic reader in this SDK terminates on `eos` or EOF, so `call()`, `collect()`
-and `async for` all block on this op until the responder closes. `sync_assets()`
-below is hand-written for it and returns an `AssetSync`, which is
-`(updates, next_height)`. Verified live twice: `user.sync_assets` answered
-`uint64(0)` and `user.sync_assets?start=7` answered `uint64(7)`, both terminated
-by EOF with `Stream.terminated_by == "eof"`.
-
-The height is the poll cursor. An empty answer echoes `start` back, so the same
-value re-polls safely (`op_sync_assets.go:38`); a non-empty answer is the highest
-row's height plus one (`op_sync_assets.go:49`).
-
-**Four ops end at `eos`, twelve end at a bare EOF, and one ends at a value.**
-`assets`, `list_expelled`, `list_siblings` and `swarm_status` each close with
-`ch.Send(&astral.EOS{})`; the nine RR ops and the three write-and-answer ops
-each send their objects and return; `sync_assets` is the value. Confirmed live for
-`assets`, `list_siblings` and `list_expelled` (`terminated_by == "eos"`, all
-three empty on this node) and for `new_node_contract` and `sync_assets`
-(`"eof"`). Nothing here waits for `eos` unconditionally.
+**Three ops end at `eos` and nine end at a bare EOF.**
+`list_expelled`, `list_siblings` and `swarm_status` each close with
+`ch.Send(&astral.EOS{})`; the six RR ops and the three write-and-answer ops
+each send their objects and return. Confirmed live for `list_siblings` and
+`list_expelled` (`terminated_by == "eos"`, both empty on this node) and for
+`new_node_contract` (`"eof"`). Nothing here waits for `eos` unconditionally.
 
 **Type names are singular for `mod.user.*` and plural for one of them.**
 `mod.users.swarm_member` carries the plural segment and `mod.user.info`,
-`mod.user.op_update`, `mod.user.expulsion`, `mod.user.signed_expulsion`,
-`mod.user.notification`, `mod.user.bootstrap_result`,
+`mod.user.expulsion`, `mod.user.signed_expulsion`,
+`mod.user.bootstrap_result`,
 `mod.user.derive_identity_result` and the three action types do not. The names are spelled literally, as design
 section 5.1 rule 6 requires; both spellings are on the live registry, verified
 this session through `objects.blueprints`.
 
-**`mod.user.op_update` is astral-go's.** `api/user/op_update.go` declares
-`OpUpdate`, and astrald sends it from `user.sync_assets`
-(`astrald/mod/user/src/op_sync_assets.go:43`). The field order below is the node's own, read from
-`objects.get_blueprint?type=mod.user.op_update` on `furry-bolt`: `Nonce nonce64`,
-`ObjectID *object_id.sha256`, `Removed bool`. The same query answered for
-`mod.user.info`, `mod.user.expulsion`, `mod.user.signed_expulsion`,
-`mod.user.notification` and `mod.users.swarm_member`, and every field order
-below is that answer; `mod.user.bootstrap_result`'s is the same query's answer
-on an isolated astrald built from `5f17900d`.
+The field order below is the node's own, read from
+`objects.get_blueprint?type=mod.user.info` on `furry-bolt`. The same query answered for
+`mod.user.expulsion`, `mod.user.signed_expulsion` and `mod.users.swarm_member`,
+and every field order below is that answer; `mod.user.bootstrap_result`'s is the
+same query's answer on an isolated astrald built from `5f17900d`.
 The
 action types are **refused** by that op -- `BlueprintFromType …Action: type
 auth.Action does not implement Object and is not a supported container` -- which
@@ -104,18 +76,15 @@ and the op's target (the node being expelled) are different nodes.
 `Nodes.new_link` names the same distinction the same way.
 
 **An empty target is the zero identity, and the node refuses it.**
-`user.expel` and `user.sync_with` tag `Identity string` with
+`user.expel` tags `Identity string` with
 `query:"required"`, and the tag tests that the key is present, not that it
 holds a value (`lib/routing/op.go` `checkRequired` at astral-go `1ec701ca`). An
 `identity=` carrying no value therefore reaches `Dir.ResolveIdentity("")`,
 which maps the empty string to the zero identity
-(`astrald/mod/dir/src/module.go:56`) rather than failing. Both ops test
-the identity they resolve and answer the zero identity with `zero identity`
-and a name that does not resolve with `unknown identity` (`op_expel.go`,
-`op_sync_with.go`).
-`user.add_asset` and `user.remove_asset` tag `ID *astral.ObjectID` required.
-Every one of those arguments is mandatory here and an empty name is refused
-client-side.
+(`astrald/mod/dir/src/module.go:56`) rather than failing. The op tests
+the identity it resolves and answers the zero identity with `zero identity`
+and a name that does not resolve with `unknown identity` (`op_expel.go`).
+The argument is mandatory here and an empty name is refused client-side.
 
 **`user.list_siblings`'s `zone` is inert on astrald `6974d9e7`.** It builds a
 context the op then never uses -- `mod.getSiblings()` takes none
@@ -124,28 +93,20 @@ names one, because a declared argument is the op's own statement of its
 interface, and the value is forwarded to the routing zone too, where it is not
 inert. Defect filed against astrald.
 
-**`user.sync_with` declares no `start` on astrald `6974d9e7`.** Its argument
-struct is an identity and an output format and nothing else, and the argument
-binder skips a key the op does not declare (`lib/query/editor.go`
-`Editor.SetMany` at astral-go `1ec701ca`), so a `start` sent there is accepted and
-ignored. `sync_with` therefore accepts no `start` and sends only `identity`.
-
 **Every refusal is an `error_message` after the op accepts.** No op here
 rejects a query; each surfaces as `RemoteError` with the node's text.
 `no active contract` (`ERR_NO_ACTIVE_CONTRACT`) answers `expel`,
 `list_expelled` and `swarm_status` on a node no user owns, and
 `node already claimed` (`ERR_ALREADY_CLAIMED`) answers `accept_contract`,
 `bootstrap` and `join` on a node one does. `unknown identity` and
-`zero identity` answer an unusable target on `expel` and `sync_with`.
+`zero identity` answer an unusable target on `expel`.
 `not permitted` answers an unauthorized caller on every op that authorizes, and
 on `bootstrap` and `join` a caller that is neither the node itself nor the
-manager. A database
-fault on `sync_assets`, `add_asset` or `remove_asset` is its own text.
-
+manager. 
 **Every read authorizes `mod.user.see_swarm_action` and every write
-`mod.user.admin_swarm_action`.** `info`, `assets`, `sync_assets`,
+`mod.user.admin_swarm_action`.** `info`,
 `list_siblings`, `list_expelled` and `swarm_status` ask the first, and
-`expel`, `add_asset`, `remove_asset` and `sync_with` ask the second.
+`expel` asks the second.
 The user and the swarm's members pass, and anyone else needs the permit.
 `new_node_contract` asks the first only when it defaults `user` to the
 node's user (`astrald/mod/user/src/op_new_node_contract.go:44-46`).
@@ -154,11 +115,11 @@ neither. Both authorizers refuse when
 the node has no active contract (`astrald/mod/user/src/authorizers.go:24-27,57`),
 so the order of the checks decides which text an unclaimed node answers:
 `list_expelled`, `swarm_status` and `expel` test the contract first
-and answer `no active contract`, while `assets`, `sync_assets` and
-`list_siblings` authorize first and answer `not permitted`. Verified on an
+and answer `no active contract`, while `list_siblings` authorizes first and
+answers `not permitted`. Verified on an
 isolated astrald built from `5f17900d`, unclaimed, with a session holding the
 node's token: `no active contract` from `list_expelled` and `swarm_status`,
-`not permitted` from `assets`, `sync_assets` and `list_siblings`. `info`
+`not permitted` from `list_siblings`. `info`
 authorizes only on a claimed node and answers the node state without an
 active contract (`mod/user/src/op_info.go:34-41`).
 
@@ -197,15 +158,6 @@ unclaimed node built from `5f17900d`: both texts, the second for
 `user=anyone`, and the same query with a real `user` named answers the
 contract.
 
-
-**`mod.user.notification` is sent and nothing receives it.** `AddAsset` and
-`RemoveAsset` push `Notification{Event: "assets"}` to every linked sibling
-(`astrald/mod/user/src/siblings.go:27`), and astrald's own object receiver has no
-case for the type (`mod/user/src/object_receiver.go` switches on
-`*auth.SignedContract`, `*user.SignedExpulsion` and `*events.Event` only), so the
-push is neither accepted nor rejected and the event triggers nothing. The type is
-declared here for decode completeness: an app that receives pushed objects meets
-it. Defect filed against astrald.
 
 **`user.bootstrap` claims an unclaimed node in one call.** The node derives the
 user's key from BIP-39 words along `m/1791'/0'/0'/0/0`, the path a Coldcard
@@ -273,23 +225,24 @@ stops landing.
 
 from __future__ import annotations
 
-from typing import Any, Final, NamedTuple, Sequence
+from typing import Any, Final, Sequence
 
 from .. import bip39, querystring
-from ..errors import BadArgument, BadArgumentType, ParseError, ProtocolError
+from ..errors import BadArgument, BadArgumentType, ProtocolError
 from ..object import Ack
 from ..objectid import object_id
-from ..primitives import String16, Uint64
+from ..primitives import String16
 from ..record import record, wire
 from ..spec import Primitive, Ptr, Spec
-from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
+# `Nonce` annotates the fields the action types inherit from `Action`; the
+# annotations are strings and resolve in this module's namespace.
+from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone  # noqa: F401
 from .auth import Action, Contract, SignedContract
 from .base import ModuleClient
 from .crypto import Signature
 
 __all__ = [
     "AdminSwarmAction",
-    "AssetSync",
     "BootstrapResult",
     "DEFAULT_CONTRACT_VALIDITY",
     "DeriveIdentityResult",
@@ -299,14 +252,10 @@ __all__ = [
     "ERR_JOIN_SELF",
     "ERR_NO_ACTIVE_CONTRACT",
     "ERR_REQUEST_DECLINED",
-    "EVENT_ASSETS",
     "Expulsion",
     "Info",
     "MINIMAL_CONTRACT_LENGTH",
-    "Notification",
     "OP_ACCEPT_CONTRACT",
-    "OP_ADD_ASSET",
-    "OP_ASSETS",
     "OP_BOOTSTRAP",
     "OP_CONTRACT",
     "OP_DERIVE_IDENTITY",
@@ -317,11 +266,7 @@ __all__ = [
     "OP_LIST_EXPELLED",
     "OP_LIST_SIBLINGS",
     "OP_NEW_NODE_CONTRACT",
-    "OP_REMOVE_ASSET",
     "OP_SWARM_STATUS",
-    "OP_SYNC_ASSETS",
-    "OP_SYNC_WITH",
-    "OpUpdate",
     "SeeSwarmAction",
     "STATE_CLAIMED",
     "STATE_FRESH",
@@ -335,8 +280,6 @@ __all__ = [
 # --- op names ------------------------------------------------------------
 
 OP_ACCEPT_CONTRACT: Final = "user.accept_contract"
-OP_ADD_ASSET: Final = "user.add_asset"
-OP_ASSETS: Final = "user.assets"
 OP_BOOTSTRAP: Final = "user.bootstrap"
 OP_CONTRACT: Final = "user.contract"
 OP_DERIVE_IDENTITY: Final = "user.derive_identity"
@@ -347,10 +290,7 @@ OP_JOIN: Final = "user.join"
 OP_LIST_EXPELLED: Final = "user.list_expelled"
 OP_LIST_SIBLINGS: Final = "user.list_siblings"
 OP_NEW_NODE_CONTRACT: Final = "user.new_node_contract"
-OP_REMOVE_ASSET: Final = "user.remove_asset"
 OP_SWARM_STATUS: Final = "user.swarm_status"
-OP_SYNC_ASSETS: Final = "user.sync_assets"
-OP_SYNC_WITH: Final = "user.sync_with"
 
 # --- the constants astrald fixes -----------------------------------------
 
@@ -388,13 +328,6 @@ unclaimed, never fresh (`mod/sys/src/state.go:39-40,52-54`).
 STATE_CLAIMED: Final = "claimed"
 """`Info.state` of a node with an active user contract (`api/user/info.go:18-19`)."""
 
-EVENT_ASSETS: Final = "assets"
-"""The only `mod.user.notification` event astrald sends.
-
-`AddAsset` and `RemoveAsset` push it (`astrald/mod/user/src/siblings.go:27`),
-and no other call site exists.
-"""
-
 # --- the error texts this module's ops answer with ------------------------
 #
 # Every one arrives as an `error_message` object and surfaces as `RemoteError`,
@@ -430,9 +363,7 @@ ERR_INTRODUCE_SELF: Final = "cannot introduce to self"
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
 _BOOL: Final[Spec] = Primitive("bool")
-_OBJECT_ID: Final[Spec] = Primitive("object_id.sha256")
 _STRING8: Final[Spec] = Primitive("string8")
-_UINT64: Final[Spec] = Primitive("uint64")
 _ZONE: Final[Spec] = Primitive("zone")
 
 
@@ -514,20 +445,6 @@ class SwarmMember:
     linked: bool = wire("Linked", Primitive("bool"))
 
 
-@record("mod.user.notification")
-class Notification:
-    """A sibling's announcement that something changed. One field: the event.
-
-    Pushed, never answered: `AddAsset` and `RemoveAsset` push one with
-    `event == "assets"` to every linked sibling
-    (`astrald/mod/user/src/siblings.go:27`). astrald's own receiver has no case
-    for the type, so nothing acts on it there; an app that serves
-    `objects.push` receives it and decides for itself.
-    """
-
-    event: str = wire("Event", Primitive("string8"))
-
-
 @record("mod.user.expulsion")
 class Expulsion:
     """The unsigned body of a ban: `issuer` bans `subject`, permanently.
@@ -592,27 +509,6 @@ class SignedExpulsion:
 
     expulsion: Expulsion | None = wire("Expulsion", Ptr("mod.user.expulsion"))
     issuer_sig: Signature | None = wire("IssuerSig", Ptr("mod.crypto.signature"))
-
-
-@record("mod.user.op_update")
-class OpUpdate:
-    """One row of the asset log: an object ID added, or removed.
-
-    The unit `user.sync_assets` streams. `removed` is the whole of the
-    semantics: `False` adds `object_id` to the user's assets, `True` removes
-    it. `nonce` is the row's identity in the log, which is what makes the
-    removal of a re-added object unambiguous -- astrald's reader calls
-    `RemoveAssetByNonce(nonce, object_id)`.
-
-    Declared here rather than imported: astral-go's `api/user` does not carry
-    the type. astrald defines it beside the op
-    (`astrald/mod/user/src/op_sync_assets.go`) and the live node knows it,
-    verified through `objects.get_blueprint`.
-    """
-
-    nonce: Nonce = wire("Nonce", Primitive("nonce64"))
-    object_id: ObjectID | None = wire("ObjectID", Ptr("object_id.sha256"))
-    removed: bool = wire("Removed", Primitive("bool"))
 
 
 @record("mod.user.bootstrap_result")
@@ -694,11 +590,11 @@ class DeriveIdentityResult:
 class AdminSwarmAction(Action):
     """Permission for the actor to change what the swarm is.
 
-    One action for every write in this module: `expel`, `add_asset`,
-    `remove_asset` and `sync_with`. `subject` names the node an op
-    expels or syncs with, and `object_id` the asset it adds or removes; an op
-    leaves unset the one it does not name, and the node evaluates neither yet
-    (`api/user/admin_swarm_action.go` at astral-go `1ec701ca`).
+    One action for the writes in this module that name a node: `expel` and
+    `introduce`. `subject` names that node, and `object_id` is carried unused: it named the asset
+    `add_asset` and `remove_asset` added or removed, and the node evaluates
+    neither field yet (`api/user/admin_swarm_action.go` at astral-go
+    `1ec701ca`, the pin this field is read at).
 
     The zero payload is eleven
     bytes, a nonce and three nil flags, verified against
@@ -722,7 +618,7 @@ class AdminSwarmAction(Action):
 class SeeSwarmAction(Action):
     """Permission for the actor to read what the swarm is.
 
-    One action for every read in this module: `info`, `assets`, `sync_assets`,
+    One action for every read in this module: `info`,
     `list_siblings`, `list_expelled` and `swarm_status`. Carries `auth.Action`'s
     two fields and nothing else, so the zero payload is nine bytes, verified
     against `objects.new?type=mod.user.see_swarm_action` on astrald `26bb51d5`.
@@ -734,37 +630,21 @@ class SeeSwarmAction(Action):
         return _unconstrained(constraints)
 
 
-class AssetSync(NamedTuple):
-    """`user.sync_assets`'s answer: the rows, and the cursor to poll from next.
-
-    A tuple, so `updates, next_height = await client.user.sync_assets()`
-    unpacks as design section 3.10 states, and named, so a caller that keeps
-    the whole thing can say which half it means.
-
-    `next_height` is the value to pass as the next `start`. It is `start`
-    itself when no row was found, so re-polling with it is safe and empty.
-    """
-
-    updates: list[OpUpdate]
-    next_height: int
-
-
 # --- the client -----------------------------------------------------------
 
 
 class User(ModuleClient):
-    """The `user` module's seventeen ops, over one `Client`.
+    """The `user` module's twelve ops, over one `Client`.
 
     Reached as `client.user`, a cached property built on first use;
     `User(client)` constructs the same object directly. The scaffolding and the
     `**kw` contract are `ModuleClient`'s.
 
-    Nine of the seventeen are read-only: `info`, `contract`, `assets`,
-    `sync_assets`, `list_siblings`, `list_expelled`, `swarm_status`,
-    `new_node_contract` and `derive_identity`. Of the other eight, `expel`,
-    `introduce`, `accept_contract`, `bootstrap` and `join` change who a node
-    belongs to, `add_asset`, `remove_asset` and `sync_with` change what it
-    holds, and `expel` is irreversible.
+    Seven of the twelve are read-only: `info`, `contract`, `list_siblings`,
+    `list_expelled`, `swarm_status`, `new_node_contract` and
+    `derive_identity`. The other five, `expel`, `introduce`,
+    `accept_contract`, `bootstrap` and `join`, change who a node belongs to,
+    and `expel` is irreversible.
     """
 
     __slots__ = ()
@@ -796,66 +676,6 @@ class User(ModuleClient):
         `not permitted`.
         """
         return self._expect(await self._c.call_one(OP_INFO, **kw), Info, OP_INFO)
-
-    async def assets(self, **kw: Any) -> list[ObjectID]:
-        """Every object ID in the user's asset set. ST, ends at `eos`.
-
-        Removed assets are excluded by the node. The set is the user's, not
-        this node's repository: an asset is a claim about what the swarm keeps,
-        and `objects.contains` is what answers whether the bytes are here.
-
-        Answers `not permitted` when the caller may not see the swarm, which on
-        a node with no active contract is every caller. Verified live on
-        `furry-bolt`, claimed: an `eos` and nothing else on a node with no
-        assets. Verified on an isolated astrald built from `5f17900d`,
-        unclaimed: `not permitted`.
-        """
-        return [
-            self._expect(obj, ObjectID, OP_ASSETS)
-            for obj in await self._c.call(OP_ASSETS, **kw)
-        ]
-
-    async def sync_assets(self, *, start: int = 0, **kw: Any) -> AssetSync:
-        """The asset log from `start`, and the next height. **No `eos`.**
-
-        The one op in the SDK whose stream ends with a value: zero or more
-        `mod.user.op_update` objects, then a bare `uint64`, then the close. The
-        generic readers all wait for a terminator that never comes, so this
-        method reads object by object and stops at the height
-        (design section 3.10).
-
-        `start` is a database height, not a time and not a count. Poll with the
-        `next_height` of the previous answer; an empty answer echoes `start`
-        back, so the same value re-polls safely.
-
-        The whole exchange is bounded by the one-shot budget `timeout` sets, so
-        a node that streams without ever sending the height costs the deadline
-        and not the rest of the process's life.
-
-        Answers `not permitted` when the caller may not see the swarm, which on
-        a node with no active contract is every caller, and the database's own
-        text on a fault; both arrive as `RemoteError`.
-        """
-        qs = querystring.build(
-            OP_SYNC_ASSETS,
-            self._encode(
-                {"start": _UINT64}, {"start": _height(start, OP_SYNC_ASSETS)}
-            ),
-        )
-        updates: list[OpUpdate] = []
-        async with self._one_shot(qs, kw) as (stream, budget):
-            while True:
-                obj = await stream.first(timeout=budget.remaining)
-                if obj is None:
-                    raise ProtocolError(
-                        f"{OP_SYNC_ASSETS}: the stream ended after "
-                        f"{len(updates)} update(s) with no height "
-                        f"({stream.terminated_by}); the op's last object is a "
-                        "bare uint64 and there is no eos"
-                    )
-                if isinstance(obj, Uint64):
-                    return AssetSync(updates, int(obj))
-                updates.append(self._expect(obj, OpUpdate, OP_SYNC_ASSETS))
 
     async def list_siblings(
         self, *, zone: Zone | int | str | None = None, **kw: Any
@@ -972,80 +792,6 @@ class User(ModuleClient):
         return self._expect(
             await self._c.call_one(qs, **kw), Contract, OP_NEW_NODE_CONTRACT
         )
-
-    # --- assets ---
-
-    async def add_asset(self, id: ObjectID | str, **kw: Any) -> None:  # noqa: A002
-        """Add one object ID to the user's assets. RR, one `ack`. **Mutates.**
-
-        The node writes a log row and pushes a `mod.user.notification` to every
-        linked sibling. A database failure is an `error_message` carrying the
-        database's text, and a partial object ID is answered
-        `astral.ErrPartialObjectID`'s text; both arrive as `RemoteError`.
-
-        Answers `not permitted` before anything is written when the caller may
-        not administer the swarm.
-
-        `id` is mandatory here, and astrald tags it required, so an absent one
-        is refused before the op runs rather than reaching the database as a
-        null object ID.
-        """
-        qs = querystring.build(
-            OP_ADD_ASSET,
-            self._encode({"id": _OBJECT_ID}, {"id": _object_id(id, OP_ADD_ASSET)}),
-        )
-        self._expect(await self._c.call_one(qs, **kw), Ack, OP_ADD_ASSET)
-
-    async def remove_asset(self, id: ObjectID | str, **kw: Any) -> None:  # noqa: A002
-        """Remove one object ID from the user's assets. RR, one `ack`.
-        **Mutates.**
-
-        Removal is a log row like the addition, so a later `sync_assets` sees a
-        `mod.user.op_update` with `removed=True` rather than a gap. The stored
-        bytes are untouched: this is the user's asset set, not a repository.
-
-        An unauthorized caller is answered `not permitted` and a database
-        failure with its own text, as on `add_asset`.
-        """
-        qs = querystring.build(
-            OP_REMOVE_ASSET,
-            self._encode(
-                {"id": _OBJECT_ID}, {"id": _object_id(id, OP_REMOVE_ASSET)}
-            ),
-        )
-        self._expect(await self._c.call_one(qs, **kw), Ack, OP_REMOVE_ASSET)
-
-    async def sync_with(self, node: Identity | str, **kw: Any) -> None:
-        """Pull the asset log from one sibling. RR, one `ack`. **Mutates.**
-
-        The node runs `sync_assets` against `node` over the network zone and
-        applies every row to its own database, then stores the next height in
-        its tree at `/mod/user/assets/<node>/next_height`. Long-running: the
-        `ack` arrives only after the whole exchange, and any failure in it is
-        an `error_message` rather than a rejection.
-
-        `node` travels under the wire key `identity`. The op resolves it
-        through the node's directory and answers a name that does not resolve
-        with `unknown identity`, and the zero identity with `zero identity`,
-        before it authorizes. This client
-        parses `node` locally as an identity and refuses a directory name --
-        unlike `expel` and `new_node_contract`, whose names it sends
-        for the node to resolve. `node` is mandatory here, and the op tags the
-        argument required.
-
-        **`sync_with` takes no `start`.** `syncAssets` takes the node and reads
-        the height out of the tree itself (`mod/user/src/op_sync_with.go:43`,
-        `mod/user/src/sync.go:31`), and the op declares no `start` at all, so
-        the binder would drop the key. Only `identity` is sent.
-        """
-        qs = querystring.build(
-            OP_SYNC_WITH,
-            self._encode(
-                {"identity": _STRING8},
-                {"identity": _identity(node, OP_SYNC_WITH).text()},
-            ),
-        )
-        self._expect(await self._c.call_one(qs, **kw), Ack, OP_SYNC_WITH)
 
     # --- the swarm ---
 
@@ -1326,29 +1072,6 @@ _param = ModuleClient._param
 """One parameter value, in its text form. `ModuleClient`'s, not a copy."""
 
 
-def _object_id(value: ObjectID | str, op: str) -> ObjectID:
-    """An `object_id.sha256` argument, naming the op that refused it."""
-    return ModuleClient._object_id(value, op)
-
-
-def _identity(value: Identity | str, op: str) -> Identity:
-    """An identity argument. 66 hex characters or `anyone`, never a name.
-
-    `user.sync_with` resolves this argument through the node's directory, so a
-    directory name would reach it. This client parses it locally as an identity
-    and refuses a name, whose error names the fix: resolve it first.
-    """
-    if isinstance(value, Identity):
-        return value
-    try:
-        return Identity.parse(value)
-    except ParseError as exc:
-        raise ParseError(
-            f"{op}: {value!r} is not an identity; this client parses this "
-            "argument as one and refuses a directory name -- resolve it first"
-        ) from exc
-
-
 def _name(value: Identity | str, op: str, key: str) -> str:
     """A name argument the node resolves: an alias, `localnode`, or a hex key.
 
@@ -1397,22 +1120,6 @@ def _targeted(op: str, node: Identity | str) -> str:
     return querystring.build(
         op, {"identity": _param(_STRING8, _name(node, op, "identity"))}
     )
-
-
-def _height(value: int, op: str) -> int:
-    """A `start` argument: a database height, non-negative and never a time.
-
-    The op is named in the failure, as every other refusal in this package
-    names it: two ops take a height and a message that says only `start` does
-    not say which one refused the value.
-    """
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise BadArgumentType(
-            f"{op}: start expects an int height, got {type(value).__name__}"
-        )
-    if value < 0:
-        raise BadArgument(f"{op}: start={value} is negative; a height is a uint64")
-    return value
 
 
 def _zone(value: Zone | int | str) -> Zone:
@@ -1466,8 +1173,6 @@ USER_TYPES: Final[Sequence[type]] = (
     DeriveIdentityResult,
     Expulsion,
     Info,
-    Notification,
-    OpUpdate,
     SeeSwarmAction,
     SignedExpulsion,
     SwarmMember,

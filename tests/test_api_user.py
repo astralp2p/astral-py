@@ -1,4 +1,4 @@
-"""The `user` module client: twenty-three ops, seventeen types, one non-`eos` stream.
+"""The `user` module client: twelve ops, eight types.
 
 Three tiers in one file, because the same claim is made at each and the three
 must agree:
@@ -6,10 +6,7 @@ must agree:
 - **Tier A** pins the wire on bytes nodes sent, captured through
   `Client.call_raw` or `Stream.read_bytes`, which hand back the response body
   unframed and so record exactly what the node wrote. From `furry-bolt`: a
-  `mod.users.swarm_member` followed by an `eos`, `user.assets`'s bare `eos`,
-  and `user.sync_assets`'s single `uint64` frame with **no** `eos` after it.
-  The last is the whole reason design section 3.10 names a third streaming
-  shape. From an unclaimed node at astrald `26bb51d5`: `user.new_node_contract`
+  `mod.users.swarm_member` followed by an `eos`. From an unclaimed node at astrald `26bb51d5`: `user.new_node_contract`
   answering the three-permit contract that replaced the four-permit one. From
   an unclaimed isolated astrald built from `5f17900d`: `user.derive_identity`
   and `user.bootstrap` answering the user the BIP-39 test words derive, read
@@ -17,12 +14,12 @@ must agree:
   with the default gate: `user.info` in each of the three node states, and
   `user.bootstrap` called by the manager. `mod.user.info` is also pinned
   against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
-- **Tier B** pins the seventeen ops against `MockApphost`: the query string each
+- **Tier B** pins the twelve ops against `MockApphost`: the query string each
   one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
   reaching a node that would read it as `anyone`.
 - **Tier C** runs the read-only ops against a real node. Nothing here mutates:
-  `expel`, `add_asset`, `remove_asset`, `sync_with`, `accept_contract`,
+  `expel`, `accept_contract`,
   `bootstrap` and `join` are exercised against the mock alone, and so is
   `derive_identity`.
 
@@ -47,7 +44,6 @@ import astral
 from astral.api.auth import Contract, Permit, SignedContract
 from astral.api.user import (
     AdminSwarmAction,
-    AssetSync,
     BootstrapResult,
     DEFAULT_CONTRACT_VALIDITY,
     DeriveIdentityResult,
@@ -56,14 +52,10 @@ from astral.api.user import (
     ERR_JOIN_SELF,
     ERR_NO_ACTIVE_CONTRACT,
     ERR_REQUEST_DECLINED,
-    EVENT_ASSETS,
     Expulsion,
     Info,
     MINIMAL_CONTRACT_LENGTH,
-    Notification,
     OP_ACCEPT_CONTRACT,
-    OP_ADD_ASSET,
-    OP_ASSETS,
     OP_BOOTSTRAP,
     OP_CONTRACT,
     OP_DERIVE_IDENTITY,
@@ -74,11 +66,7 @@ from astral.api.user import (
     OP_LIST_EXPELLED,
     OP_LIST_SIBLINGS,
     OP_NEW_NODE_CONTRACT,
-    OP_REMOVE_ASSET,
     OP_SWARM_STATUS,
-    OP_SYNC_ASSETS,
-    OP_SYNC_WITH,
-    OpUpdate,
     SeeSwarmAction,
     SignedExpulsion,
     SwarmMember,
@@ -110,7 +98,7 @@ from astral.primitives import Uint64
 from astral.querystring import parse
 from astral.registry import default_blueprints
 from astral.session import Session, flush_cancels
-from astral.types import Duration, Identity, Nonce, ObjectID, Time, Zone
+from astral.types import Duration, Identity, Time, Zone
 from astral.wire import Reader
 
 import live_support
@@ -314,15 +302,6 @@ LIVE_SWARM_STATUS_BODY = bytes.fromhex(
     "03656f7300000000"                                          # eos
 )
 
-LIVE_ASSETS_BODY = bytes.fromhex("03656f7300000000")
-"""`user.assets` on a node with no assets: one `eos` frame and nothing else."""
-
-LIVE_SYNC_ASSETS_BODY = bytes.fromhex("0675696e743634000000080000000000000000")
-"""`user.sync_assets` with no rows: one `uint64` frame, **and no `eos`**."""
-
-LIVE_SYNC_ASSETS_FROM_7 = bytes.fromhex("0675696e743634000000080000000000000007")
-"""`user.sync_assets?start=7`: the height echoed back, so re-polling is safe."""
-
 BOOTSTRAP_WORDS = " ".join(["abandon"] * 11 + ["about"])
 """The first BIP-39 test vector's mnemonic: a valid checksum, and public."""
 
@@ -368,13 +347,7 @@ OTHER = Identity.parse(
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 )
 
-OID = ObjectID.parse(
-    "data19kygic9q9ibq4ibaikrw9ci76kj6fs1jitxk6wjbwnkrezt8q5jk"
-)
-"""The reference ObjectID of `uint32(42)` (design section 2.7)."""
-
 ACK_FRAME = (ACK, b"")
-EOS_FRAME = (EOS, b"")
 
 
 def frames_of(body: bytes) -> list[tuple[str, bytes]]:
@@ -609,34 +582,11 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertIs(member.linked, False)
         self.assertEqual(payload_bytes(member), got[0][1])
 
-    def test_assets_ends_at_an_eos_with_no_object_before_it(self):
-        self.assertEqual(frames_of(LIVE_ASSETS_BODY), [EOS_FRAME])
-
-    def test_sync_assets_answers_a_bare_uint64_and_never_an_eos(self):
-        """The pin of design section 3.10's third shape. Every generic reader
-        in this SDK stops at `eos` or EOF; this op sends neither until the
-        responder closes, so a reader that waits for one waits for the close it
-        is itself supposed to perform."""
-        for body, expected in (
-            (LIVE_SYNC_ASSETS_BODY, 0),
-            (LIVE_SYNC_ASSETS_FROM_7, 7),
-        ):
-            with self.subTest(height=expected):
-                got = frames_of(body)
-                self.assertEqual([name for name, _ in got], ["uint64"])
-                self.assertEqual(
-                    int.from_bytes(got[0][1], "big"),
-                    expected,
-                    "the height is the next cursor; an empty answer echoes start",
-                )
-                self.assertNotIn(EOS, [name for name, _ in got])
-
 
 class RoundTripTest(unittest.TestCase):
     """The types no live op on this node populates, round-tripped synthetically.
 
-    `furry-bolt` holds no assets and has expelled nobody, so `op_update` and
-    `signed_expulsion` have no capture. Their field order is the node's own,
+    `furry-bolt` has expelled nobody, so `signed_expulsion` has no capture. Their field order is the node's own,
     read from `objects.get_blueprint` this session, and is asserted against the
     declaration in `BlueprintParityTest`.
     """
@@ -646,24 +596,6 @@ class RoundTripTest(unittest.TestCase):
         again = type(value).read_payload(object_reader(payload))
         self.assertEqual(again, value)
         self.assertEqual(payload_bytes(again), payload)
-
-    def test_an_op_update_round_trips(self):
-        self.assert_round_trips(
-            OpUpdate(nonce=Nonce(0x1122334455667788), object_id=OID, removed=True)
-        )
-
-    def test_an_op_update_carries_its_nonce_and_removal_flag_in_order(self):
-        update = OpUpdate(nonce=Nonce(1), object_id=OID, removed=False)
-        payload = payload_bytes(update)
-        self.assertEqual(payload[:8], (1).to_bytes(8, "big"))
-        self.assertEqual(payload[8], 1, "the ObjectID pointer's presence byte")
-        self.assertEqual(payload[-1], 0, "Removed is the last byte")
-
-    def test_a_removed_update_differs_from_an_added_one_in_one_byte(self):
-        added = payload_bytes(OpUpdate(nonce=Nonce(1), object_id=OID, removed=False))
-        removed = payload_bytes(OpUpdate(nonce=Nonce(1), object_id=OID, removed=True))
-        self.assertEqual(len(added), len(removed))
-        self.assertEqual(added[:-1], removed[:-1])
 
     def test_an_expulsion_round_trips(self):
         self.assert_round_trips(an_expulsion())
@@ -677,9 +609,6 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(
             payload_bytes(SignedExpulsion(expulsion=None, issuer_sig=None)), b"\x00\x00"
         )
-
-    def test_a_notification_round_trips(self):
-        self.assert_round_trips(Notification(event=EVENT_ASSETS))
 
     def test_a_bootstrap_result_round_trips(self):
         self.assert_round_trips(
@@ -840,11 +769,6 @@ class BlueprintParityTest(unittest.TestCase):
             ("State", "primitive:string8"),
             ("Manager", "ptr:identity"),
         ],
-        "mod.user.op_update": [
-            ("Nonce", "primitive:nonce64"),
-            ("ObjectID", "ptr:object_id.sha256"),
-            ("Removed", "primitive:bool"),
-        ],
         "mod.user.expulsion": [
             ("Issuer", "ptr:identity"),
             ("Subject", "ptr:identity"),
@@ -854,7 +778,6 @@ class BlueprintParityTest(unittest.TestCase):
             ("Expulsion", "ptr:mod.user.expulsion"),
             ("IssuerSig", "ptr:mod.crypto.signature"),
         ],
-        "mod.user.notification": [("Event", "primitive:string8")],
         "mod.users.swarm_member": [
             ("Identity", "ptr:identity"),
             ("Alias", "primitive:string8"),
@@ -948,9 +871,9 @@ class TypeRegistrationTest(unittest.TestCase):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 self.assertTrue(kind.ASTRAL_TYPE.startswith(("mod.user.", "mod.users.")))
 
-    def test_the_op_names_are_fifteen_the_registry_reports(self):
+    def test_the_op_names_are_ten_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
-        `5f17900d` answered each of these fifteen `user.*` names.
+        `5f17900d` answered each of these ten `user.*` names.
         `user.introduce` and `user.contract` arrived after that node; the
         census in `CitationTest` reads them at the pin."""
         names = sorted(
@@ -959,13 +882,11 @@ class TypeRegistrationTest(unittest.TestCase):
             if name.startswith("OP_") and isinstance(value, str)
             and value not in ("user.introduce", "user.contract")
         )
-        self.assertEqual(len(names), 15)
+        self.assertEqual(len(names), 10)
         self.assertEqual(
             names,
             [
                 "user.accept_contract",
-                "user.add_asset",
-                "user.assets",
                 "user.bootstrap",
                 "user.derive_identity",
                 "user.expel",
@@ -974,10 +895,7 @@ class TypeRegistrationTest(unittest.TestCase):
                 "user.list_expelled",
                 "user.list_siblings",
                 "user.new_node_contract",
-                "user.remove_asset",
                 "user.swarm_status",
-                "user.sync_assets",
-                "user.sync_with",
             ],
         )
 
@@ -1228,141 +1146,6 @@ class InfoOpTest(UserCase):
         self.assertIn(Info.ASTRAL_TYPE, str(caught.exception))
 
 
-class AssetsOpTest(UserCase):
-    """`user.assets`: ST, ends at `eos`."""
-
-    @bounded()
-    async def test_it_returns_the_object_ids(self):
-        api = await self.serving(
-            {
-                OP_ASSETS: Accept(
-                    objects=[("object_id.sha256", payload_bytes(OID))], eos=True
-                )
-            }
-        )
-        self.assertEqual(await api.assets(), [OID])
-        self.assertEqual(self.sent(), OP_ASSETS)
-
-    @bounded()
-    async def test_an_empty_asset_set_is_a_bare_eos(self):
-        api = await self.serving({OP_ASSETS: Accept(eos=True)})
-        self.assertEqual(await api.assets(), [])
-
-    @bounded()
-    async def test_a_wrong_element_type_is_a_protocol_error(self):
-        api = await self.serving({OP_ASSETS: Accept(objects=[ACK_FRAME], eos=True)})
-        with self.assertRaises(ProtocolError):
-            await api.assets()
-
-
-class SyncAssetsOpTest(UserCase):
-    """`user.sync_assets`: updates, then a bare `uint64`, and no `eos`."""
-
-    @staticmethod
-    def height(value: int) -> tuple[str, bytes]:
-        return ("uint64", value.to_bytes(8, "big"))
-
-    @staticmethod
-    def update(nonce: int, removed: bool = False) -> tuple[str, bytes]:
-        return (
-            OpUpdate.ASTRAL_TYPE,
-            payload_bytes(
-                OpUpdate(nonce=Nonce(nonce), object_id=OID, removed=removed)
-            ),
-        )
-
-    @bounded()
-    async def test_it_reads_to_the_height_and_stops_without_an_eos(self):
-        api = await self.serving(
-            {
-                f"{OP_SYNC_ASSETS}?start=0": Accept(
-                    objects=[self.update(1), self.update(2, removed=True)]
-                    + [self.height(3)],
-                    hold=True,
-                )
-            }
-        )
-        answer = await api.sync_assets()
-        self.assertIsInstance(answer, AssetSync)
-        self.assertEqual(answer.next_height, 3)
-        self.assertEqual([u.nonce for u in answer.updates], [Nonce(1), Nonce(2)])
-        self.assertEqual([u.removed for u in answer.updates], [False, True])
-        self.assert_no_faults()
-
-    @bounded()
-    async def test_the_answer_unpacks_as_the_pair_the_design_names(self):
-        api = await self.serving(
-            {f"{OP_SYNC_ASSETS}?start=0": Accept(objects=[self.height(0)], hold=True)}
-        )
-        updates, next_height = await api.sync_assets()
-        self.assertEqual(updates, [])
-        self.assertEqual(next_height, 0)
-
-    @bounded()
-    async def test_a_held_open_stream_still_returns_because_nothing_waits_for_eos(self):
-        """`hold=True` keeps the mock's connection open after the height, which
-        is what the node does until the op returns. A reader that waited for a
-        terminator would block here until the deadline."""
-        api = await self.serving(
-            {f"{OP_SYNC_ASSETS}?start=0": Accept(objects=[self.height(9)], hold=True)}
-        )
-        self.assertEqual((await api.sync_assets()).next_height, 9)
-
-    @bounded()
-    async def test_the_start_height_travels(self):
-        api = await self.serving(
-            {f"{OP_SYNC_ASSETS}?start=7": Accept(objects=[self.height(7)], hold=True)}
-        )
-        self.assertEqual((await api.sync_assets(start=7)).next_height, 7)
-        self.assertEqual(self.sent(), f"{OP_SYNC_ASSETS}?start=7")
-
-    @bounded()
-    async def test_a_stream_that_ends_with_no_height_is_a_protocol_error(self):
-        api = await self.serving({f"{OP_SYNC_ASSETS}?start=0": Accept()})
-        with self.assertRaises(ProtocolError) as caught:
-            await api.sync_assets()
-        self.assertIn("no height", str(caught.exception))
-
-    @bounded()
-    async def test_an_eos_before_the_height_is_reported_and_not_awaited(self):
-        """astrald sends no `eos` here. One arriving means the op changed shape,
-        which is a report and not a hang."""
-        api = await self.serving({f"{OP_SYNC_ASSETS}?start=0": Accept(eos=True)})
-        with self.assertRaises(ProtocolError):
-            await api.sync_assets()
-
-    @bounded()
-    async def test_an_object_that_is_neither_an_update_nor_a_height_is_reported(self):
-        api = await self.serving(
-            {f"{OP_SYNC_ASSETS}?start=0": Accept(objects=[ACK_FRAME], hold=True)}
-        )
-        with self.assertRaises(ProtocolError) as caught:
-            await api.sync_assets()
-        self.assertIn(OpUpdate.ASTRAL_TYPE, str(caught.exception))
-
-    @bounded()
-    async def test_an_error_message_surfaces_as_a_remote_error(self):
-        api = await self.serving(
-            {f"{OP_SYNC_ASSETS}?start=0": Accept(objects=[frame_error("db error")])}
-        )
-        with self.assertRaises(RemoteError):
-            await api.sync_assets()
-
-    @bounded()
-    async def test_a_negative_height_never_reaches_the_node(self):
-        api = await self.serving({OP_SYNC_ASSETS: Accept()})
-        with self.assertRaises(BadArgument):
-            await api.sync_assets(start=-1)
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_height_that_is_not_an_int_never_reaches_the_node(self):
-        api = await self.serving({OP_SYNC_ASSETS: Accept()})
-        with self.assertRaises(BadArgumentType):
-            await api.sync_assets(start="7")  # type: ignore[arg-type]
-        self.assertEqual(self.mock.queries, [])
-
-
 class ListSiblingsOpTest(UserCase):
     """`user.list_siblings`: ST, `eos`, and the one zone argument."""
 
@@ -1516,101 +1299,6 @@ class NewNodeContractOpTest(UserCase):
         )
         with self.assertRaises(RemoteError):
             await api.new_node_contract(user="x")
-
-
-class AssetOpTest(UserCase):
-    """`user.add_asset` and `user.remove_asset`: RR, one `ack`, one argument."""
-
-    @bounded()
-    async def test_add_sends_the_object_id_and_reads_the_ack(self):
-        api = await self.serving(
-            {f"{OP_ADD_ASSET}?id={OID}": Accept(objects=[ACK_FRAME])}
-        )
-        self.assertIsNone(await api.add_asset(OID))
-        self.assertEqual(self.sent(), f"{OP_ADD_ASSET}?id={OID}")
-
-    @bounded()
-    async def test_remove_sends_the_object_id_and_reads_the_ack(self):
-        api = await self.serving(
-            {f"{OP_REMOVE_ASSET}?id={OID}": Accept(objects=[ACK_FRAME])}
-        )
-        self.assertIsNone(await api.remove_asset(str(OID)))
-        self.assertEqual(self.sent(), f"{OP_REMOVE_ASSET}?id={OID}")
-
-    @bounded()
-    async def test_the_id_is_always_sent_because_the_op_requires_it(self):
-        """astrald tags `ID` required, so an omitted argument is refused before
-        the op runs. The argument is mandatory here and no query leaves."""
-        api = await self.serving({OP_ADD_ASSET: Accept(objects=[ACK_FRAME])})
-        with self.assertRaises(TypeError):
-            await api.add_asset()  # type: ignore[call-arg]
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_value_that_is_not_an_object_id_never_reaches_the_node(self):
-        api = await self.serving({OP_ADD_ASSET: Accept(objects=[ACK_FRAME])})
-        with self.assertRaises(ParseError) as caught:
-            await api.add_asset("not-an-object-id")
-        self.assertIn(OP_ADD_ASSET, str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_database_failure_arrives_as_a_remote_error(self):
-        """`op_add_asset.go` accepts first and answers a database failure with
-        its text, so the failure is a `RemoteError`."""
-        api = await self.serving(
-            {f"{OP_ADD_ASSET}?id={OID}": Accept(objects=[frame_error("database is locked")])}
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.add_asset(OID)
-        self.assertEqual(caught.exception.message, "database is locked")
-
-
-class SyncWithOpTest(UserCase):
-    """`user.sync_with`: RR, one `ack`, an identity argument."""
-
-    @bounded()
-    async def test_it_sends_the_identity_alone(self):
-        """`start` is undeclared on astrald `6974d9e7`, and the node reads the
-        height out of its own tree."""
-        query = f"{OP_SYNC_WITH}?identity={FURRY_BOLT.text()}"
-        api = await self.serving({query: Accept(objects=[ACK_FRAME])})
-        self.assertIsNone(await api.sync_with(FURRY_BOLT))
-        self.assertEqual(self.sent(), query)
-        self.assertNotIn("start", self.params()[1])
-
-    @bounded()
-    async def test_it_accepts_no_start_keyword(self):
-        """`start` is undeclared on astrald `6974d9e7`, so naming one is a
-        `TypeError` and nothing reaches the node."""
-        api = await self.serving({OP_SYNC_WITH: Accept(objects=[ACK_FRAME])})
-        with self.assertRaises(TypeError):
-            await api.sync_with(FURRY_BOLT, start=12)
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_directory_name_never_reaches_the_node(self):
-        """This client parses the argument as an identity and names the fix.
-        The op resolves a name here and answers one that does not resolve with
-        `unknown identity`, so a directory name would travel; refusing it locally is this
-        client's choice and the error says to resolve it first."""
-        api = await self.serving({OP_SYNC_WITH: Accept(objects=[ACK_FRAME])})
-        with self.assertRaises(ParseError) as caught:
-            await api.sync_with(FURRY_BOLT_ALIAS)
-        self.assertIn("resolve it first", str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_an_error_message_surfaces_as_a_remote_error(self):
-        """`syncAssets` returns `ErrNoActiveContract` as an object on the
-        stream, not as a rejection: the op accepts before it runs."""
-        query = f"{OP_SYNC_WITH}?identity={FURRY_BOLT.text()}"
-        api = await self.serving(
-            {query: Accept(objects=[frame_error("no active contract")])}
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.sync_with(FURRY_BOLT)
-        self.assertEqual(caught.exception.message, "no active contract")
 
 
 class ExpelOpTest(UserCase):
@@ -2085,8 +1773,8 @@ class UserPlumbingTest(UserCase):
 
     @bounded()
     async def test_query_keywords_reach_the_client(self):
-        api = await self.serving({OP_ASSETS: Accept(eos=True)})
-        await api.assets(caller=FURRY_BOLT, target=OTHER, filters=["localnode"])
+        api = await self.serving({OP_LIST_SIBLINGS: Accept(eos=True)})
+        await api.list_siblings(caller=FURRY_BOLT, target=OTHER, filters=["localnode"])
         query = self.mock.queries[0]
         self.assertEqual(query.caller, FURRY_BOLT)
         self.assertEqual(query.target, OTHER)
@@ -2104,8 +1792,8 @@ class UserPlumbingTest(UserCase):
 
     @bounded()
     async def test_every_op_closes_its_stream(self):
-        api = await self.serving({OP_ASSETS: Accept(eos=True)})
-        await api.assets()
+        api = await self.serving({OP_LIST_SIBLINGS: Accept(eos=True)})
+        await api.list_siblings()
         self.assertEqual(api.client.live_streams, 0)
 
     @bounded()
@@ -2135,12 +1823,12 @@ async def _send_error_msg(conn: MockConn) -> None:
 class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
-    Seven of the twenty-one ops are safe to run: `assets`, `list_siblings`,
-    `list_expelled`, `swarm_status`, `sync_assets`, `info` and
+    Five of the twelve ops are safe to run: `list_siblings`,
+    `list_expelled`, `swarm_status`, `info` and
     `new_node_contract`, the last of which constructs and returns without
-    signing or storing. The other fourteen change who a node belongs to, what
-    it holds or who decides, or derive from secret words, and are exercised
-    against the mock alone.
+    signing or storing. The other seven change who a node belongs to or who
+    decides, or derive from secret words, and are exercised against the mock
+    alone.
 
     Whether the node under test is claimed is not this SDK's to decide, so the
     tier asks: `Info.state` from `user.info`, which answers in every state, is
@@ -2190,36 +1878,14 @@ class LiveUserTest(live_support.LiveCase):
             api = client.user
             if await self.unclaimed(client):
                 for read, message in (
-                    (api.assets, "not permitted"),
                     (api.list_siblings, "not permitted"),
                     (api.list_expelled, ERR_NO_ACTIVE_CONTRACT),
                 ):
                     with self.subTest(op=read.__name__):
                         await self.assert_refused(read, message)
             else:
-                self.assertIsInstance(await api.assets(), list)
                 self.assertIsInstance(await api.list_siblings(), list)
                 self.assertIsInstance(await api.list_expelled(), list)
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_sync_assets_returns_a_height_and_never_waits_for_an_eos(self):
-        """The gate of design step 13. The op sends no `eos` at all, so a
-        client that waits for one hangs; this returns. An unclaimed node
-        refuses it before the stream opens, and that refusal is asserted
-        instead."""
-        async with await self.client() as client:
-            if await self.unclaimed(client):
-                await self.assert_refused(client.user.sync_assets, "not permitted")
-            else:
-                answer = await client.user.sync_assets()
-                self.assertIsInstance(answer, AssetSync)
-                self.assertIsInstance(answer.next_height, int)
-                self.assertGreaterEqual(answer.next_height, 0)
-                # An empty answer echoes `start`, so re-polling is safe and empty.
-                again = await client.user.sync_assets(start=answer.next_height)
-                self.assertEqual(again.next_height, answer.next_height)
-                self.assertEqual(again.updates, [])
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
@@ -2364,16 +2030,11 @@ class CitationTest(unittest.TestCase):
     """
 
     ASTRALD_LINES = {
-        ("mod/user/src/op_sync_assets.go", 52): "return ch.Send(&height)",
-        ("mod/user/src/op_sync_assets.go", 38): "height = args.Start",
-        ("mod/user/src/op_sync_assets.go", 49): "height++",
         ("mod/user/src/op_list_siblings.go", 27): "IncludeZone(args.Zone)",
         ("mod/user/module.go", 23): "MinimalContractLength = time.Hour",
         ("mod/user/module.go", 27): "DefaultContractValidity = 365 * 24 * time.Hour",
         ("mod/user/module.go", 16): "why the Coldcard path",
         ("mod/user/module.go", 18): 'UserKeyPath = "m/1791\'/0\'/0\'/0/0"',
-        ("mod/user/src/siblings.go", 27): "user.Notification{Event",
-        ("mod/user/src/op_sync_assets.go", 43): "ch.Send(&user.OpUpdate{",
         ("mod/user/src/authorizers.go", 24): "ac := mod.ActiveContract()",
         ("mod/user/src/authorizers.go", 27): "}",
         ("mod/user/src/authorizers.go", 57): "return ac != nil && a.Actor().IsEqual(ac.Issuer)",
@@ -2397,8 +2058,6 @@ class CitationTest(unittest.TestCase):
         ("mod/user/src/op_join.go", 23): "The reply is the signed contract.",
         ("mod/user/src/op_join.go", 31): "q.Accept(",
         ("mod/user/src/op_join.go", 57): "}",
-        ("mod/user/src/op_sync_with.go", 43): "mod.syncAssets(ctx.IncludeZone",
-        ("mod/user/src/sync.go", 31): "tree.Get[*astral.Uint64](ctx, heightNode)",
         ("mod/dir/src/module.go", 56): 'if s == "" || s == "anyone"',
         ("mod/dir/src/module.go", 105): "return identity.Fingerprint()",
         ("mod/user/src/contracts.go", 206): "usermod.DefaultContractValidity",
@@ -2537,46 +2196,18 @@ class CitationTest(unittest.TestCase):
 
 
 class ShapeDeclarationTest(unittest.TestCase):
-    """No generic reader is used on the op that has no terminator.
-
-    Design section 3.10 names `user.sync_assets` as the shape `collect()`,
-    `call()` and `async for` all hang on. The module must therefore not route
-    it through `Client.call`, and the guard is the source rather than a
-    docstring, because the failure mode is a hang and not a wrong answer.
-    """
-
-    def test_sync_assets_does_not_go_through_a_terminator_reader(self):
-        import ast
-
-        source = pathlib.Path(user_module.__file__).read_text(encoding="utf-8")
-        tree = ast.parse(source)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.AsyncFunctionDef):
-                continue
-            if node.name != "sync_assets":
-                continue
-            body = ast.unparse(node)
-            for banned in ("call(", "collect(", "call_with(", "async for"):
-                self.assertNotIn(
-                    banned,
-                    body,
-                    f"sync_assets reaches for {banned!r}, which waits for a "
-                    "terminator this op never sends",
-                )
-            self.assertIn("first(", body)
-            return
-        self.fail("sync_assets was not found")
+    """The module's docstring table declares a shape for every op."""
 
     def test_the_module_declares_a_shape_for_every_op_in_its_table(self):
         """The docstring table is the module's declaration of op shape, which
-        design section 4.7 makes a per-op contract. Seventeen rows,
-        seventeen ops."""
+        design section 4.7 makes a per-op contract. Twelve rows,
+        twelve ops."""
         table = [
             line
             for line in (user_module.__doc__ or "").splitlines()
             if line.startswith("| `user.")
         ]
-        self.assertEqual(len(table), 17)
+        self.assertEqual(len(table), 12)
         named = {line.split("`")[1] for line in table}
         declared = {
             value

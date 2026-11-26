@@ -441,7 +441,7 @@ class Client:
 
     @functools.cached_property
     def user(self) -> "User":
-        """The `user` ops: membership, siblings, assets, expulsions."""
+        """The `user` ops: membership, siblings, expulsions."""
         from .api.user import User
 
         return User(self)
@@ -773,8 +773,8 @@ class Client:
 
         Terminates on `eos` **or** EOF and raises `RemoteError` on an
         `error_message`. Never call it on a follow-mode op, whose first `eos` is
-        a separator -- `follow()` is that one -- nor on `user.sync_assets`, which
-        ends with a bare `uint64`: both would block until the responder closed.
+        a separator -- `follow()` is that one: it would block until the responder
+        closed.
 
         `timeout` bounds the **whole** call, route and answer together, so an op
         that is accepted and then says nothing costs the deadline and not the
