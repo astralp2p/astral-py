@@ -1,21 +1,17 @@
 """The `apphost` module client, its data types, and the eager-import rule.
 
 Three tiers in one file, because they assert three different things about the
-same sixteen ops:
+same ten ops:
 
 - **Tier A** pins the wire: `apphost.access_token` byte for byte, the missing
   `mod.` prefix that would make every token frame undecodable, and the registry
-  contents -- including the one type that must *not* be there. The two app
-  registration policy types are pinned against **astral-go's own output**:
-  every vector in `POLICY_GO_VECTORS` was produced by a Go program linked
-  against astral-go `221ce52`, printing `hex.EncodeToString` of what `WriteTo`
-  wrote, `json.Marshal` of the value, the line `channel.TextSender` wrote, and
-  `astral.ResolveObjectID`. The four grant types are pinned the same way in
-  `GRANT_GO_VECTORS`, from a program linked against astral-go `dbc27574`, the
-  head of astral-go #167, whose tree its merge `08ead7ce` carries unchanged,
-  except `mod.apphost.register_request`: its five vectors and its blueprint
-  are the output of the same program linked against astral-go `1ec701ca`,
-  the merge of astral-go #180, which adds `Vfs` and `Evaluator`.
+  contents -- including the one type that must *not* be there.
+  `mod.apphost.register_request` is pinned against **astral-go's own output**:
+  its five vectors in `REGISTER_GO_VECTORS` and its blueprint were produced by a
+  Go program linked against astral-go `1ec701ca`, the merge of astral-go #180,
+  which adds `Vfs` and `Evaluator`, printing `hex.EncodeToString` of what
+  `WriteTo` wrote, `json.Marshal` of the value, the line `channel.TextSender`
+  wrote, and `astral.ResolveObjectID`.
   The manager types left with the manager appointment:
   `tests/test_api_sys.py` pins `mod.sys.*` and `sys.register_manager`.
 - **Tier B** pins the query strings and the shapes against `MockApphost`. A
@@ -24,11 +20,8 @@ same sixteen ops:
   omitted parameter and an empty one are different things, and an op's mode is a
   declaration that a test has to make as well.
 - **Tier C** asks the node, as the node through `ASTRAL_TEST_NODE_TOKEN`, and
-  only through the three read-only ops and the read-only `objects.get_blueprint`, `objects.new` and
-  `objects.echo` for the two policy types. `apphost.register`,
-  `apphost.set_app_register_policy`, `apphost.grant`, `apphost.request_grant`
-  and `apphost.revoke` mutate the node and are exercised against the mock alone
-  (design section 7.3). Skipped with a reason when
+  only through the three read-only ops. `apphost.register` mutates the node
+  and is exercised against the mock alone (design section 7.3). Skipped with a reason when
   `ASTRAL_TEST_ENDPOINT` is unset.
 
 The assertion that is not about apphost at all: **importing `astral.api` imports
@@ -53,35 +46,22 @@ from astral.api.apphost import (
     OP_BIND,
     OP_CANCEL,
     OP_CREATE_TOKEN,
-    OP_GRANT,
     OP_HOLD_OBJECT,
-    OP_LIST_GRANTS,
     OP_LIST_HELD_OBJECTS,
     OP_LIST_TOKENS,
     OP_REGISTER,
     OP_REGISTER_HANDLER,
-    OP_REQUEST_GRANT,
-    OP_REVOKE,
-    OP_SET_APP_REGISTER_POLICY,
     OP_UNHOLD_OBJECT,
     OP_WHOAMI,
-    ERR_GRANT_DECLINED,
-    ERR_GRANT_NOT_FOUND,
-    ERR_REGISTRATION_DECLINED,
     AccessToken,
     APPHOST_TYPES,
     Apphost,
-    AppRegisterDecision,
-    AppRegisterRequest,
-    Grant,
-    GrantRequest,
     RegisterRequest,
-    RequestGrantRequest,
     _duration,
     _object_id,
     apphost_types,
 )
-from astral.api.auth import AuthorizerAssignment, Permit
+from astral.api.auth import Permit
 from astral.api.services import DiscoveryRule, DiscoveryScope, ServiceDiscoveryAction
 from astral.blueprint import of as blueprint_of
 from astral.blueprint import spec_of
@@ -161,142 +141,16 @@ TOKEN_FRAME = ("apphost.access_token", access_token_payload())
 
 GRANT = Permit(action="mod.objects.read_object_action")
 CONTRACT_PERMIT = Permit(action="mod.auth.see_objects_action", delegation=1)
-REGISTER_REQUEST = AppRegisterRequest(
-    origin="https://app.example",
-    name="chat",
-    grant_permits=[GRANT],
-    contract_permits=[CONTRACT_PERMIT],
-)
-REGISTER_DECISION = AppRegisterDecision(
-    allow=True,
-    grant_permits=[GRANT],
-    contract_permits=[CONTRACT_PERMIT],
-    authorizers=[
-        AuthorizerAssignment(
-            action="mod.auth.see_objects_action",
-            endpoint="astral://control-plane:control.authorize",
-            timeout=Duration(30 * 10**9),
-        )
-    ],
-)
-
-# Name -> (value, payload hex, JSON, text line, ObjectID), each string astral-go
-# `221ce52`'s output for the Go struct literal the value mirrors.
-POLICY_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
-    "app_register_request_full": (
-        REGISTER_REQUEST,
-        "13" "68747470733a2f2f6170702e6578616d706c65"
-        "04" "63686174"
-        "00000001" "01" "1e" "6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e"
-        "00" "00"
-        "00000001" "01" "1b" "6d6f642e617574682e7365655f6f626a656374735f616374696f6e"
-        "00" "01",
-        '{"ContractPermits":[{"Action":"mod.auth.see_objects_action","Constraints":null,'
-        '"Delegation":1}],"GrantPermits":[{"Action":"mod.objects.read_object_action",'
-        '"Constraints":null,"Delegation":0}],"Name":"chat","Origin":"https://app.example"}',
-        "#[mod.apphost.app_register_request]:E2h0dHBzOi8vYXBwLmV4YW1wbGUEY2hhdAAAAAEBHm1v"
-        "ZC5vYmplY3RzLnJlYWRfb2JqZWN0X2FjdGlvbgAAAAAAAQEbbW9kLmF1dGguc2VlX29iamVjdHNf"
-        "YWN0aW9uAAE=",
-        "data1ex864ipz7mw8uimywtgieujgriwmugom1o4x5kfeuf8msubtjjfxb",
-    ),
-    "app_register_request_zero": (
-        AppRegisterRequest(),
-        "00" "00" "00000000" "00000000",
-        '{"ContractPermits":[],"GrantPermits":[],"Name":"","Origin":""}',
-        "#[mod.apphost.app_register_request]:AAAAAAAAAAAAAA==",
-        "data1n99e6c1kabwtx5dbifp44mqw5c9qictecizqpe9ok8kxytxmqk4wo",
-    ),
-    "app_register_decision_full": (
-        REGISTER_DECISION,
-        "01"
-        "00000001" "01" "1e" "6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e"
-        "00" "00"
-        "00000001" "01" "1b" "6d6f642e617574682e7365655f6f626a656374735f616374696f6e"
-        "00" "01"
-        "00000001" "01" "1b" "6d6f642e617574682e7365655f6f626a656374735f616374696f6e"
-        "00"
-        "28" "61737472616c3a2f2f636f6e74726f6c2d706c616e653a636f6e74726f6c2e617574686f72697a65"
-        "00000006fc23ac00" "00" "00" "00",
-        '{"Allow":true,"Authorizers":[{"Action":"mod.auth.see_objects_action","Actor":null,'
-        '"Endpoint":"astral://control-plane:control.authorize","Timeout":30000000000,'
-        '"TokenEnv":"","TokenFile":"","TokenValue":""}],"ContractPermits":[{"Action":'
-        '"mod.auth.see_objects_action","Constraints":null,"Delegation":1}],"GrantPermits":'
-        '[{"Action":"mod.objects.read_object_action","Constraints":null,"Delegation":0}]}',
-        "#[mod.apphost.app_register_decision]:AQAAAAEBHm1vZC5vYmplY3RzLnJlYWRfb2JqZWN0X2Fj"
-        "dGlvbgAAAAAAAQEbbW9kLmF1dGguc2VlX29iamVjdHNfYWN0aW9uAAEAAAABARttb2QuYXV0aC5z"
-        "ZWVfb2JqZWN0c19hY3Rpb24AKGFzdHJhbDovL2NvbnRyb2wtcGxhbmU6Y29udHJvbC5hdXRob3Jp"
-        "emUAAAAG/COsAAAAAA==",
-        "data1ccwokrd8kr4k4i317uqioct7wnrkjzhkcxp49jx6aq8kktby7nk48",
-    ),
-    "app_register_decision_zero": (
-        AppRegisterDecision(),
-        "00" "00000000" "00000000" "00000000",
-        '{"Allow":false,"Authorizers":[],"ContractPermits":[],"GrantPermits":[]}',
-        "#[mod.apphost.app_register_decision]:AAAAAAAAAAAAAAAAAA==",
-        "data1d8d7596ja3jxebk333ugycds9s514bno1idw7gfaxfjnq3si38d1b",
-    ),
-}
-
-# `objects.get_blueprint?type=<name>` on an isolated astrald built from
-# `1286a469`, decoded.
-POLICY_BLUEPRINTS = {
-    "mod.apphost.app_register_request": [
-        ("Origin", Primitive("string8")),
-        ("Name", Primitive("string8")),
-        ("GrantPermits", Slice("mod.auth.permit")),
-        ("ContractPermits", Slice("mod.auth.permit")),
-    ],
-    "mod.apphost.app_register_decision": [
-        ("Allow", Primitive("bool")),
-        ("GrantPermits", Slice("mod.auth.permit")),
-        ("ContractPermits", Slice("mod.auth.permit")),
-        ("Authorizers", Slice("mod.auth.authorizer_assignment")),
-    ],
-}
-
 DISCOVERY_PERMIT = Permit(
     action=ServiceDiscoveryAction.ASTRAL_TYPE,
     constraints=Bundle([DiscoveryScope(rules=[DiscoveryRule(services=["inference"])])]),
 )
 
 # Name -> (value, payload hex, JSON, text line, ObjectID), each string astral-go
-# `08ead7ce`'s output for the Go struct literal the value mirrors; the
-# `register_request_*` strings are astral-go `1ec701ca`'s. Each `Vfs` and
+# `1ec701ca`'s output for the Go struct literal the value mirrors. Each `Vfs` and
 # `Evaluator` pair is nil, both set, both false or one of each, so the nil
 # flag `00` and the set form `01 <bool>` are pinned on both fields.
-GRANT_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
-    "grant_full": (
-        Grant(id=7, permit=DISCOVERY_PERMIT, expires_at=EXPIRES),
-        "000000000000000701256d6f642e73657276696365732e736572766963655f646973636f"
-        "766572795f616374696f6e0100000001000000351c6d6f642e73657276696365732e6469"
-        "73636f766572795f73636f70650000000101000000010109696e666572656e6365000000"
-        "0000011935f837c4374f9e",
-        '{"ExpiresAt":"2027-07-26T19:42:23.112712094Z","ID":7,"Permit":{"Action":"mod'
-        '.services.service_discovery_action","Constraints":[{"Type":"mod.services.dis'
-        'covery_scope","Object":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"'
-        'Delegation":0}}',
-        "#[mod.apphost.grant]:AAAAAAAAAAcBJW1vZC5zZXJ2aWNlcy5zZXJ2aWNlX2Rpc2NvdmVyeV9"
-        "hY3Rpb24BAAAAAQAAADUcbW9kLnNlcnZpY2VzLmRpc2NvdmVyeV9zY29wZQAAAAEBAAAAAQEJaW5"
-        "mZXJlbmNlAAAAAAABGTX4N8Q3T54=",
-        "data1e43t9nqpoaoet5w895mpwzbojhfg4fkt1ncksq8rjse1t6mpuweu3",
-    ),
-    "grant_until_revoked": (
-        Grant(id=8, permit=GRANT),
-        "0000000000000008011e6d6f642e6f626a656374732e726561645f6f626a6563745f6163"
-        "74696f6e000000",
-        '{"ExpiresAt":null,"ID":8,"Permit":{"Action":"mod.objects.read_object_action"'
-        ',"Constraints":null,"Delegation":0}}',
-        "#[mod.apphost.grant]:AAAAAAAAAAgBHm1vZC5vYmplY3RzLnJlYWRfb2JqZWN0X2FjdGlvbgA"
-        "AAA==",
-        "data1rdb5jry7rgo4wch5h1dp6ehdsxzsfuk5dtpkjmtohhe78b69dt791",
-    ),
-    "grant_zero": (
-        Grant(),
-        "00000000000000000000",
-        '{"ExpiresAt":null,"ID":0,"Permit":null}',
-        "#[mod.apphost.grant]:AAAAAAAAAAAAAA==",
-        "data1nyhex4tb8nwew7thbmo7sx63nyidn15r359xwh1kzr9snwwmxcjae",
-    ),
+REGISTER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
     "register_request_full": (
         RegisterRequest(
             name="smithd",
@@ -351,71 +205,12 @@ GRANT_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
         '#[mod.apphost.register_request]:AAAAAAAAAAAAAQEBAA==',
         "data1nhngbayzhrwwqnao7h3qbhgpuschmr75gprig5bq6nfaucpx4xd5z",
     ),
-    "grant_request_full": (
-        GrantRequest(
-            identity=Identity.parse(ID_HEX),
-            duration=Duration(3600 * 10**9),
-            permits=[DISCOVERY_PERMIT, GRANT],
-        ),
-        "0103b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae10000"
-        "034630b8a0000000000201256d6f642e73657276696365732e736572766963655f646973"
-        "636f766572795f616374696f6e0100000001000000351c6d6f642e73657276696365732e"
-        "646973636f766572795f73636f70650000000101000000010109696e666572656e636500"
-        "00000000011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e"
-        "0000",
-        '{"Duration":3600000000000,"Identity":"03b2704948bb2e4603ccb1bcd5f01f5df9aa52'
-        'cbf94b6b54a3978df81185bd7ae1","Permits":[{"Action":"mod.services.service_dis'
-        'covery_action","Constraints":[{"Type":"mod.services.discovery_scope","Object'
-        '":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation":0},{"Acti'
-        'on":"mod.objects.read_object_action","Constraints":null,"Delegation":0}]}',
-        "#[mod.apphost.grant_request]:AQOycElIuy5GA8yxvNXwH135qlLL+UtrVKOXjfgRhb164QA"
-        "AA0YwuKAAAAAAAgElbW9kLnNlcnZpY2VzLnNlcnZpY2VfZGlzY292ZXJ5X2FjdGlvbgEAAAABAAA"
-        "ANRxtb2Quc2VydmljZXMuZGlzY292ZXJ5X3Njb3BlAAAAAQEAAAABAQlpbmZlcmVuY2UAAAAAAAE"
-        "ebW9kLm9iamVjdHMucmVhZF9vYmplY3RfYWN0aW9uAAA=",
-        "data1pe3hzt7338d9e1fzcbkqqfsdpbyky6d98j36pc4nf9q4fyk4cbutm",
-    ),
-    "grant_request_zero": (
-        GrantRequest(),
-        "00000000000000000000000000",
-        '{"Duration":0,"Identity":null,"Permits":[]}',
-        "#[mod.apphost.grant_request]:AAAAAAAAAAAAAAAAAA==",
-        "data1nswk8o4rtnedxazs3xogyxi8q1fw99z1cwhjxuz1gs7gzogfw4yic",
-    ),
-    "request_grant_request_full": (
-        RequestGrantRequest(
-            permits=[DISCOVERY_PERMIT], duration=Duration(3600 * 10**9)
-        ),
-        "0000000101256d6f642e73657276696365732e736572766963655f646973636f76657279"
-        "5f616374696f6e0100000001000000351c6d6f642e73657276696365732e646973636f76"
-        "6572795f73636f70650000000101000000010109696e666572656e636500000000000000"
-        "034630b8a000",
-        '{"Duration":3600000000000,"Permits":[{"Action":"mod.services.service_discove'
-        'ry_action","Constraints":[{"Type":"mod.services.discovery_scope","Object":{"'
-        'Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation":0}]}',
-        "#[mod.apphost.request_grant_request]:AAAAAQElbW9kLnNlcnZpY2VzLnNlcnZpY2VfZGl"
-        "zY292ZXJ5X2FjdGlvbgEAAAABAAAANRxtb2Quc2VydmljZXMuZGlzY292ZXJ5X3Njb3BlAAAAAQE"
-        "AAAABAQlpbmZlcmVuY2UAAAAAAAAAA0YwuKAA",
-        "data1jt4pomr5n7ho5ukyaowh7dbb8ums8bnaperdwk35yitg5jcbf31gz",
-    ),
-    "request_grant_request_zero": (
-        RequestGrantRequest(),
-        "000000000000000000000000",
-        '{"Duration":0,"Permits":[]}',
-        "#[mod.apphost.request_grant_request]:AAAAAAAAAAAAAAAA",
-        "data1dfuiero3q69zui5q9zq8pa53en7g3yzxxharzry4pwwiz7mxpez3o",
-    ),
 }
 
-# `astral.BlueprintOf` at astral-go `08ead7ce`, and at `1ec701ca` for
-# `mod.apphost.register_request`, the function the node's
+# `astral.BlueprintOf` at astral-go `1ec701ca`, the function the node's
 # `objects.get_blueprint` answers with (`mod/objects/src/module.go:238-256` at
 # astrald `6974d9e7`), decoded.
-GRANT_BLUEPRINTS = {
-    "mod.apphost.grant": [
-        ("ID", Primitive("uint64")),
-        ("Permit", Ptr("mod.auth.permit")),
-        ("ExpiresAt", Ptr("time")),
-    ],
+REGISTER_BLUEPRINTS = {
     "mod.apphost.register_request": [
         ("Name", Primitive("string8")),
         ("GrantPermits", Slice("mod.auth.permit")),
@@ -423,28 +218,12 @@ GRANT_BLUEPRINTS = {
         ("Vfs", Ptr("bool")),
         ("Evaluator", Ptr("bool")),
     ],
-    "mod.apphost.grant_request": [
-        ("Identity", Ptr("identity")),
-        ("Duration", Primitive("duration")),
-        ("Permits", Slice("mod.auth.permit")),
-    ],
-    "mod.apphost.request_grant_request": [
-        ("Permits", Slice("mod.auth.permit")),
-        ("Duration", Primitive("duration")),
-    ],
 }
 
-# The four blueprints as astral-go `08ead7ce` writes them, and
-# `mod.apphost.register_request` as `1ec701ca` writes it, `astral.blueprint`
-# payloads in hex, for decoding rather than for trusting the table above.
-GRANT_BLUEPRINT_PAYLOADS = {
-    "mod.apphost.grant": (
-        "00116d6f642e617070686f73742e6772616e740000000301000249441f61737472616c2e"
-        "626c75657072696e742e7072696d69746976655f73706563000675696e74363401000650"
-        "65726d69741961737472616c2e626c75657072696e742e7074725f73706563000f6d6f64"
-        "2e617574682e7065726d69740100094578706972657341741961737472616c2e626c7565"
-        "7072696e742e7074725f73706563000474696d650000"
-    ),
+# `mod.apphost.register_request` as astral-go `1ec701ca` writes it, an
+# `astral.blueprint` payload in hex, for decoding rather than for trusting the
+# table above.
+REGISTER_BLUEPRINT_PAYLOADS = {
     "mod.apphost.register_request": (
         "001c6d6f642e617070686f73742e72656769737465725f72657175657374000000050100"
         "044e616d651f61737472616c2e626c75657072696e742e7072696d69746976655f737065"
@@ -455,21 +234,6 @@ GRANT_BLUEPRINT_PAYLOADS = {
         "616c2e626c75657072696e742e7074725f737065630004626f6f6c0100094576616c7561"
         "746f721961737472616c2e626c75657072696e742e7074725f737065630004626f6f6c00"
         "00"
-    ),
-    "mod.apphost.grant_request": (
-        "00196d6f642e617070686f73742e6772616e745f72657175657374000000030100084964"
-        "656e746974791961737472616c2e626c75657072696e742e7074725f7370656300086964"
-        "656e746974790100084475726174696f6e1f61737472616c2e626c75657072696e742e70"
-        "72696d69746976655f7370656300086475726174696f6e0100075065726d6974731b6173"
-        "7472616c2e626c75657072696e742e736c6963655f73706563000f6d6f642e617574682e"
-        "7065726d69740000"
-    ),
-    "mod.apphost.request_grant_request": (
-        "00216d6f642e617070686f73742e726571756573745f6772616e745f7265717565737400"
-        "0000020100075065726d6974731b61737472616c2e626c75657072696e742e736c696365"
-        "5f73706563000f6d6f642e617574682e7065726d69740100084475726174696f6e1f6173"
-        "7472616c2e626c75657072696e742e7072696d69746976655f7370656300086475726174"
-        "696f6e0000"
     ),
 }
 
@@ -549,152 +313,39 @@ class AccessTokenTest(unittest.TestCase):
         self.assertFalse(future.expired)
 
 
-class AppRegisterPolicyTypesTest(unittest.TestCase):
-    """The app registration policy's question and answer, against astral-go."""
+class RegisterRequestTypesTest(unittest.TestCase):
+    """`mod.apphost.register_request` against astral-go `1ec701ca`."""
 
     def test_every_value_encodes_to_the_go_bytes(self):
-        for name, (value, payload, _, _, _) in POLICY_GO_VECTORS.items():
+        for name, (value, payload, _, _, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 self.assertEqual(payload_bytes(value).hex(), payload)
 
     def test_the_go_bytes_decode_to_every_value(self):
-        for name, (value, payload, _, _, _) in POLICY_GO_VECTORS.items():
+        for name, (value, payload, _, _, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 got = type(value).read_payload(object_reader(bytes.fromhex(payload)))
                 self.assertEqual(got, value)
 
     def test_the_go_json_decodes_to_every_value(self):
-        for name, (value, _, go_json, _, _) in POLICY_GO_VECTORS.items():
-            with self.subTest(vector=name):
-                got = jsoncodec.unmarshal(value.ASTRAL_TYPE, json.loads(go_json))
-                self.assertEqual(got, value)
-
-    def test_a_populated_value_marshals_to_the_go_json(self):
-        for name in ("app_register_request_full", "app_register_decision_full"):
-            value, _, go_json, _, _ = POLICY_GO_VECTORS[name]
-            with self.subTest(vector=name):
-                self.assertEqual(jsoncodec.marshal(value), json.loads(go_json))
-
-    def test_an_empty_list_marshals_to_null_where_go_sends_an_array(self):
-        """The divergence `test_api_auth.DivergenceTest` pins for
-        `mod.auth.contract`'s `Permits`: the SDK's JSON codec maps an empty
-        container to `null`, astral-go `Objectify` emits `[]`, and each side
-        reads the other's form back to the same value."""
-        for name in ("app_register_request_zero", "app_register_decision_zero"):
-            value, _, go_json, _, _ = POLICY_GO_VECTORS[name]
-            with self.subTest(vector=name):
-                theirs = json.loads(go_json)
-                mine = jsoncodec.marshal(value)
-                lists = {key for key, item in theirs.items() if item == []}
-                self.assertTrue(lists)
-                self.assertEqual({key: mine[key] for key in lists}, dict.fromkeys(lists))
-                self.assertEqual(
-                    {k: v for k, v in mine.items() if k not in lists},
-                    {k: v for k, v in theirs.items() if k not in lists},
-                )
-
-    def test_the_text_line_is_the_go_line_both_ways(self):
-        for name, (value, _, _, line, _) in POLICY_GO_VECTORS.items():
-            with self.subTest(vector=name):
-                self.assertEqual(text_encode(value), line)
-                self.assertEqual(text_decode(line), value)
-
-    def test_every_object_id_is_the_go_object_id(self):
-        for name, (value, _, _, _, oid) in POLICY_GO_VECTORS.items():
-            with self.subTest(vector=name):
-                self.assertEqual(str(object_id(value)), oid)
-
-    def test_every_field_declaration_matches_the_node_s_blueprint(self):
-        for cls in (AppRegisterRequest, AppRegisterDecision):
-            with self.subTest(type=cls.ASTRAL_TYPE):
-                expected = POLICY_BLUEPRINTS[cls.ASTRAL_TYPE]
-                self.assertEqual([(f.wire_name, f.spec) for f in cls.FIELDS], expected)
-                got = blueprint_of(cls)
-                self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
-
-    def test_every_anchor_lands_on_its_claim(self):
-        """The `path:line` citations in the two docstrings, read at the pins."""
-        cites = (
-            (reference.ASTRAL_GO, "api/apphost/app_register_policy.go", 12,
-             "AppRegisterRequest is what the app registration policy decides on"),
-            (reference.ASTRAL_GO, "api/apphost/app_register_policy.go", 26, "}"),
-            (reference.ASTRAL_GO, "api/apphost/app_register_policy.go", 46,
-             "AppRegisterDecision is the app registration policy's answer"),
-            (reference.ASTRAL_GO, "api/apphost/app_register_policy.go", 57,
-             "Authorizers []*auth.AuthorizerAssignment"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 276,
-             "ContractPermits: req.ContractPermits"),
-            (reference.ASTRALD, "mod/apphost/src/register_grant_request.go", 17,
-             "func registerGrantRequest"),
-            (reference.ASTRALD, "mod/apphost/src/register_grant_request.go", 20,
-             "append([]*auth.Permit{serveApps, useBlueprints}, asked...)"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 80,
-             "validateRegisterDecision(dec)"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 96,
-             "validateRegisterDecision returns the first reason"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 106, "dec.Validate()"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 111,
-             "string(p.Action) == sudo"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 116, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 82,
-             "ErrRegistrationDeclined"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 83, "}"),
-        )
-        for repo, path, number, fragment in cites:
-            with self.subTest(citation=f"{path}:{number}"):
-                try:
-                    line = reference.cited_line(repo, path, number)
-                except reference.Unavailable as exc:  # pragma: no cover
-                    self.skipTest(str(exc))
-                self.assertIn(fragment, line)
-
-
-class GrantTypesTest(unittest.TestCase):
-    """The grant and the three request objects, against astral-go `08ead7ce`,
-    and `mod.apphost.register_request` against `1ec701ca`."""
-
-    def test_every_value_encodes_to_the_go_bytes(self):
-        for name, (value, payload, _, _, _) in GRANT_GO_VECTORS.items():
-            with self.subTest(vector=name):
-                self.assertEqual(payload_bytes(value).hex(), payload)
-
-    def test_the_go_bytes_decode_to_every_value(self):
-        for name, (value, payload, _, _, _) in GRANT_GO_VECTORS.items():
-            with self.subTest(vector=name):
-                got = type(value).read_payload(object_reader(bytes.fromhex(payload)))
-                self.assertEqual(got, value)
-
-    def test_the_go_json_decodes_to_every_value(self):
-        for name, (value, _, go_json, _, _) in GRANT_GO_VECTORS.items():
+        for name, (value, _, go_json, _, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 got = jsoncodec.unmarshal(value.ASTRAL_TYPE, json.loads(go_json))
                 self.assertEqual(got, value)
 
     def test_every_value_survives_its_own_json(self):
-        """The SDK's JSON differs from Go's only where `AppRegisterPolicyTypesTest`
-        pins it, an empty list as `null`, so the round trip is the check for the
+        """The SDK's JSON differs from Go's only where
+        `test_an_empty_list_marshals_to_null_where_go_sends_an_array` pins it,
+        an empty list as `null`, so the round trip is the check for the
         vectors that hold one."""
-        for name, (value, _, _, _, _) in GRANT_GO_VECTORS.items():
+        for name, (value, _, _, _, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 mine = jsoncodec.marshal(value)
                 self.assertEqual(jsoncodec.unmarshal(value.ASTRAL_TYPE, mine), value)
 
-    def test_an_until_revoked_grant_marshals_to_the_go_json(self):
-        """`ExpiresAt` absent is `null` on both sides, not a zero time: Go's zero
-        `time.Time` encodes in binary as a negative `UnixNano` and in JSON as
-        year 1, which `Time` refuses."""
-        value, payload, go_json, _, _ = GRANT_GO_VECTORS["grant_until_revoked"]
-        self.assertIsNone(value.expires_at)
-        self.assertEqual(jsoncodec.marshal(value), json.loads(go_json))
-        self.assertTrue(payload.endswith("00"))
-
     def test_an_empty_list_marshals_to_null_where_go_sends_an_array(self):
-        for name in (
-            "register_request_zero",
-            "grant_request_zero",
-            "request_grant_request_zero",
-        ):
-            value, _, go_json, _, _ = GRANT_GO_VECTORS[name]
+        for name in ("register_request_zero",):
+            value, _, go_json, _, _ = REGISTER_GO_VECTORS[name]
             with self.subTest(vector=name):
                 theirs = json.loads(go_json)
                 mine = jsoncodec.marshal(value)
@@ -707,27 +358,27 @@ class GrantTypesTest(unittest.TestCase):
                 )
 
     def test_the_text_line_is_the_go_line_both_ways(self):
-        for name, (value, _, _, line, _) in GRANT_GO_VECTORS.items():
+        for name, (value, _, _, line, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 self.assertEqual(text_encode(value), line)
                 self.assertEqual(text_decode(line), value)
 
     def test_every_object_id_is_the_go_object_id(self):
-        for name, (value, _, _, _, oid) in GRANT_GO_VECTORS.items():
+        for name, (value, _, _, _, oid) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 self.assertEqual(str(object_id(value)), oid)
 
     def test_every_field_declaration_matches_the_go_blueprint(self):
-        for cls in (Grant, RegisterRequest, GrantRequest, RequestGrantRequest):
+        for cls in (RegisterRequest,):
             with self.subTest(type=cls.ASTRAL_TYPE):
-                expected = GRANT_BLUEPRINTS[cls.ASTRAL_TYPE]
+                expected = REGISTER_BLUEPRINTS[cls.ASTRAL_TYPE]
                 self.assertEqual([(f.wire_name, f.spec) for f in cls.FIELDS], expected)
                 got = blueprint_of(cls)
                 self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
                 name = b"astral.blueprint"
                 go = decode(
                     bytes([len(name)]) + name
-                    + bytes.fromhex(GRANT_BLUEPRINT_PAYLOADS[cls.ASTRAL_TYPE])
+                    + bytes.fromhex(REGISTER_BLUEPRINT_PAYLOADS[cls.ASTRAL_TYPE])
                 )
                 self.assertEqual(str(go.type), cls.ASTRAL_TYPE)
                 self.assertEqual(
@@ -735,65 +386,15 @@ class GrantTypesTest(unittest.TestCase):
                 )
 
     def test_every_anchor_lands_on_its_claim(self):
-        """The `path:line` citations of the grant types and the grant prose."""
+        """The `path:line` citations of the register request and its prose."""
         cites = (
-            (reference.ASTRAL_GO, "api/apphost/grant.go", 10,
-             "Grant is one node-local grant"),
-            (reference.ASTRAL_GO, "api/apphost/grant.go", 20, "ExpiresAt *astral.Time"),
-            (reference.ASTRAL_GO, "api/apphost/grant.go", 21, "}"),
             (reference.ASTRAL_GO, "api/apphost/register_request.go", 10,
              "RegisterRequest is the registration an app sends"),
             (reference.ASTRAL_GO, "api/apphost/register_request.go", 30, "}"),
-            (reference.ASTRAL_GO, "api/apphost/grant_request.go", 10,
-             "GrantRequest is the grants a caller asks apphost.grant"),
-            (reference.ASTRAL_GO, "api/apphost/grant_request.go", 13,
-             "zero"),
-            (reference.ASTRAL_GO, "api/apphost/grant_request.go", 14,
-             "writes grants that last until revoked"),
-            (reference.ASTRAL_GO, "api/apphost/grant_request.go", 19, "}"),
-            (reference.ASTRAL_GO, "api/apphost/request_grant_request.go", 10,
-             "RequestGrantRequest is the grants a session asks"),
-            (reference.ASTRAL_GO, "api/apphost/request_grant_request.go", 12,
-             "no identity"),
-            (reference.ASTRAL_GO, "api/apphost/request_grant_request.go", 15,
-             "zero asks for grants that last until revoked"),
-            (reference.ASTRAL_GO, "api/apphost/request_grant_request.go", 19, "}"),
-            (reference.ASTRAL_GO, "api/apphost/errors.go", 9, "ErrGrantDeclined is the answer"),
-            (reference.ASTRAL_GO, "api/apphost/errors.go", 11, 'NewError("grant declined")'),
             (reference.ASTRAL_GO, "api/auth/errors.go", 16, "ErrInvalidPermit refuses a permit"),
             (reference.ASTRAL_GO, "api/auth/errors.go", 18,
              'A refusal reads "invalid permit: <action>: <detail>"'),
             (reference.ASTRAL_GO, "api/auth/errors.go", 19, 'NewError("invalid permit")'),
-            (reference.ASTRAL_GO, "api/apphost/client/grant.go", 10,
-             "Grant asks the target node to write the node-local grants"),
-            (reference.ASTRAL_GO, "api/apphost/client/grant.go", 15,
-             "Grants add up: a grant never replaces another"),
-            (reference.ASTRAL_GO, "api/apphost/client/grant.go", 17,
-             "is granting the narrow permit, then revoking the wide one"),
-            (reference.ASTRAL_GO, "api/apphost/client/request_grant.go", 10,
-             "RequestGrant asks the target node to grant the calling session"),
-            (reference.ASTRAL_GO, "api/apphost/client/request_grant.go", 16,
-             "asks the policy on every call"),
-            (reference.ASTRAL_GO, "api/apphost/client/request_grant.go", 18,
-             "closes the query and returns ctx's error"),
-            (reference.ASTRAL_GO, "api/apphost/client/request_grant.go", 20,
-             "A refusal arrives as apphost.ErrGrantDeclined, an invalid permit as"),
-            (reference.ASTRAL_GO, "api/apphost/client/request_grant.go", 21,
-             "auth.ErrInvalidPermit"),
-            (reference.ASTRAL_GO, "api/apphost/client/list_grants.go", 10,
-             "ListGrants returns the node-local grants identity holds"),
-            (reference.ASTRAL_GO, "api/apphost/client/list_grants.go", 11,
-             "Each grant's ID names it to RevokeGrant"),
-            (reference.ASTRAL_GO, "api/apphost/client/revoke.go", 9,
-             "RevokeGrant deletes the one node-local grant named id"),
-            (reference.ASTRAL_GO, "api/apphost/client/revoke.go", 10,
-             "must name a grant identity holds"),
-            (reference.ASTRAL_GO, "api/apphost/client/revoke.go", 14,
-             '"id": id'),
-            (reference.ASTRAL_GO, "api/apphost/client/revoke.go", 23,
-             "RevokeAction deletes every node-local grant identity holds for action"),
-            (reference.ASTRAL_GO, "api/apphost/client/revoke.go", 27,
-             '"action": action'),
             (reference.ASTRAL_GO, "api/apphost/client/register.go", 22,
              "Register provisions a fresh guest identity end to end"),
             (reference.ASTRAL_GO, "api/apphost/client/register.go", 26,
@@ -808,10 +409,6 @@ class GrantTypesTest(unittest.TestCase):
              "The query carries no arguments; req travels"),
             (reference.ASTRAL_GO, "api/apphost/client/register.go", 50,
              "on the channel as one object, even when it is empty"),
-            (reference.ASTRAL_GO, "api/policy/delegate.go", 14,
-             "MaxTimeout bounds one admission question"),
-            (reference.ASTRAL_GO, "api/policy/delegate.go", 16,
-             "MaxTimeout = 10 * time.Minute"),
             (reference.ASTRALD, "mod/objects/src/module.go", 238,
              "func (mod *Module) GetBlueprint(typeName string)"),
             (reference.ASTRALD, "mod/objects/src/module.go", 255, "astral.BlueprintOf(proto)"),
@@ -824,32 +421,6 @@ class GrantTypesTest(unittest.TestCase):
              "identities minted over a link"),
             (reference.ASTRALD, "mod/apphost/src/op_register.go", 58, "NewErrOriginNotAllowed"),
             (reference.ASTRALD, "mod/apphost/src/op_register.go", 59, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 41,
-             '"identity", "action", "duration", "constrained"'),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 45,
-             "var req *apphostapi.GrantRequest"),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 48, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 50, "switch {"),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 54, 'NewError("missing permits")'),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 56, 'NewError("negative duration")'),
-            (reference.ASTRALD, "mod/apphost/src/op_grant.go", 57, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 82,
-             'refuseRemovedArgs(queryString, "permits")'),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 86,
-             "var req *apphostapi.RequestGrantRequest"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 89, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 90, "switch {"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 92, '"missing permits"'),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 94, '"negative duration"'),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 95, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 38,
-             "why: a grant authorizes on this node alone"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 40, "OriginNetwork"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 46,
-             "auth.ErrNotPermitted"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 47, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 59, "switch {"),
-            (reference.ASTRALD, "mod/apphost/src/op_request_grant.go", 66, "}"),
             (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 10,
              "validatePermits runs auth.ValidatePermit on every permit"),
             (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 16,
@@ -858,62 +429,6 @@ class GrantTypesTest(unittest.TestCase):
              "refuseRemovedArgs returns an error"),
             (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 31,
              "func refuseRemovedArgs"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 79,
-             "GetGrantRequestPolicy returns the policy apphost.request_grant applies"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 80,
-             "else the policies.grant_request config value, whose"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 81,
-             "code default is reject_all"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 86,
-             "func (mod *Module) GetGrantRequestPolicy()"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 87,
-             "mod.policy.GrantRequest.Get(); !d.IsZero()"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 88,
-             "return mod.GrantRequestPolicyDelegated(d)"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 91,
-             "setting := mod.config.Policies.GrantRequest"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 93,
-             "case setting.Delegate != nil:"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 101,
-             "case setting.Accepts():"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 102,
-             "return apphostmod.AcceptAllGrants"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 104,
-             "return apphostmod.RefuseAllGrants"),
-            (reference.ASTRALD, "mod/apphost/src/register_policy.go", 105, "}"),
-            (reference.ASTRALD, "mod/apphost/src/config.go", 47,
-             'GrantRequest policyconf.Setting `yaml:"grant_request,omitempty"`'),
-            (reference.ASTRALD, "mod/apphost/src/config.go", 115,
-             "GrantRequest: policyconf.Setting{Mode: policyconf.RejectAll}"),
-            (reference.ASTRALD, "mod/apphost/src/op_set_app_register_policy.go", 45,
-             "func (mod *Module) OpSetGrantRequestPolicy("),
-            (reference.ASTRALD, "mod/apphost/src/op_set_app_register_policy.go", 52,
-             "mod.setPolicyDelegate(ctx, q, ch, args, &mod.policy.GrantRequest)"),
-            (reference.ASTRALD, "mod/apphost/src/op_set_app_register_policy.go", 53, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 15,
-             "OpListGrants lists the node-local grants"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 16,
-             "mod.apphost.grant per grant"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 17,
-             "carries no expiry"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 19,
-             "the listing drops an expired grant"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 20,
-             "answers what authorizes now"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 50,
-             "for _, grant := range grants"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 51, "ch.Send(grant)"),
-            (reference.ASTRALD, "mod/apphost/src/op_list_grants.go", 56, "astral.EOS{}"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 13, "type opRevokeArgs struct"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 16, "ID astral.Uint64"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 18, "Action astral.String8"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 20, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 49, "switch {"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 56,
-             "grant IDs start at 1, so a zero ID is an absent argument"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 57, "if args.ID != 0"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 63, "gorm.ErrRecordNotFound"),
-            (reference.ASTRALD, "mod/apphost/src/op_revoke.go", 64, 'NewError("grant not found")'),
         )
         for repo, path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}"):
@@ -922,10 +437,6 @@ class GrantTypesTest(unittest.TestCase):
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
-
-    def test_the_error_texts_are_the_node_s(self):
-        self.assertEqual(ERR_GRANT_DECLINED, "grant declined")
-        self.assertEqual(ERR_GRANT_NOT_FOUND, "grant not found")
 
 
 class RegistryTest(unittest.TestCase):
@@ -1182,8 +693,8 @@ def read_one_then(*replies: tuple[str, bytes]):  # type: ignore[no-untyped-def]
 
 
 def go_payload(name: str) -> bytes:
-    """A `GRANT_GO_VECTORS` payload: astral-go's bytes, not the SDK's."""
-    return bytes.fromhex(GRANT_GO_VECTORS[name][1])
+    """A `REGISTER_GO_VECTORS` payload: astral-go's bytes, not the SDK's."""
+    return bytes.fromhex(REGISTER_GO_VECTORS[name][1])
 
 
 def body(mock: MockApphost) -> list[tuple[str, bytes]]:
@@ -1193,294 +704,6 @@ def body(mock: MockApphost) -> list[tuple[str, bytes]]:
         if type_name == "mod.apphost.route_query_msg":
             return received[index + 1 :]
     return []
-
-
-class GrantTest(ApphostCase):
-    """`apphost.grant`: WA, one `mod.apphost.grant_request` in, one `ack` out."""
-
-    async def grant(self, *args: object, **kw: object) -> MockApphost:
-        async with MockApphost(routes={OP_GRANT: read_one_then(ACK_FRAME)}) as mock:
-            api = await self.apphost(mock)
-            self.assertIsNone(await api.grant(*args, **kw))
-        return mock
-
-    @bounded()
-    async def test_the_request_is_the_one_object_on_the_body(self):
-        """The query is the bare op name; identity, duration and permits all
-        travel in the object, byte for byte what astral-go writes. The handler
-        reads to EOF, so a second frame or an `eos` would show here."""
-        mock = await self.grant(
-            ID_HEX, [DISCOVERY_PERMIT, GRANT.action], duration=dt.timedelta(hours=1)
-        )
-        self.assertEqual(mock.queries[-1].query, OP_GRANT)
-        self.assertEqual(body(mock), [("mod.apphost.grant_request", go_payload("grant_request_full"))])
-
-    @bounded()
-    async def test_no_duration_is_zero_which_is_until_revoked(self):
-        mock = await self.grant(FURRY_BOLT, [GRANT])
-        (type_name, payload), = body(mock)
-        request = GrantRequest.read_payload(object_reader(payload))
-        self.assertEqual(request.duration, Duration(0))
-        self.assertEqual(request.identity, FURRY_BOLT)
-        self.assertEqual(request.permits, [GRANT])
-
-    @bounded()
-    async def test_a_directory_name_costs_one_resolve_then_the_op(self):
-        async with MockApphost(
-            routes={
-                "dir.resolve?identity=furry-bolt": Accept(objects=(IDENTITY_FRAME,)),
-                OP_GRANT: read_one_then(ACK_FRAME),
-            }
-        ) as mock:
-            api = await self.apphost(mock)
-            await api.grant("furry-bolt", [GRANT])
-        self.assertEqual(
-            [q.query for q in mock.queries], ["dir.resolve?identity=furry-bolt", OP_GRANT]
-        )
-        request = GrantRequest.read_payload(object_reader(body(mock)[0][1]))
-        self.assertEqual(request.identity, FURRY_BOLT)
-
-    @bounded()
-    async def test_a_malformed_permit_list_never_reaches_the_node(self):
-        async with MockApphost(routes={OP_GRANT: read_one_then(ACK_FRAME)}) as mock:
-            api = await self.apphost(mock)
-            for permits, error in (
-                ([], BadArgument),
-                ([""], BadArgument),
-                (["x" * 256], BadArgument),
-                (GRANT.action, BadArgumentType),
-                (GRANT, BadArgumentType),
-                ([1], BadArgumentType),
-                ([None], BadArgumentType),
-            ):
-                with self.subTest(permits=permits):
-                    with self.assertRaises(error):
-                        await api.grant(ID_HEX, permits)  # type: ignore[arg-type]
-            self.assertEqual(mock.queries, [])
-
-    @bounded()
-    async def test_an_answer_that_ends_before_the_ack_is_a_protocol_error(self):
-        """A stream that ends before the `ack` recorded nothing the caller can
-        rely on; it is not a success."""
-        async with MockApphost(routes={OP_GRANT: read_one_then()}) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(ProtocolError):
-                await api.grant(ID_HEX, [GRANT])
-
-    @bounded()
-    async def test_a_refusal_is_a_remote_error(self):
-        """The op accepts, then answers a caller without the action with
-        `not permitted` (`op_grant.go:38-40`), and an invalid permit with
-        `invalid permit: <action>: <detail>`."""
-        for answer in (
-            "not permitted",
-            "invalid permit: mod.services.service_discovery_action: "
-            "constraints must hold exactly one discovery scope",
-        ):
-            with self.subTest(answer=answer):
-                async with MockApphost(
-                    routes={OP_GRANT: read_one_then(error_frame(answer))}
-                ) as mock:
-                    api = await self.apphost(mock)
-                    with self.assertRaises(RemoteError) as caught:
-                        await api.grant(ID_HEX, [GRANT])
-                self.assertEqual(caught.exception.message, answer)
-
-    @bounded()
-    async def test_the_old_arguments_are_gone(self):
-        """No `action` positional, no `constraints` keyword: a single action
-        name in the permits slot is a bare `str`, refused as a list."""
-        async with MockApphost(routes={}) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(TypeError):
-                await api.grant(ID_HEX, [GRANT], constraints=Bundle([]))  # type: ignore[call-arg]
-            with self.assertRaises(BadArgumentType):
-                await api.grant(ID_HEX, GRANT.action)  # type: ignore[arg-type]
-            self.assertEqual(mock.queries, [])
-
-
-class RequestGrantTest(ApphostCase):
-    """`apphost.request_grant`: WA, one `mod.apphost.request_grant_request` in,
-    one `ack` out, and a decline that is an `error_message`."""
-
-    @bounded()
-    async def test_the_request_is_the_one_object_on_the_body(self):
-        async with MockApphost(
-            routes={OP_REQUEST_GRANT: read_one_then(ACK_FRAME)}
-        ) as mock:
-            api = await self.apphost(mock)
-            self.assertIsNone(
-                await api.request_grant([DISCOVERY_PERMIT], duration=Duration(3600 * 10**9))
-            )
-        self.assertEqual(mock.queries[-1].query, OP_REQUEST_GRANT)
-        self.assertEqual(
-            body(mock),
-            [("mod.apphost.request_grant_request", go_payload("request_grant_request_full"))],
-        )
-
-    @bounded()
-    async def test_a_decline_and_an_origin_refusal_are_remote_errors(self):
-        for answer in (ERR_GRANT_DECLINED, "origin not allowed: network", "not permitted"):
-            with self.subTest(answer=answer):
-                async with MockApphost(
-                    routes={OP_REQUEST_GRANT: read_one_then(error_frame(answer))}
-                ) as mock:
-                    api = await self.apphost(mock)
-                    with self.assertRaises(RemoteError) as caught:
-                        await api.request_grant([GRANT])
-                self.assertEqual(caught.exception.message, answer)
-
-    @bounded()
-    async def test_an_empty_permit_list_is_refused_locally(self):
-        async with MockApphost(routes={}) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(BadArgument):
-                await api.request_grant([])
-            self.assertEqual(mock.queries, [])
-
-    @bounded()
-    async def test_the_default_timeout_waits_for_a_person(self):
-        """A delegate may wait on a person for up to ten minutes; the client's
-        60 s default would give up first, and 610 s outlasts the node's bound
-        so the node's decline arrives before the client gives up."""
-        async with MockApphost(
-            routes={OP_REQUEST_GRANT: read_one_then(ACK_FRAME)}
-        ) as mock:
-            api = await self.apphost(mock)
-            seen: list[object] = []
-            real = api._c.call_with
-
-            async def spy(*args: object, **kw: object) -> object:
-                seen.append(kw.get("timeout"))
-                return await real(*args, **kw)
-
-            api._c.call_with = spy  # type: ignore[method-assign]
-            await api.request_grant([GRANT])
-            await api.request_grant([GRANT], timeout=5.0)
-        self.assertEqual(seen, [610.0, 5.0])
-
-    @bounded()
-    async def test_an_explicit_timeout_bounds_a_silent_policy(self):
-        async with MockApphost(routes={OP_REQUEST_GRANT: Accept(hold=True)}) as mock:
-            api = await self.apphost(mock)
-            loop = asyncio.get_running_loop()
-            started = loop.time()
-            with self.assertRaises(QueryTimeout):
-                await api.request_grant([GRANT], timeout=0.2)
-            self.assertLess(loop.time() - started, 1.5)
-
-
-class ListGrantsTest(ApphostCase):
-    """`apphost.list_grants`: ST, `mod.apphost.grant` objects, then `eos`."""
-
-    @bounded()
-    async def test_the_grants_decode_with_their_ids(self):
-        frames = (
-            ("mod.apphost.grant", go_payload("grant_full")),
-            ("mod.apphost.grant", go_payload("grant_until_revoked")),
-        )
-        async with MockApphost(
-            routes={OP_LIST_GRANTS: Accept(objects=frames, eos=True)}
-        ) as mock:
-            api = await self.apphost(mock)
-            grants = await api.list_grants(ID_HEX)
-        self.assertEqual(mock.queries[-1].query, f"{OP_LIST_GRANTS}?identity={ID_HEX}")
-        self.assertEqual([g.id for g in grants], [7, 8])
-        self.assertEqual(grants[0].permit, DISCOVERY_PERMIT)
-        self.assertEqual(grants[0].expires_at, EXPIRES)
-        self.assertIsNone(grants[1].expires_at)
-
-    @bounded()
-    async def test_a_directory_name_costs_one_resolve_then_the_op(self):
-        async with MockApphost(
-            routes={
-                "dir.resolve?identity=furry-bolt": Accept(objects=(IDENTITY_FRAME,)),
-                OP_LIST_GRANTS: Accept(eos=True),
-            }
-        ) as mock:
-            api = await self.apphost(mock)
-            self.assertEqual(await api.list_grants("furry-bolt"), [])
-        self.assertEqual(
-            [q.query for q in mock.queries],
-            ["dir.resolve?identity=furry-bolt", f"{OP_LIST_GRANTS}?identity={ID_HEX}"],
-        )
-
-    @bounded()
-    async def test_a_bare_permit_is_a_protocol_error(self):
-        """A node that answers bare `mod.auth.permit` objects here, as astrald
-        did before the grant object, is the remote breaking the op's
-        contract; the client declares `mod.apphost.grant`."""
-        permit = (
-            "mod.auth.permit",
-            bytes([len(GRANT.action)]) + GRANT.action.encode() + b"\x00\x00",
-        )
-        async with MockApphost(
-            routes={OP_LIST_GRANTS: Accept(objects=(permit,), eos=True)}
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(ProtocolError):
-                await api.list_grants(ID_HEX)
-
-    @bounded()
-    async def test_a_refusal_is_a_remote_error(self):
-        async with MockApphost(
-            routes={OP_LIST_GRANTS: Accept(objects=(error_frame("not permitted"),))}
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(RemoteError):
-                await api.list_grants(ID_HEX)
-
-
-class RevokeTest(ApphostCase):
-    """`apphost.revoke`: RR, one `ack`; `id` or `action`, never both."""
-
-    async def revoke(self, **kw: object) -> str:
-        async with MockApphost(routes={OP_REVOKE: Accept(objects=(ACK_FRAME,))}) as mock:
-            api = await self.apphost(mock)
-            self.assertIsNone(await api.revoke(ID_HEX, **kw))
-        return mock.queries[-1].query
-
-    @bounded()
-    async def test_an_id_names_one_grant(self):
-        self.assertEqual(await self.revoke(id=3), f"{OP_REVOKE}?id=3&identity={ID_HEX}")
-
-    @bounded()
-    async def test_an_action_names_every_grant_for_it(self):
-        self.assertEqual(
-            await self.revoke(action=GRANT.action),
-            f"{OP_REVOKE}?action={GRANT.action}&identity={ID_HEX}",
-        )
-
-    @bounded()
-    async def test_both_or_neither_never_reaches_the_node(self):
-        async with MockApphost(routes={OP_REVOKE: Accept()}) as mock:
-            api = await self.apphost(mock)
-            for kw, error in (
-                ({}, BadArgument),
-                ({"id": 1, "action": GRANT.action}, BadArgument),
-                ({"id": -1}, BadArgument),
-                ({"id": 0}, BadArgument),
-                ({"id": 1 << 64}, BadArgument),
-                ({"id": True}, BadArgumentType),
-                ({"id": "3"}, BadArgumentType),
-                ({"action": ""}, BadArgument),
-                ({"action": "x" * 256}, BadArgument),
-                ({"action": b"x"}, BadArgumentType),
-            ):
-                with self.subTest(kw=kw):
-                    with self.assertRaises(error):
-                        await api.revoke(ID_HEX, **kw)  # type: ignore[arg-type]
-            self.assertEqual(mock.queries, [])
-
-    @bounded()
-    async def test_a_grant_the_node_does_not_find_is_a_remote_error(self):
-        async with MockApphost(
-            routes={OP_REVOKE: Accept(objects=(error_frame(ERR_GRANT_NOT_FOUND),))}
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(RemoteError) as caught:
-                await api.revoke(ID_HEX, id=9)
-        self.assertEqual(caught.exception.message, "grant not found")
 
 
 class TokenAndContractTest(ApphostCase):
@@ -1555,7 +778,7 @@ class TokenAndContractTest(ApphostCase):
 
 class RegisterTest(ApphostCase):
     """`apphost.register`: WA, one `mod.apphost.register_request` in, one
-    `apphost.access_token` out, and a decline that is an `error_message`
+    `apphost.access_token` out, and a refusal that is an `error_message`
     rather than a reject."""
 
     async def register(self, **kw: object) -> tuple[AccessToken, MockApphost]:
@@ -1674,17 +897,16 @@ class RegisterTest(ApphostCase):
             self.assertEqual(mock.queries, [])
 
     @bounded()
-    async def test_a_declined_registration_is_a_remote_error(self):
-        """The node accepts before its policy decides, so a refusal is an
+    async def test_a_refused_registration_is_a_remote_error(self):
+        """The node accepts before it refuses, so a refusal is an
         `error_message` in the stream, not `query_rejected_msg`."""
         async with MockApphost(
-            routes={OP_REGISTER: read_one_then(error_frame(ERR_REGISTRATION_DECLINED))}
+            routes={OP_REGISTER: read_one_then(error_frame("invalid permit"))}
         ) as mock:
             api = await self.apphost(mock)
             with self.assertRaises(RemoteError) as caught:
                 await api.register(grant_permits=["mod.user.see_swarm_action"])
-        self.assertEqual(caught.exception.message, "registration declined")
-        self.assertEqual(ERR_REGISTRATION_DECLINED, "registration declined")
+        self.assertEqual(caught.exception.message, "invalid permit")
 
     @bounded()
     async def test_an_answer_of_the_wrong_type_or_none_is_a_protocol_error(self):
@@ -1705,7 +927,6 @@ class GateCitationTest(unittest.TestCase):
 
     def test_every_anchor_lands_on_its_claim(self):
         cites = (
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 31, "q.AcceptRaw()"),
             (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 196,
              "mayClaim reports whether caller may claim this node"),
             (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 204, "}"),
@@ -1718,107 +939,6 @@ class GateCitationTest(unittest.TestCase):
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
 
-
-class SetAppRegisterPolicyTest(ApphostCase):
-    """`apphost.set_app_register_policy`: RR, one `ack`, the argument set the
-    two swarm setters share."""
-
-    async def set_policy(self, route: object, *args: object, **kw: object) -> MockApphost:
-        async with MockApphost(routes={OP_SET_APP_REGISTER_POLICY: route}) as mock:
-            api = await self.apphost(mock)
-            self.assertIsNone(await api.set_app_register_policy(*args, **kw))
-        return mock
-
-    @bounded()
-    async def test_a_delegate_travels_as_identity_operation_and_timeout(self):
-        mock = await self.set_policy(
-            Accept(objects=(ACK_FRAME,)),
-            GENERATOR,
-            "control.decide_app_register",
-            timeout="90s",
-        )
-        self.assertEqual(
-            mock.queries[-1].query,
-            f"{OP_SET_APP_REGISTER_POLICY}?identity={GENERATOR.text()}"
-            "&operation=control.decide_app_register&timeout=1m30s",
-        )
-
-    @bounded()
-    async def test_a_directory_name_and_a_duration_pass_through(self):
-        """The node resolves `identity` itself, so a name is sent as given."""
-        mock = await self.set_policy(
-            Accept(objects=(ACK_FRAME,)),
-            "control-plane",
-            "control.decide",
-            timeout=Duration(5 * 60 * 10**9),
-        )
-        self.assertEqual(
-            mock.queries[-1].query,
-            f"{OP_SET_APP_REGISTER_POLICY}?identity=control-plane"
-            "&operation=control.decide&timeout=5m0s",
-        )
-
-    @bounded()
-    async def test_no_delegate_clears_the_stored_delegate(self):
-        """Both names empty is the op's restore: the node clears the stored
-        delegate, which restores the `policies.app_register` config value, and
-        answers `ack`."""
-        mock = await self.set_policy(Accept(objects=(ACK_FRAME,)))
-        self.assertEqual(mock.queries[-1].query, OP_SET_APP_REGISTER_POLICY)
-
-    @bounded()
-    async def test_a_malformed_delegate_never_reaches_the_node(self):
-        async with MockApphost(routes={OP_SET_APP_REGISTER_POLICY: Accept()}) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(BadArgument):
-                await api.set_app_register_policy(GENERATOR)
-            with self.assertRaises(BadArgument):
-                await api.set_app_register_policy(operation="control.decide")
-            with self.assertRaises(BadArgument):
-                await api.set_app_register_policy("", "control.decide")
-            with self.assertRaises(ParseError):
-                await api.set_app_register_policy(
-                    GENERATOR, "control.decide", timeout="1y"
-                )
-            self.assertEqual(mock.queries, [])
-
-    @bounded()
-    async def test_a_refused_delegate_surfaces_as_a_remote_error(self):
-        async with MockApphost(
-            routes={
-                OP_SET_APP_REGISTER_POLICY: Accept(
-                    objects=(error_frame("the node cannot be its own delegate"),)
-                )
-            }
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(RemoteError) as caught:
-                await api.set_app_register_policy(FURRY_BOLT, "control.decide")
-        self.assertEqual(caught.exception.message, "the node cannot be its own delegate")
-
-    @bounded()
-    async def test_an_unauthorized_caller_is_a_remote_error(self):
-        """The op accepts, then answers a caller that does not hold
-        `mod.auth.configure_node_state_action` with `not permitted`
-        (`op_set_app_register_policy.go:31-36`)."""
-        async with MockApphost(
-            routes={
-                OP_SET_APP_REGISTER_POLICY: Accept(objects=(error_frame("not permitted"),))
-            }
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(RemoteError) as caught:
-                await api.set_app_register_policy()
-        self.assertEqual(caught.exception.message, "not permitted")
-
-    @bounded()
-    async def test_an_answer_other_than_ack_is_a_protocol_error(self):
-        async with MockApphost(
-            routes={OP_SET_APP_REGISTER_POLICY: Accept(objects=(IDENTITY_FRAME,))}
-        ) as mock:
-            api = await self.apphost(mock)
-            with self.assertRaises(ProtocolError):
-                await api.set_app_register_policy()
 
 class HoldTest(ApphostCase):
     @bounded()
@@ -2147,57 +1267,6 @@ class LiveApphostTest(live_support.LiveCase):
         await self.assert_no_open_sockets()
 
 
-class LiveAppRegisterPolicyTypesTest(live_support.LiveCase):
-    """The node's own layout, zero value and codec for the two policy types.
-
-    Read-only. `objects.get_blueprint` describes a type, `objects.new` builds a
-    zero value server-side and `objects.echo` sends back what it decoded;
-    none writes anything.
-    """
-
-    @bounded(30.0)
-    async def test_the_node_derives_the_blueprint_this_module_derives(self):
-        async with await self.client() as client:
-            for name, fields in POLICY_BLUEPRINTS.items():
-                with self.subTest(type=name):
-                    got = await client.call_one(
-                        f"objects.get_blueprint?type={name}", timeout=20.0
-                    )
-                    self.assertEqual(str(got.type), name)
-                    self.assertEqual(
-                        [(str(f.name), spec_of(f.spec)) for f in got.fields], fields
-                    )
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_the_node_builds_the_zero_value_this_module_builds(self):
-        async with await self.client() as client:
-            for cls in (AppRegisterRequest, AppRegisterDecision):
-                with self.subTest(type=cls.ASTRAL_TYPE):
-                    body = await client.call_raw(
-                        f"objects.new?type={cls.ASTRAL_TYPE}", timeout=20.0
-                    )
-                    self.assertEqual(body, frame(cls.ASTRAL_TYPE, payload_bytes(cls())))
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_a_populated_value_survives_the_node_s_own_codec(self):
-        """`objects.echo?strict=true` decodes the frame through the node's
-        registry and re-encodes it from the decoded value."""
-        async with await self.client() as client:
-            for value in (REGISTER_REQUEST, REGISTER_DECISION):
-                with self.subTest(type=value.ASTRAL_TYPE):
-                    async with client.stream(
-                        "objects.echo?strict=true", timeout=20.0
-                    ) as stream:
-                        await stream.send(value)
-                        await stream.send_eos()
-                        got = [obj async for obj in stream]
-                    self.assertEqual(got, [value])
-                    self.assertEqual(payload_bytes(got[0]), payload_bytes(value))
-        await self.assert_no_open_sockets()
-
-
 # --- the review's findings ------------------------------------------------
 
 
@@ -2266,26 +1335,30 @@ class SecurityNoteTest(unittest.TestCase):
     SRC = "mod/apphost/src"
 
     # At the pin. The ops that ask an action before they touch what they guard.
-    TOKEN_AND_GRANT = {
-        "create_token",
-        "delete_token",
-        "list_tokens",
-        "grant",
-        "list_grants",
-        "revoke",
-    }
+    TOKEN = {"create_token", "delete_token", "list_tokens"}
     # `withdraw_relay` takes back an app's relay contract and has no client here.
-    ADMIN_MANAGE_APPS = TOKEN_AND_GRANT | {"withdraw_relay"}
-    CONFIGURE_NODE_STATE = {"set_app_register_policy"}
+    ADMIN_MANAGE_APPS = TOKEN | {"withdraw_relay"}
     SERVE_APPS = {"register_handler"}
-    CURRENT_UNGUARDED = {"whoami", "set_app_register_policy"}
+    # The ops with a client here.
+    CLIENTS = {
+        "whoami",
+        "list_tokens",
+        "list_held_objects",
+        "create_token",
+        "register",
+        "hold_object",
+        "unhold_object",
+        "register_handler",
+        "bind",
+        "cancel",
+    }
 
     def ops(self) -> dict[str, str]:
         """Every `op_*.go` at the pin, name to source.
 
-        `_test.go` is excluded, and that is not cosmetic: `op_grants_test.go`
-        and seven other `op_*_test.go` files sit beside the ops at the pin, and
-        counting them makes the census larger than the op set.
+        `_test.go` is excluded, and that is not cosmetic: `op_*_test.go` files
+        sit beside the ops at the pin, and counting them makes the census
+        larger than the op set.
         """
         try:
             names = reference.listdir(reference.ASTRALD, self.SRC)
@@ -2309,23 +1382,19 @@ class SecurityNoteTest(unittest.TestCase):
         would agree with it whatever it said.
         """
         ops = self.ops()
-        guarded = {name for name, src in ops.items() if "OriginNetwork" in src}
-
-        self.assertEqual(len(ops), 18)
-        self.assertEqual(set(ops) - guarded, self.CURRENT_UNGUARDED)
-        self.assertEqual(len(guarded), 16)
+        self.assertLessEqual(self.CLIENTS, set(ops))
+        guarded = {name for name in self.CLIENTS if "OriginNetwork" in ops[name]}
+        self.assertEqual(self.CLIENTS - guarded, {"whoami"})
 
         # Unwrapped, because a line break inside a sentence is a formatting
         # choice and the claim is the sentence.
         doc = " ".join((apphost_module.__doc__ or "").split())
         self.assertNotIn("alone among its neighbours", doc)
-        self.assertIn(f"re-derived at `{reference.PINS[reference.ASTRALD][1]}`", doc)
-        self.assertIn("Eighteen `op_*.go` files.", doc)
-        self.assertIn("Sixteen refuse a network origin", doc)
+        self.assertIn(f"read at `{reference.PINS[reference.ASTRALD][1]}`", doc)
         self.assertIn(
-            "the two that do not are `whoami` and `set_app_register_policy`", doc
+            "Of the ops with a client here, `whoami` alone refuses no network origin.",
+            doc,
         )
-        self.assertIn("OpSetGrantRequestPolicy", ops["set_app_register_policy"])
 
     def test_the_token_ops_ask_admin_manage_apps_before_they_answer(self):
         """The action guard, per op.
@@ -2334,84 +1403,27 @@ class SecurityNoteTest(unittest.TestCase):
         order that matters is the guards' among themselves and against the
         work: the origin before the action, and the action before the op
         resolves an identity, reads its request object or touches a store.
-        Both setters in `op_set_app_register_policy.go` ask `maySetPolicies`,
-        which asks `ConfigureNodeStateAction` alone (the manager holds it
-        through mod/sys), before they hand their own tree value to
-        `setPolicyDelegate`, which refuses `mode` before `newDelegate` resolves
-        a delegate and `writePolicyDelegate` clears or writes it. Neither
-        setter reads a mode: the grant request policy has none at the pin.
         """
         ops = self.ops()
         admin_action = "AdminManageAppsAction"
-        asked = {
-            name
-            for name, src in ops.items()
-            if admin_action in src
-        }
+        asked = {name for name in self.ADMIN_MANAGE_APPS if admin_action in ops[name]}
         self.assertEqual(asked, self.ADMIN_MANAGE_APPS)
-        self.assertEqual(
-            {n for n, s in ops.items() if "ServeAppsAction" in s}, self.SERVE_APPS
-        )
-        self.assertEqual(
-            {n for n, s in ops.items() if "ConfigureNodeStateAction" in s},
-            self.CONFIGURE_NODE_STATE,
-        )
+        self.assertIn("ServeAppsAction", ops["register_handler"])
 
-        for name in sorted(self.ADMIN_MANAGE_APPS | self.CONFIGURE_NODE_STATE):
+        for name in sorted(self.ADMIN_MANAGE_APPS):
             with self.subTest(op=name):
                 src = ops[name]
-                guard = (
-                    "mod.maySetPolicies("
-                    if name == "set_app_register_policy"
-                    else "AdminManageAppsAction"
-                )
-                self.assertLess(src.index("q.Accept"), src.index(guard))
+                self.assertLess(src.index("q.Accept"), src.index(admin_action))
                 self.assertIn("return ch.Send(auth.ErrNotPermitted)", src)
-                if name in self.ADMIN_MANAGE_APPS:
-                    action = src.index("AdminManageAppsAction")
-                    self.assertLess(src.index("OriginNetwork"), action)
-                    work = [
-                        src.index(marker, action)
-                        for marker in (
-                            "mod.Dir.ResolveIdentity",
-                            "AccessToken",
-                            "ch.Switch(",
-                            "mod.grantAll(",
-                        )
-                        if marker in src[action:]
-                    ]
-                    self.assertTrue(work, "the op does no work the guard precedes")
-                    self.assertLess(action, min(i for i in work if i > action))
-                else:
-                    register, grant = src.split(
-                        "func (mod *Module) OpSetGrantRequestPolicy("
-                    )
-                    grant, shared = grant.split("func (mod *Module) setPolicyDelegate(")
-                    shared, rest = shared.split("func writePolicyDelegate(")
-                    may = rest.split("func (mod *Module) maySetPolicies(")[1]
-                    self.assertIn("ConfigureNodeStateAction", may)
-                    self.assertNotIn(admin_action, may)
-                    self.assertNotIn("mod.Manager()", may)
-                    for body, value in (
-                        (register, "&mod.policy.AppRegister"),
-                        (grant, "&mod.policy.GrantRequest"),
-                    ):
-                        hand_over = f"mod.setPolicyDelegate(ctx, q, ch, args, {value})"
-                        self.assertIn(hand_over, body)
-                        self.assertLess(
-                            body.index("mod.maySetPolicies("), body.index(hand_over)
-                        )
-                        self.assertIn("args opSetPolicyArgs", body)
-                    self.assertLess(
-                        shared.index('refuseRemovedArgs(q.QueryString(), "mode")'),
-                        shared.index("mod.newDelegate("),
-                    )
-                    self.assertLess(
-                        shared.index("mod.newDelegate("),
-                        shared.index("writePolicyDelegate("),
-                    )
-                    self.assertNotIn("args.Mode", src)
-                    self.assertNotIn("GrantRequestMode", src)
+                action = src.index(admin_action)
+                self.assertLess(src.index("OriginNetwork"), action)
+                work = [
+                    src.index(marker, action)
+                    for marker in ("mod.Dir.ResolveIdentity", "AccessToken", "ch.Switch(")
+                    if marker in src[action:]
+                ]
+                self.assertTrue(work, "the op does no work the guard precedes")
+                self.assertLess(action, min(i for i in work if i > action))
 
         doc = apphost_module.__doc__ or ""
         self.assertIn("mod.auth.admin_manage_apps_action", doc)
@@ -2420,7 +1432,7 @@ class SecurityNoteTest(unittest.TestCase):
             with self.subTest(op=name):
                 self.assertIn(name, doc)
 
-    def test_a_tokenless_session_reaches_no_token_or_grant_op(self):
+    def test_a_tokenless_session_reaches_no_token_op(self):
         """Why the action guard is the whole story for the token ops.
 
         The user module allows the node's own identity, the core router hands
@@ -2490,8 +1502,6 @@ class SecurityNoteTest(unittest.TestCase):
             ],
         )
         self.assertIn("Claimed: []string{gateAny}", defaults)
-        self.assertIn("AppRegister:  policyconf.Setting{Mode: policyconf.RejectAll}", defaults)
-        self.assertIn("GrantRequest: policyconf.Setting{Mode: policyconf.RejectAll}", defaults)
         doc = " ".join((apphost_module.__doc__ or "").split())
         self.assertIn(
             "The defaults are `.spec`, `apphost.register`, `sys.register_manager` "
@@ -2544,17 +1554,11 @@ class SecurityNoteTest(unittest.TestCase):
             (f"{self.SRC}/gate.go", 31, "}"),
             (f"{self.SRC}/config.go", 26, "Gate lists the ops a session may call"),
             (f"{self.SRC}/config.go", 41, "}"),
-            (f"{self.SRC}/config.go", 43, "Policies holds the config value"),
-            (f"{self.SRC}/config.go", 47, "GrantRequest policyconf.Setting"),
-            (f"{self.SRC}/config.go", 48, "}"),
             (f"{self.SRC}/config.go", 85, "Gate: Gate{"),
             (f"{self.SRC}/config.go", 108, '"nodes.resolve_endpoints",'),
             (f"{self.SRC}/config.go", 111, "},"),
-            (f"{self.SRC}/config.go", 113, "Policies: Policies{"),
-            (f"{self.SRC}/config.go", 115, "GrantRequest: policyconf.Setting{Mode: policyconf.RejectAll}"),
-            (f"{self.SRC}/config.go", 116, "},"),
             ("mod/user/src/authorize_user_or_node.go", 12, "within apphost's gate"),
-            ("mod/user/src/authorize_user_or_node.go", 13, "node-local grant or a signed contract"),
+            ("mod/user/src/authorize_user_or_node.go", 13, "a signed contract"),
             ("mod/user/src/authorize_user_or_node.go", 17, "authorizeUserOrNode"),
             ("mod/user/src/authorize_user_or_node.go", 21, "mod.node.Identity()"),
             ("mod/user/src/authorize_serve_apps.go", 15, "AuthorizeServeApps"),
@@ -2563,21 +1567,13 @@ class SecurityNoteTest(unittest.TestCase):
             (f"{self.SRC}/op_hosts.go", 29, "OriginNetwork"),
             (f"{self.SRC}/op_hosts.go", 35, "SeeSwarmAction"),
             (f"{self.SRC}/op_withdraw_relay.go", 17, "OpWithdrawRelay takes back the relay contract"),
-            (f"{self.SRC}/op_withdraw_relay.go", 25, "identity's access tokens and grants"),
+            (f"{self.SRC}/op_withdraw_relay.go", 25, "identity's access tokens"),
             (f"{self.SRC}/op_withdraw_relay.go", 32, "OriginNetwork"),
             (f"{self.SRC}/op_withdraw_relay.go", 36, admin),
             (f"{self.SRC}/op_withdraw_relay.go", 38, "}"),
             (f"{self.SRC}/op_hosts.go", 48, "RelayForAction"),
             (f"{self.SRC}/op_hold_object.go", 36, "StoreObjectsAction"),
             (f"{self.SRC}/op_hold_object.go", 37, "auth.ErrNotPermitted"),
-            (f"{self.SRC}/op_request_grant.go", 45, "requester.IsZero()"),
-            (f"{self.SRC}/op_request_grant.go", 65, "ErrGrantDeclined"),
-            (f"{self.SRC}/op_grant.go", 28, "q.AcceptRaw()"),
-            (f"{self.SRC}/op_grant.go", 33, "OriginNetwork"),
-            (f"{self.SRC}/op_grant.go", 37, admin),
-            (f"{self.SRC}/op_grant.go", 39, "}"),
-            (f"{self.SRC}/op_grant.go", 51, "req.Identity.IsZero()"),
-            (f"{self.SRC}/op_grant.go", 52, 'NewError("missing identity")'),
         )
         for path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}"):
@@ -2589,80 +1585,15 @@ class SecurityNoteTest(unittest.TestCase):
 
 
 class RegisterCitationTest(unittest.TestCase):
-    """Every `path:line` the register and register-policy prose cites, read at
-    the pins."""
+    """Every `path:line` the register prose cites, read at the pins."""
 
     SRC = "mod/apphost/src"
 
     def test_every_anchor_lands_on_its_claim(self):
         cites = (
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 20, "RegisterDuration = 10 * 365"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 72, "switch {"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 75, "ErrRegistrationDeclined"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 83, "}"),
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 202, "Add(RegisterDuration)"),
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 141, "CreateAccessToken(guestID"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 14,
-             "type opSetPolicyArgs struct"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 24, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 31, "q.AcceptRaw()"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 34,
-             "mod.maySetPolicies(ctx, q.Caller())"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 35,
-             "auth.ErrNotPermitted"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 36, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 66,
-             "d, err := mod.newDelegate("),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 68,
-             "writePolicyDelegate(ctx, d, v)"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 71,
-             "return ch.Send(astral.Err(err))"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 72, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 80, "if d == nil {"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 81,
-             "return v.Clear(ctx)"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 82, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 90,
-             "func (mod *Module) newDelegate"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 91,
-             'name == "" && op == ""'),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 92, "return nil, nil"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 93, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 95,
-             "mod.Dir.ResolveIdentity(name)"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 100,
-             "the node cannot be its own delegate"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 104, "d.Validate()"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 105, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 107,
-             "maySetPolicies reports whether caller may select a policy"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 112,
-             "func (mod *Module) maySetPolicies("),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 113,
-             "ConfigureNodeStateAction"),
-            (reference.ASTRALD, f"{self.SRC}/op_set_app_register_policy.go", 114, "}"),
-            (reference.ASTRALD, f"{self.SRC}/register_policy.go", 36,
-             "func (mod *Module) GetRegisterAppPolicy()"),
-            (reference.ASTRALD, f"{self.SRC}/register_policy.go", 41,
-             "setting := mod.config.Policies.AppRegister"),
-            (reference.ASTRALD, f"{self.SRC}/register_policy.go", 54, "return apphostmod.RejectAll"),
-            (reference.ASTRALD, f"{self.SRC}/register_policy.go", 55, "}"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 27,
-             "AcceptAll is the accept_all policy"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 34, "}, nil"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 35, "}"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 37,
-             "RejectAll is the reject_all policy and the code default"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 41, "}"),
-            (reference.ASTRALD, f"{self.SRC}/register_grant_request.go", 17,
-             "func registerGrantRequest"),
-            (reference.ASTRALD, f"{self.SRC}/register_grant_request.go", 20,
-             "append([]*auth.Permit{serveApps, useBlueprints}, asked...)"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 276,
-             "ContractPermits: req.ContractPermits"),
-            (reference.ASTRALD, "mod/apphost/register_policy.go", 29, "func AcceptAll"),
-            (reference.ASTRAL_GO, "api/apphost/errors.go", 7,
-             'NewError("registration declined")'),
             (reference.ASTRAL_GO, "astral/string_types.go", 25, "if len(s) > 1<<8-1"),
             # The VFS switches: astral-go's declaration and what astrald does with them.
             (reference.ASTRAL_GO, "api/apphost/register_request.go", 19,
@@ -2677,9 +1608,6 @@ class RegisterCitationTest(unittest.TestCase):
             (reference.ASTRAL_GO, "api/apphost/register_request.go", 39,
              "r.RequestsVFS() && (r.Evaluator == nil || bool(*r.Evaluator))"),
             (reference.ASTRAL_GO, "api/apphost/register_request.go", 40, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 37, "Its Vfs and Evaluator"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 39, "the policy does not see them"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 85, "mod.provisionApp(ctx, dec)"),
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 90,
              "mod.provisionAppVFS(req, token.Identity)"),
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 92, "}"),
@@ -2690,8 +1618,6 @@ class RegisterCitationTest(unittest.TestCase):
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 303,
              "mod.VFS.SetEvaluator(app, appEvaluatorEndpoint(app))"),
             (reference.ASTRALD, f"{self.SRC}/op_register.go", 304, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 272,
-             "return &apphostapi.AppRegisterRequest{"),
         )
         for repo, path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}"):
@@ -2775,16 +1701,8 @@ class ModulePatternTest(ApphostCase):
         self.assertEqual(mod._IDENTITY["identity"], Primitive("string8"))
         self.assertEqual(mod._OBJECT_ID["id"], Primitive("object_id.sha256"))
         self.assertEqual(mod._CANCEL["query_id"], Primitive("nonce64"))
-        self.assertEqual(
-            mod._REVOKE,
-            {
-                "identity": Primitive("string8"),
-                "id": Primitive("uint64"),
-                "action": Primitive("string8"),
-            },
-        )
         # The comma-list encoding and the query-argument grant are gone.
-        for name in ("_REGISTER", "_GRANT", "_permits"):
+        for name in ("_REGISTER", "_GRANT", "_REVOKE", "_permits"):
             self.assertFalse(hasattr(mod, name), name)
 
         # The declaration is what refuses a wrong-typed value. Without it the

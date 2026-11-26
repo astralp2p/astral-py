@@ -807,8 +807,8 @@ async def _send_inputs(stream: Stream, inputs: Sequence[Any]) -> None:
     """The `--input` body: every object, then `eos`.
 
     Design section 6.2. This is what unlocks `tree.set`, `crypto.verify_*`,
-    `crypto.public_key`, `objects.store/push/create`, `auth.sign_contract` and
-    `user.accept_membership` -- the body-input ops of design section 4.7, which
+    `crypto.public_key`, `objects.store/push/create` and `auth.sign_contract`
+    -- the body-input ops of design section 4.7, which
     the legacy CLI could not reach at all. Passing their input as a query
     argument instead is the single most common way to get an op wrong, and on
     `crypto.verify_*` it silently never verifies.

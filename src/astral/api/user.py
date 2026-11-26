@@ -1,16 +1,17 @@
 """`user.*` -- the swarm a node belongs to: membership, siblings, assets, bans.
 
-Tier 2 and the largest module of it: twenty-three ops, seventeen wire types,
+Tier 2 and the largest module of it: seventeen ops, eleven wire types,
 and the one op in the SDK whose stream ends with a **value** instead of a
-terminator. Twenty-one of the ops are on the `shell.spec` registry of an
-isolated astrald built from `5f17900d`, all twenty-one verified there, and the
-argument names and types were read out of `routing.op_spec`. `user.introduce`
+terminator. The ops other than `user.introduce` and `user.contract` are on
+the `shell.spec` registry of an isolated astrald built from `5f17900d`, each
+verified there, and the argument names and types were read out of
+`routing.op_spec`. `user.introduce`
 and `user.contract` arrived later and are read from the sources at the pin
 alone (`mod/user/src/op_introduce.go:38`, `mod/user/src/op_contract.go:24`).
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
-the **active contract**, and five ops here answer `no active contract` when
+the **active contract**, and three ops here answer `no active contract` when
 there is none. The user's other nodes are **siblings**; the set of them is the **swarm**.
 An **asset** is an object ID the user's swarm keeps; an **expulsion** is an
 identity-level, irreversible ban.
@@ -21,9 +22,7 @@ per-op contract and is **not** discoverable from the wire):
 | Op | Mode | Answer | Effect |
 |---|---|---|---|
 | `user.accept_contract` | WA | `ack` \\| `error_message` | **mutates** |
-| `user.accept_membership` | WA | `mod.crypto.signature` \\| `error_message` | **mutates** |
 | `user.add_asset` | RR | `ack` | **mutates** |
-| `user.adopt` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 | `user.assets` | ST | `object_id.sha256` x n ++ `eos` | read-only |
 | `user.bootstrap` | WA | `mod.user.bootstrap_result` \\| `error_message` | **mutates** |
 | `user.expel` | RR | `mod.user.signed_expulsion` \\| `error_message` | **irreversible** |
@@ -34,15 +33,11 @@ per-op contract and is **not** discoverable from the wire):
 | `user.list_siblings` | ST | `identity` x n ++ `eos` | read-only |
 | `user.new_node_contract` | RR | `mod.auth.contract` \\| `error_message` | read-only |
 | `user.remove_asset` | RR | `ack` | **mutates** |
-| `user.request_membership` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
-| `user.set_swarm_invite_policy` | RR | `ack` \\| `error_message` | **mutates** |
-| `user.set_swarm_join_policy` | RR | `ack` \\| `error_message` | **mutates** |
 | `user.swarm_status` | ST | `mod.users.swarm_member` x n ++ `eos` | read-only |
 | `user.sync_assets` | ST+value | `mod.user.op_update` x n ++ `uint64`, **no `eos`** | read-only |
 | `user.sync_with` | RR | `ack` \\| `error_message` | **mutates** |
 | `user.derive_identity` | WA | `mod.user.derive_identity_result` \\| `error_message` | read-only |
 | `user.join` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
-| `user.set_contract_accept_policy` | RR | `ack` \\| `error_message` | **mutates** |
 
 **`user.sync_assets` is the third streaming shape and the reason design section
 3.10 has one.** Zero or more `mod.user.op_update` objects, then a bare `uint64`
@@ -59,9 +54,9 @@ The height is the poll cursor. An empty answer echoes `start` back, so the same
 value re-polls safely (`op_sync_assets.go:38`); a non-empty answer is the highest
 row's height plus one (`op_sync_assets.go:49`).
 
-**Four ops end at `eos`, sixteen end at a bare EOF, and one ends at a value.**
+**Four ops end at `eos`, twelve end at a bare EOF, and one ends at a value.**
 `assets`, `list_expelled`, `list_siblings` and `swarm_status` each close with
-`ch.Send(&astral.EOS{})`; the twelve RR ops and the four write-and-answer ops
+`ch.Send(&astral.EOS{})`; the nine RR ops and the three write-and-answer ops
 each send their objects and return; `sync_assets` is the value. Confirmed live for
 `assets`, `list_siblings` and `list_expelled` (`terminated_by == "eos"`, all
 three empty on this node) and for `new_node_contract` and `sync_assets`
@@ -71,8 +66,7 @@ three empty on this node) and for `new_node_contract` and `sync_assets`
 `mod.users.swarm_member` carries the plural segment and `mod.user.info`,
 `mod.user.op_update`, `mod.user.expulsion`, `mod.user.signed_expulsion`,
 `mod.user.notification`, `mod.user.bootstrap_result`,
-`mod.user.derive_identity_result`, the six policy types and the three action
-types do not. The names are spelled literally, as design
+`mod.user.derive_identity_result` and the three action types do not. The names are spelled literally, as design
 section 5.1 rule 6 requires; both spellings are on the live registry, verified
 this session through `objects.blueprints`.
 
@@ -101,24 +95,24 @@ names and `objects.get_blueprint` answers `blueprint not found`, both verified.
 A permit naming an old type matches no action the node authorizes, so it grants
 nothing, and this module no longer declares them.
 
-**The op's own target argument is `node`, never `target`.** `user.adopt` and
-`user.expel` declare `Identity string`, resolved by the node's directory and
-sent as `identity=`; neither op declares `target`, and the binder drops the key.
+**The op's own target argument is `node`, never `target`.** `user.expel`
+declares `Identity string`, resolved by the node's directory and sent as
+`identity=`; it declares no `target`, and the binder drops the key.
 `target` is the routing keyword every module-client method forwards to
-`Client.query`, and on these two ops the routing target (the node running the op)
-and the op's target (the node being adopted or expelled) are different nodes.
+`Client.query`, and on this op the routing target (the node running the op)
+and the op's target (the node being expelled) are different nodes.
 `Nodes.new_link` names the same distinction the same way.
 
 **An empty target is the zero identity, and the node refuses it.**
-`user.adopt`, `user.expel` and `user.sync_with` tag `Identity string` with
+`user.expel` and `user.sync_with` tag `Identity string` with
 `query:"required"`, and the tag tests that the key is present, not that it
 holds a value (`lib/routing/op.go` `checkRequired` at astral-go `1ec701ca`). An
 `identity=` carrying no value therefore reaches `Dir.ResolveIdentity("")`,
 which maps the empty string to the zero identity
-(`astrald/mod/dir/src/module.go:56`) rather than failing. All three ops test
+(`astrald/mod/dir/src/module.go:56`) rather than failing. Both ops test
 the identity they resolve and answer the zero identity with `zero identity`
-and a name that does not resolve with `unknown identity`
-(`astrald/mod/user/src/op_adopt.go:34-40`, `op_expel.go`, `op_sync_with.go`).
+and a name that does not resolve with `unknown identity` (`op_expel.go`,
+`op_sync_with.go`).
 `user.add_asset` and `user.remove_asset` tag `ID *astral.ObjectID` required.
 Every one of those arguments is mandatory here and an empty name is refused
 client-side.
@@ -138,29 +132,28 @@ ignored. `sync_with` therefore accepts no `start` and sends only `identity`.
 
 **Every refusal is an `error_message` after the op accepts.** No op here
 rejects a query; each surfaces as `RemoteError` with the node's text.
-`no active contract` (`ERR_NO_ACTIVE_CONTRACT`) answers `adopt`, `expel`,
-`list_expelled`, `request_membership` and `swarm_status` on a node no user
-owns, and `node already claimed` (`ERR_ALREADY_CLAIMED`) answers
-`accept_contract`, `accept_membership`, `bootstrap` and `join` on a node one
-does. `unknown identity` and `zero identity` answer an unusable target on
-`adopt`, `expel` and `sync_with`. `not permitted` answers an unauthorized
-caller on every op that authorizes (`astrald/mod/user/src/op_adopt.go:46`), and
+`no active contract` (`ERR_NO_ACTIVE_CONTRACT`) answers `expel`,
+`list_expelled` and `swarm_status` on a node no user owns, and
+`node already claimed` (`ERR_ALREADY_CLAIMED`) answers `accept_contract`,
+`bootstrap` and `join` on a node one does. `unknown identity` and
+`zero identity` answer an unusable target on `expel` and `sync_with`.
+`not permitted` answers an unauthorized caller on every op that authorizes, and
 on `bootstrap` and `join` a caller that is neither the node itself nor the
 manager. A database
 fault on `sync_assets`, `add_asset` or `remove_asset` is its own text.
 
 **Every read authorizes `mod.user.see_swarm_action` and every write
 `mod.user.admin_swarm_action`.** `info`, `assets`, `sync_assets`,
-`list_siblings`, `list_expelled` and `swarm_status` ask the first, and `adopt`,
+`list_siblings`, `list_expelled` and `swarm_status` ask the first, and
 `expel`, `add_asset`, `remove_asset` and `sync_with` ask the second.
 The user and the swarm's members pass, and anyone else needs the permit.
 `new_node_contract` asks the first only when it defaults `user` to the
 node's user (`astrald/mod/user/src/op_new_node_contract.go:44-46`).
-`request_membership`, `accept_contract`, `accept_membership`, `bootstrap`,
-`join` and `derive_identity` authorize neither. Both authorizers refuse when
+`accept_contract`, `bootstrap`, `join` and `derive_identity` authorize
+neither. Both authorizers refuse when
 the node has no active contract (`astrald/mod/user/src/authorizers.go:24-27,57`),
 so the order of the checks decides which text an unclaimed node answers:
-`list_expelled`, `swarm_status`, `adopt` and `expel` test the contract first
+`list_expelled`, `swarm_status` and `expel` test the contract first
 and answer `no active contract`, while `assets`, `sync_assets` and
 `list_siblings` authorize first and answer `not permitted`. Verified on an
 isolated astrald built from `5f17900d`, unclaimed, with a session holding the
@@ -169,23 +162,17 @@ node's token: `no active contract` from `list_expelled` and `swarm_status`,
 authorizes only on a claimed node and answers the node state without an
 active contract (`mod/user/src/op_info.go:34-41`).
 
-**Three ops read their input off the channel body and none takes an `eos`.**
-`accept_contract` reads one `mod.auth.signed_contract`; `accept_membership` reads
-a `mod.auth.contract` and then the issuer's `mod.crypto.signature`; `bootstrap`
-reads one `string16` of words unless `generate` is set. Each uses
+**Two ops read their input off the channel body and neither takes an `eos`.**
+`accept_contract` reads one `mod.auth.signed_contract`; `bootstrap` reads one
+`string16` of words unless `generate` is set. Each uses
 `ch.Switch(channel.Expect(&x), channel.FailOnEOF())` with no
 `channel.BreakOnEOS` (`astral-go/astral/channel/switch.go`: `Switch` returns
 `ErrUnexpectedObject` for an object no handler takes, and under `FailOnEOF`
 returns `io.ErrUnexpectedEOF` for a stream that closes first), so a terminator
 in place of an input is answered with an `error_message` rather than ignored,
 and so is a missing input. Passing that input as a query argument instead is the
-single most common way to get an op wrong (design section 4.7), and none of the
-three declares a parameter to put it in.
-
-**`accept_membership` cannot interleave.** The node answers once, after both
-inputs, so a send-one-read-one exchange deadlocks on the first read. Both objects
-go out before the first answer is read, which is safe for two frames of this size
-and is what astral-go's client does (`api/user/client/accept_membership.go`).
+single most common way to get an op wrong (design section 4.7), and neither
+declares a parameter to put it in.
 
 **`user.new_node_contract` builds and returns; it signs nothing and stores
 nothing.** Its `duration` is Go's duration syntax and the node parses it with
@@ -209,10 +196,6 @@ unclaimed node built from `5f17900d`: both texts, the second for
 `user=anyone`, and the same query with a real `user` named answers the
 contract.
 
-**A contract shorter than one hour is refused by `accept_membership`**
-(`astrald/mod/user/module.go:23`, `MinimalContractLength`). The check is the
-node's; nothing here pre-empts it, because the contract is signed elsewhere and
-its expiry is not this module's to choose.
 
 **`mod.user.notification` is sent and nothing receives it.** `AddAsset` and
 `RemoveAsset` push `Notification{Event: "assets"}` to every linked sibling
@@ -222,45 +205,6 @@ case for the type (`mod/user/src/object_receiver.go` switches on
 push is neither accepted nor rejected and the event triggers nothing. The type is
 declared here for decode completeness: an app that receives pushed objects meets
 it. Defect filed against astrald.
-
-**Two policies decide who joins and whose invitation is accepted, and an app can
-be either one.** `user.request_membership` asks the swarm join policy with a
-`mod.user.swarm_join_request` and `user.accept_membership` asks the swarm invite
-policy with a `mod.user.swarm_invite_request`; each policy answers a
-`mod.user.swarm_join_decision` or `mod.user.swarm_invite_decision`, and an
-answer that does not allow, or no answer, declines
-(`mod/user/src/op_request_membership.go` and
-`mod/user/src/op_accept_membership.go`). A third policy decides which contract
-`user.accept_contract` activates: it is asked with a
-`mod.user.contract_accept_request` after the contract validates, and a decline
-answers `contract declined` (`ERR_CONTRACT_DECLINED`,
-`mod/user/src/op_accept_contract.go:57-70`); its two types are declared below.
-Each of the three decides in one order: a stored delegate, then its config
-value, then the code default `reject_all`. Without a delegate the join, invite
-and contract accept policies apply the `policies.swarm_join`,
-`policies.swarm_invite` and `policies.contract_accept` values of `user.yaml`,
-each `accept_all`, `reject_all` or a delegate, and each defaults to
-`reject_all` (`mod/user/src/swarm_policy.go:33-49,55-71,97-115`,
-`mod/user/src/config.go:33-39`). **So a node on the defaults declines every
-join request, every invitation and every contract `user.accept_contract` is
-given** until a delegate or its config value admits it.
-`user.set_swarm_join_policy`, `user.set_swarm_invite_policy` and
-`user.set_contract_accept_policy` delegate one of them to an op of another
-identity: `identity` and `operation` name it, `timeout` bounds one question,
-and both names empty clear the stored delegate, which restores the config
-value (`mod/user/src/op_set_swarm_policy.go:65-71`). The node stores each
-delegate as a `policy.delegate` (`astral.api.policy`), puts the request to it
-as itself and reads one object back (`api/policy/ask.go`). The setters admit
-a caller holding `mod.auth.configure_node_state_action`, not
-`mod.user.admin_swarm_action`, so a node with no active contract can set its
-invite policy; each accepts first and answers `not permitted` to any other
-caller (`mod/user/src/op_set_swarm_policy.go:61-63`; the action is
-`maySetPolicies`'s, `mod/user/src/op_set_swarm_policy.go:106-108`). The manager holds that action in every
-node state, claimed included (`astral.api.sys`).
-`sys.register_manager` stores a delegate for each policy its request
-binds (`astral.api.sys`). The delegate cannot be the
-node itself, and a `timeout` above ten minutes is refused
-(`api/policy/delegate.go`); both arrive as an `error_message`.
 
 **`user.bootstrap` claims an unclaimed node in one call.** The node derives the
 user's key from BIP-39 words along `m/1791'/0'/0'/0/0`, the path a Coldcard
@@ -341,14 +285,11 @@ from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
 from .auth import Action, Contract, Permit, SignedContract
 from .base import ModuleClient
 from .crypto import Signature
-from .policy import setter_query
 
 __all__ = [
     "AdminSwarmAction",
     "AssetSync",
     "BootstrapResult",
-    "ContractAcceptDecision",
-    "ContractAcceptRequest",
     "DEFAULT_CONTRACT_VALIDITY",
     "DeriveIdentityResult",
     "ERR_ALREADY_CLAIMED",
@@ -365,9 +306,7 @@ __all__ = [
     "MINIMAL_CONTRACT_LENGTH",
     "Notification",
     "OP_ACCEPT_CONTRACT",
-    "OP_ACCEPT_MEMBERSHIP",
     "OP_ADD_ASSET",
-    "OP_ADOPT",
     "OP_ASSETS",
     "OP_BOOTSTRAP",
     "OP_CONTRACT",
@@ -380,10 +319,6 @@ __all__ = [
     "OP_LIST_SIBLINGS",
     "OP_NEW_NODE_CONTRACT",
     "OP_REMOVE_ASSET",
-    "OP_REQUEST_MEMBERSHIP",
-    "OP_SET_CONTRACT_ACCEPT_POLICY",
-    "OP_SET_SWARM_INVITE_POLICY",
-    "OP_SET_SWARM_JOIN_POLICY",
     "OP_SWARM_STATUS",
     "OP_SYNC_ASSETS",
     "OP_SYNC_WITH",
@@ -393,10 +328,6 @@ __all__ = [
     "STATE_FRESH",
     "STATE_UNCLAIMED",
     "SignedExpulsion",
-    "SwarmInviteDecision",
-    "SwarmInviteRequest",
-    "SwarmJoinDecision",
-    "SwarmJoinRequest",
     "SwarmMember",
     "SwarmMembershipAction",
     "USER_TYPES",
@@ -408,9 +339,7 @@ __all__ = [
 # --- op names ------------------------------------------------------------
 
 OP_ACCEPT_CONTRACT: Final = "user.accept_contract"
-OP_ACCEPT_MEMBERSHIP: Final = "user.accept_membership"
 OP_ADD_ASSET: Final = "user.add_asset"
-OP_ADOPT: Final = "user.adopt"
 OP_ASSETS: Final = "user.assets"
 OP_BOOTSTRAP: Final = "user.bootstrap"
 OP_CONTRACT: Final = "user.contract"
@@ -423,10 +352,6 @@ OP_LIST_EXPELLED: Final = "user.list_expelled"
 OP_LIST_SIBLINGS: Final = "user.list_siblings"
 OP_NEW_NODE_CONTRACT: Final = "user.new_node_contract"
 OP_REMOVE_ASSET: Final = "user.remove_asset"
-OP_REQUEST_MEMBERSHIP: Final = "user.request_membership"
-OP_SET_CONTRACT_ACCEPT_POLICY: Final = "user.set_contract_accept_policy"
-OP_SET_SWARM_INVITE_POLICY: Final = "user.set_swarm_invite_policy"
-OP_SET_SWARM_JOIN_POLICY: Final = "user.set_swarm_join_policy"
 OP_SWARM_STATUS: Final = "user.swarm_status"
 OP_SYNC_ASSETS: Final = "user.sync_assets"
 OP_SYNC_WITH: Final = "user.sync_with"
@@ -442,7 +367,7 @@ unit in that syntax.
 """
 
 MINIMAL_CONTRACT_LENGTH: Final = Duration(3600 * 1_000_000_000)
-"""One hour, the shortest contract `user.accept_membership` accepts.
+"""One hour, the shortest remaining validity the node accepts on a node contract.
 
 `astrald/mod/user/module.go:23`. The check is the node's and runs on the
 remaining validity, not on the contract's total span.
@@ -482,32 +407,27 @@ and no other call site exists.
 # on: the wire carries a string and no code. `astral-go/api/user/errors.go`.
 
 ERR_INVITATION_DECLINED: Final = "invitation declined"
-"""`accept_membership`: the node's swarm invite policy refused the caller."""
+"""astral-go's `ErrInvitationDeclined`; no op this module drives sends it."""
 
 ERR_REQUEST_DECLINED: Final = "request declined"
-"""`request_membership`: the remote's join-request policy refused the caller."""
+"""`join`: the swarm node declined this node's request to join."""
 
 ERR_NO_ACTIVE_CONTRACT: Final = "no active contract"
-"""The node belongs to no user: `adopt`, `expel`, `list_expelled`,
-`request_membership` and `swarm_status` answer it.
+"""The node belongs to no user: `expel`, `list_expelled` and `swarm_status`
+answer it.
 
 `info` does not: it answers the node state in every state, so `Info.state`, not
 this refusal, is how a caller learns whether the node is claimed
 (`mod/user/src/op_info.go:34-37`)."""
 
 ERR_EXPELLED: Final = "identity expelled from swarm"
-"""`accept_membership`: the node holds the issuer's ban on itself.
-
-Self-refusal, so a hostile or buggy issuer cannot re-seat an expelled node. It
-is effective only once the ban has propagated to the node being invited.
-"""
+"""astral-go's `ErrExpelled`: the node holds the issuer's ban on itself."""
 
 ERR_CONTRACT_DECLINED: Final = "contract declined"
-"""`accept_contract`: the node's contract accept policy refused the contract,
-or could not decide (`mod/user/src/op_accept_contract.go:64-70`)."""
+"""astral-go's `ErrContractDeclined`; no op this module drives sends it."""
 
 ERR_ALREADY_CLAIMED: Final = "node already claimed"
-"""`accept_contract`, `accept_membership`, `bootstrap` and `join`: the node
+"""`accept_contract`, `bootstrap` and `join`: the node
 already has an active contract, and claiming a node is a one-time transition."""
 
 ERR_JOIN_SELF: Final = "cannot join self"
@@ -623,8 +543,7 @@ class Expulsion:
 
     Identity-level and irreversible: astrald has no op that lifts one, and the
     ban is re-checked on every membership path -- `IssueMembership` refuses an
-    expelled subject and `accept_membership` self-refuses when the node already
-    holds the issuer's ban on itself.
+    expelled subject.
 
     `expelled_at` is the moment the ban was signed, not an expiry. A ban does
     not expire.
@@ -773,74 +692,6 @@ class DeriveIdentityResult:
         )
 
 
-# --- the policy types -----------------------------------------------------
-#
-# What a policy is asked and what it answers. The node sends a request to a
-# delegate and reads a decision back; no op of this module answers with one.
-# The four swarm types' field orders are the node's `objects.get_blueprint`
-# answer on astrald `1286a469`, and each is astral-go's
-# `api/user/swarm_policy.go`; the two contract accept types are astral-go's
-# `api/user/contract_accept_policy.go`.
-
-
-@record("mod.user.swarm_join_request")
-class SwarmJoinRequest:
-    """Whether `requester` may join this node's swarm. The join policy's question."""
-
-    requester: Identity | None = wire("Requester", Ptr("identity"))
-
-
-@record("mod.user.swarm_join_decision")
-class SwarmJoinDecision:
-    """The join policy's answer. `allow` false declines with `ERR_REQUEST_DECLINED`."""
-
-    allow: bool = wire("Allow", Primitive("bool"))
-
-
-@record("mod.user.swarm_invite_request")
-class SwarmInviteRequest:
-    """Whether this node accepts `inviter`'s invitation and the `contract` it offers.
-
-    The invite policy's question. `contract` is the unsigned membership contract
-    `user.accept_membership` read, asked after the issuer's signature on it
-    verified.
-    """
-
-    inviter: Identity | None = wire("Inviter", Ptr("identity"))
-    contract: Contract | None = wire("Contract", Ptr("mod.auth.contract"))
-
-
-@record("mod.user.swarm_invite_decision")
-class SwarmInviteDecision:
-    """The invite policy's answer. `allow` false declines with `ERR_INVITATION_DECLINED`."""
-
-    allow: bool = wire("Allow", Primitive("bool"))
-
-
-@record("mod.user.contract_accept_request")
-class ContractAcceptRequest:
-    """Whether this node activates `contract`, which `caller` sent to
-    `user.accept_contract`. The contract accept policy's question.
-
-    Asked after the contract's signatures, subject, expiry and membership
-    permit validate (`mod/user/src/op_accept_contract.go:57-63`). Field order is
-    astral-go's `api/user/contract_accept_policy.go:13-14` and the node's
-    `objects.get_blueprint` answer on an isolated astrald built from
-    `5f17900d`.
-    """
-
-    caller: Identity | None = wire("Caller", Ptr("identity"))
-    contract: SignedContract | None = wire("Contract", Ptr("mod.auth.signed_contract"))
-
-
-@record("mod.user.contract_accept_decision")
-class ContractAcceptDecision:
-    """The contract accept policy's answer. `allow` false declines with
-    `ERR_CONTRACT_DECLINED`."""
-
-    allow: bool = wire("Allow", Primitive("bool"))
-
-
 # --- the action types -----------------------------------------------------
 #
 # Each embeds `auth.Action` by value, so `Nonce` and `ActorID` come first and
@@ -852,8 +703,8 @@ class ContractAcceptDecision:
 class AdminSwarmAction(Action):
     """Permission for the actor to change what the swarm is.
 
-    One action for every write in this module: `adopt`, `expel`, `add_asset`,
-    `remove_asset` and `sync_with`. `subject` names the node an op adopts,
+    One action for every write in this module: `expel`, `add_asset`,
+    `remove_asset` and `sync_with`. `subject` names the node an op
     expels or syncs with, and `object_id` the asset it adds or removes; an op
     leaves unset the one it does not name, and the node evaluates neither yet
     (`api/user/admin_swarm_action.go` at astral-go `1ec701ca`).
@@ -924,20 +775,18 @@ class AssetSync(NamedTuple):
 
 
 class User(ModuleClient):
-    """The `user` module's twenty-three ops, over one `Client`.
+    """The `user` module's seventeen ops, over one `Client`.
 
     Reached as `client.user`, a cached property built on first use;
     `User(client)` constructs the same object directly. The scaffolding and the
     `**kw` contract are `ModuleClient`'s.
 
-    Nine of the twenty-three are read-only: `info`, `contract`, `assets`,
+    Nine of the seventeen are read-only: `info`, `contract`, `assets`,
     `sync_assets`, `list_siblings`, `list_expelled`, `swarm_status`,
-    `new_node_contract` and `derive_identity`. Of the other fourteen, `adopt`,
-    `expel`, `introduce`, `accept_contract`, `accept_membership`,
-    `request_membership`, `bootstrap` and `join` change who a node belongs to,
-    `add_asset`, `remove_asset` and `sync_with` change what it holds, `set_swarm_join_policy`,
-    `set_swarm_invite_policy` and `set_contract_accept_policy` change who
-    decides, and `expel` is irreversible.
+    `new_node_contract` and `derive_identity`. Of the other eight, `expel`,
+    `introduce`, `accept_contract`, `bootstrap` and `join` change who a node
+    belongs to, `add_asset`, `remove_asset` and `sync_with` change what it
+    holds, and `expel` is irreversible.
     """
 
     __slots__ = ()
@@ -1204,7 +1053,7 @@ class User(ModuleClient):
         with `unknown identity`, and the zero identity with `zero identity`,
         before it authorizes. This client
         parses `node` locally as an identity and refuses a directory name --
-        unlike `adopt`, `expel` and `new_node_contract`, whose names it sends
+        unlike `expel` and `new_node_contract`, whose names it sends
         for the node to resolve. `node` is mandatory here, and the op tags the
         argument required.
 
@@ -1224,34 +1073,6 @@ class User(ModuleClient):
 
     # --- the swarm ---
 
-    async def adopt(self, node: Identity | str, **kw: Any) -> SignedContract:
-        """Adopt a node into the user's swarm. RR, one object. **Mutates.**
-
-        The node issues a membership contract for `node`, indexes it, stores
-        it, and pushes it to the local swarm. The answer is the signed
-        contract.
-
-        Answers `no active contract` without an active contract,
-        `unknown identity` when `node` does not resolve, `zero identity` for the
-        zero identity, and `not permitted` when the caller holds no
-        `mod.user.admin_swarm_action` permit
-        (`astrald/mod/user/src/op_adopt.go:46`). The user always holds it.
-
-        `node` is resolved by the node's directory: an alias, `localnode` or 66
-        hex characters all reach it. An empty name is refused here -- the
-        node's resolver reads it as the zero identity, which the op answers
-        with `zero identity`.
-
-        **`node`, not `target`.** The op's wire argument is `identity=`;
-        `target` in `**kw` keeps meaning the node this query is routed to,
-        which on this op is a different node.
-        """
-        return self._expect(
-            await self._c.call_one(_targeted(OP_ADOPT, node), **kw),
-            SignedContract,
-            OP_ADOPT,
-        )
-
     async def expel(self, node: Identity | str, **kw: Any) -> SignedExpulsion:
         """Ban a node from the swarm, permanently. RR, one object.
         **Irreversible.**
@@ -1260,8 +1081,14 @@ class User(ModuleClient):
         answer is the signed expulsion, which the node propagates; a sibling
         that receives it stops treating the subject as a member.
 
-        The refusals are `adopt`'s: `no active contract`, `unknown identity`,
-        `zero identity` and `not permitted`.
+        Answers `no active contract` without an active contract,
+        `unknown identity` when `node` does not resolve, `zero identity` for the
+        zero identity, and `not permitted` when the caller holds no
+        `mod.user.admin_swarm_action` permit.
+
+        **`node`, not `target`.** The op's wire argument is `identity=`;
+        `target` in `**kw` keeps meaning the node this query is routed to,
+        which on this op is a different node.
 
         `node` is a directory name or an identity, and an empty one is refused
         here: it resolves to the zero identity, which the op answers with
@@ -1291,7 +1118,7 @@ class User(ModuleClient):
         `error_message` too. Each arrives as `RemoteError`.
 
         `node` is a directory name or an identity, sent under the wire key
-        `identity` for the node to resolve, as `adopt` sends it; an empty one
+        `identity` for the node to resolve, as `expel` sends it; an empty one
         is refused here. `target` in `**kw` keeps meaning the node this query
         is routed to.
         """
@@ -1318,102 +1145,20 @@ class User(ModuleClient):
             OP_CONTRACT,
         )
 
-    async def request_membership(self, **kw: Any) -> SignedContract:
-        """Ask a node's user to admit **this caller**. RR, one object.
-        **Mutates.**
-
-        The subject is the query's caller and there is no argument to name
-        another one, so this is the op a joining node sends outward. The remote
-        applies its join-request policy, issues the membership contract,
-        indexes it, stores it and pushes it to its swarm; a refusal is
-        `ERR_REQUEST_DECLINED` on the stream.
-
-        Answers `no active contract` when the remote has no active contract of
-        its own: a node that belongs to no user cannot admit one.
-
-        Answers on the **remote's** state. Route it with `target=` to the node
-        being asked.
-        """
-        return self._expect(
-            await self._c.call_one(OP_REQUEST_MEMBERSHIP, **kw),
-            SignedContract,
-            OP_REQUEST_MEMBERSHIP,
-        )
-
-    async def accept_membership(
-        self, contract: Contract, issuer_sig: Signature, **kw: Any
-    ) -> Signature:
-        """Run the signing ceremony against a node. WA. **Mutates.**
-
-        **Both inputs travel on the channel body**, in order: the unsigned
-        `mod.auth.contract`, then the issuer's `mod.crypto.signature` over it.
-        The op has no parameters at all. The answer is the subject's
-        countersignature.
-
-        No `eos` is sent. The op's reader breaks on the object it expects and
-        answers `err_unexpected_object` for anything else, so a terminator
-        after the last input is an error rather than a no-op.
-
-        Both objects go out before the answer is read. The op answers once,
-        after both, so a send-one-read-one exchange would deadlock on the first
-        read.
-
-        The node checks the contract before it signs: the subject must be the
-        node itself and the issuer another identity, the contract must carry
-        the swarm membership permit, the remaining validity must exceed one hour
-        (`MINIMAL_CONTRACT_LENGTH`), the node must not already hold the
-        issuer's ban on itself (`ERR_EXPELLED`), and the swarm invite policy
-        must approve (`ERR_INVITATION_DECLINED`). Every failure is an
-        `error_message` and arrives as `RemoteError`, and so is
-        `node already claimed` (`ERR_ALREADY_CLAIMED`) when the node already
-        has an active contract.
-
-        The node commits before it countersigns: it stores the signed contract
-        and makes it active, then indexes it, and sends the countersignature
-        last (`mod/user/src/op_accept_membership.go:99-121`). Of concurrent
-        invitations that all pass the checks, one commits and every other is
-        answered `node already claimed` without a signature
-        (`mod/user/src/op_accept_membership.go:104-111`). An index failure
-        after the commit answers an `error_message` in place of the signature,
-        so a `RemoteError` here does not by itself mean the node is unclaimed:
-        `user.info` reads its state.
-        """
-        if not isinstance(contract, Contract):
-            raise BadArgumentType(
-                f"{OP_ACCEPT_MEMBERSHIP}: expected a Contract, got "
-                f"{type(contract).__name__}; the unsigned body is the first "
-                "input and the issuer's signature the second"
-            )
-        if not isinstance(issuer_sig, Signature):
-            raise BadArgumentType(
-                f"{OP_ACCEPT_MEMBERSHIP}: expected a Signature, got "
-                f"{type(issuer_sig).__name__}; the second input is the "
-                "issuer's signature over the contract"
-            )
-        answers = await self._c.call_with(
-            OP_ACCEPT_MEMBERSHIP, contract, issuer_sig, eos=False, **kw
-        )
-        if not answers:
-            raise ProtocolError(
-                f"{OP_ACCEPT_MEMBERSHIP}: the stream ended without a signature"
-            )
-        return self._expect(answers[0], Signature, OP_ACCEPT_MEMBERSHIP)
-
     async def accept_contract(self, signed: SignedContract, **kw: Any) -> None:
         """Activate a contract that is already fully signed. WA, one `ack`.
         **Mutates.**
 
-        The cold-card counterpart of `accept_membership`: no ceremony, one
-        input. The node validates the signatures, the subject, that the issuer
-        is not the node itself, the expiry and the membership permit **before**
-        it stores anything, then asks its contract accept policy, then stores
-        the contract and activates it. A decline is `contract declined`
-        (`ERR_CONTRACT_DECLINED`). A claim
+        The cold-card path: no ceremony, one input. The node validates the
+        signatures, the subject, that the issuer is not the node itself, the
+        expiry and the membership permit **before** it stores anything, then
+        stores the contract and activates it. A claim
         that completes after this query is accepted and before this one stores
         answers `the node has an active contract`.
 
-        **The contract travels on the channel body**, and no `eos` follows it,
-        for the reason `accept_membership` sends none.
+        **The contract travels on the channel body**, and no `eos` follows it:
+        the op's reader answers `err_unexpected_object` for anything after the
+        object it expects.
 
         Answers `node already claimed` (`ERR_ALREADY_CLAIMED`) when the node
         already has an active contract: claiming a node is a one-time
@@ -1567,10 +1312,8 @@ class User(ModuleClient):
         """Have this unclaimed node ask a swarm node for membership. RR, one
         object. **Mutates.**
 
-        The node sends `user.request_membership` to `node` as itself; the
-        swarm node's join policy decides, and on admission it sends the
-        contract to this node's `user.accept_membership`, which activates it.
-        The answer is the signed membership contract
+        The node asks `node` for membership as itself and activates the
+        contract it is given. The answer is the signed membership contract
         (`mod/user/src/op_join.go:20-23`).
 
         `node` travels under the wire key `node` and is resolved by this node's
@@ -1597,76 +1340,6 @@ class User(ModuleClient):
             OP_JOIN, {"node": _param(_STRING8, _name(node, OP_JOIN, "node"))}
         )
         return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_JOIN)
-
-    # --- policies ---
-
-    async def set_swarm_join_policy(
-        self,
-        identity: Identity | str | None = None,
-        operation: str | None = None,
-        *,
-        timeout: Duration | str | None = None,
-        **kw: Any,
-    ) -> None:
-        """Delegate the swarm join policy, or clear the stored delegate. RR, one
-        `ack`. **Mutates.**
-
-        `identity` and `operation` name the delegate's op; the node resolves
-        `identity` through its directory. Both omitted clear the stored
-        delegate, which restores the `policies.swarm_join` value of
-        `user.yaml`, `reject_all` by default; one without the other is refused
-        here, as the node refuses it. `timeout` bounds one question in Go's
-        duration syntax; omitted, the node waits ten minutes.
-
-        Accepts, then answers `not permitted` to a caller that does not hold
-        `mod.auth.configure_node_state_action`, which the manager holds in
-        every node state (`astral.api.sys`). A delegate
-        the node cannot resolve, the node itself, or a `timeout` above ten
-        minutes is an `error_message` too; every one arrives as `RemoteError`.
-        """
-        qs = setter_query(OP_SET_SWARM_JOIN_POLICY, identity, operation, timeout)
-        self._expect(await self._c.call_one(qs, **kw), Ack, OP_SET_SWARM_JOIN_POLICY)
-
-    async def set_swarm_invite_policy(
-        self,
-        identity: Identity | str | None = None,
-        operation: str | None = None,
-        *,
-        timeout: Duration | str | None = None,
-        **kw: Any,
-    ) -> None:
-        """Delegate the swarm invite policy, or clear the stored delegate. RR, one
-        `ack`. **Mutates.**
-
-        `set_swarm_join_policy`'s arguments and answers, for the policy
-        `user.accept_membership` asks, whose config value is
-        `policies.swarm_invite`, `reject_all` by default.
-        """
-        qs = setter_query(OP_SET_SWARM_INVITE_POLICY, identity, operation, timeout)
-        self._expect(
-            await self._c.call_one(qs, **kw), Ack, OP_SET_SWARM_INVITE_POLICY
-        )
-
-    async def set_contract_accept_policy(
-        self,
-        identity: Identity | str | None = None,
-        operation: str | None = None,
-        *,
-        timeout: Duration | str | None = None,
-        **kw: Any,
-    ) -> None:
-        """Delegate the contract accept policy, or clear the stored delegate. RR,
-        one `ack`. **Mutates.**
-
-        `set_swarm_join_policy`'s arguments and answers, for the policy
-        `user.accept_contract` asks (`mod/user/src/op_set_swarm_policy.go:39-43`),
-        whose config value is `policies.contract_accept`, `reject_all` by
-        default (`mod/user/src/swarm_policy.go:97-115`).
-        """
-        qs = setter_query(OP_SET_CONTRACT_ACCEPT_POLICY, identity, operation, timeout)
-        self._expect(
-            await self._c.call_one(qs, **kw), Ack, OP_SET_CONTRACT_ACCEPT_POLICY
-        )
 
 
 # --- the pure helpers -----------------------------------------------------
@@ -1751,7 +1424,7 @@ def _name(value: Identity | str, op: str, key: str) -> str:
     """A name argument the node resolves: an alias, `localnode`, or a hex key.
 
     An empty string is refused: the node's resolver maps it to the zero
-    identity, so an accidental empty name adopts, expels or contracts
+    identity, so an accidental empty name expels or contracts
     `anyone`.
     """
     if isinstance(value, Identity):
@@ -1791,7 +1464,7 @@ def _mnemonic(words: str | Sequence[str], op: str) -> String16:
 
 
 def _targeted(op: str, node: Identity | str) -> str:
-    """`<op>?identity=<name>`, the query string `adopt` and `expel` share."""
+    """`<op>?identity=<name>`, the query string `expel` and `introduce` share."""
     return querystring.build(
         op, {"identity": _param(_STRING8, _name(node, op, "identity"))}
     )
@@ -1861,8 +1534,6 @@ def _unconstrained(constraints: Any) -> bool:
 USER_TYPES: Final[Sequence[type]] = (
     AdminSwarmAction,
     BootstrapResult,
-    ContractAcceptDecision,
-    ContractAcceptRequest,
     DeriveIdentityResult,
     Expulsion,
     Info,
@@ -1870,10 +1541,6 @@ USER_TYPES: Final[Sequence[type]] = (
     OpUpdate,
     SeeSwarmAction,
     SignedExpulsion,
-    SwarmInviteDecision,
-    SwarmInviteRequest,
-    SwarmJoinDecision,
-    SwarmJoinRequest,
     SwarmMember,
     SwarmMembershipAction,
 )

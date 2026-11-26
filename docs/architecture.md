@@ -16,7 +16,7 @@ document states the resolution, and the resolution is binding.
 |---|---|---|
 | 1 | Live node | `tcp:127.0.0.1:8625`, `unix:~/.apphost.sock`, alias `furry-bolt`, identity `03b2704948bb…ae1` |
 | 1 | astral-go | `/home/intern0/work/astralp2p/astral-go/main` @ `1ec701ca` (the merge of astral-go pull request #180, which adds `Vfs` and `Evaluator` to `mod.apphost.register_request`) |
-| 2 | astrald server | `/home/intern0/work/astralp2p/astrald/master` @ `6974d9e7` (the merge of astrald pull request #476, all five admission policies take a config value; it requires astral-go `1ec701ca`, `go.mod:7`) — authoritative for session semantics the client never exercises |
+| 2 | astrald server | `/home/intern0/work/astralp2p/astrald/master` @ `6974d9e7` (the merge of astrald pull request #476; it requires astral-go `1ec701ca`, `go.mod:7`; the clients of the ops the swarm-state model removed are gone, 11.14) — authoritative for session semantics the client never exercises |
 | 3 | astral-docs | `/home/intern0/work/astralp2p/astral-docs/master` @ `87e6bf06`, the commit `.ai/system` pins (the merge of astral-docs pull request #187). The Tier A corpus reads astral-docs at its own frozen `1d6787c` (`tests/vectors/README.md`) and does not move with this row. |
 | — | Legacy astral-py | `/home/intern0/work/astralp2p/astral-py/master` — **reference only, code discarded** |
 
@@ -147,9 +147,6 @@ src/astral/
     ip.py                Tier 2. Three ops, mod.ip.ip_address.
     exonet.py            Tier 2. Endpoint ABC + endpoint type registry.
     endpoints.py         Codec-only tcp/tor/gateway/kcp endpoint types (no dialing).
-    policy.py            Codec-only policy.delegate, the admission delegate apphost
-                         and user store, and the query string their setters share
-                         (no ops).
     nodes.py             Tier 3, gated. Seven ops, link/session info, node_info base62.
     nat.py               Tier 3, gated. Three of five ops (see §4.7).
     shell.py             shell.spec -> routing.op_spec. Introspection helper.
@@ -1112,7 +1109,7 @@ is why "every accepted query yields objects" must never be assumed.
 The single most common way to get an op wrong is passing channel-body input as a query
 argument. The confirmed body-input ops: `tree.set` (batch form), `crypto.public_key`,
 `crypto.sign_hash`, `crypto.sign_text`, `crypto.verify_hash_signature`,
-`crypto.verify_text_signature`, `auth.sign_contract`, `user.accept_contract`, `user.accept_membership`,
+`crypto.verify_text_signature`, `auth.sign_contract`, `user.accept_contract`,
 `user.bootstrap` (its words, unless `generate` is set), `objects.store`, `objects.push`,
 `objects.create`, `objects.register_blueprint`, and the streamed-id forms of
 `objects.contains` / `objects.delete` / `objects.load` / `objects.probe`. A query argument on
@@ -1172,7 +1169,7 @@ Rules every module client obeys:
    `mod.` is never part of an op name. Exceptions to the prefix rule that must be spelled
    literally: `apphost.access_token`, `services.update`, `objects.search_query`,
    `objects.query_tag`, `nat.hole`, `nat.endpoint`, `bip137sig.entropy`, `bip137sig.seed`,
-   `policy.delegate`, and the plural `mod.users.swarm_member` alongside the singular
+   and the plural `mod.users.swarm_member` alongside the singular
    `mod.user.*`.
 7. **Never port an astral-go client bug.** The known set: `dir.apply_filters` queries
    `dir.set_alias`; `objects.new_mem` sends `size` as an int64 where the op wants a size
@@ -1245,7 +1242,7 @@ The CLI is the only human-facing surface and scripts parse its output. These do 
 | `--in FMT` / `--out FMT` | `bin\|json\|text\|canonical\|base64\|render`. **Validated client-side**: the node silently accepts an unknown `out=` and then produces zero bytes. |
 | `--timeout SECS` | A wedged node no longer hangs the CLI forever |
 | `--follow` | Prints the snapshot, a `--- live ---` separator on stderr, then live updates |
-| `--input FILE` / `--input -` | Channel-body input, one text-encoded object per line, terminated with `eos`. Unlocks `tree.set`, `crypto.verify_*`, `crypto.public_key`, `objects.store/push/create`, `auth.sign_contract`, `user.accept_membership` — a large fraction of the protocol the legacy CLI could not reach. |
+| `--input FILE` / `--input -` | Channel-body input, one text-encoded object per line, terminated with `eos`. Unlocks `tree.set`, `crypto.verify_*`, `crypto.public_key`, `objects.store/push/create`, `auth.sign_contract` — a large fraction of the protocol the legacy CLI could not reach. |
 | `-p name=#[type]value` | A typed parameter, using the full text encoding |
 | `--dump-wire` | Hex frame dump to stderr, replacing the standalone `examples/dump_handshake.py` that duplicated the framing logic by hand |
 | `--version` | |
@@ -1413,7 +1410,7 @@ crypto.verify_*_signature user.* (reject code 2 on an unclaimed node — itself 
 Nothing that mutates state ever runs: no `dir.set_alias`, no `tree.set/delete`, no
 `objects.create/store/delete/purge/push/new_mem/register_*`, no `auth.set_authorizer/remove_authorizer`, no
 `services.advertise` binding, no
-`apphost.register/set_app_register_policy/grant/request_grant/revoke/bind/register_handler/cancel`,
+`apphost.register/bind/register_handler/cancel`,
 no `user.*` writes, no `nodes.*` writes, no `nat.punch`.
 
 Tier C runs with `max_concurrency=4`, every test inside `async with`, and a module-level
@@ -1566,7 +1563,7 @@ implementation step 0.
 | G-20 | `ObjectID.IsZero()` ignores `Size`, so `{Size:99, Hash:0}` serialises to 40 zero bytes, JSON-marshals to `""`, yet `String()` renders `data1gg…`. |
 | G-21 | There is no way to fetch a blueprint's schema from a node: `objects.blueprints` returns names only and `objects.get_blueprint` is absent from the live registry, even though astral-go's docs imply schema learning is possible. |
 | G-22 | A two-step mutually-recursive `RefSpec` pair installed directly into the registry still stack-overflows at construction; the depth guard only wraps I/O. |
-| G-23 | Two astrald comments at `6974d9e7` still say an unset user policy delegate accepts. `opSetSwarmPolicyArgs` reads "or the bundled accept-all for contract accept" (`mod/user/src/op_set_swarm_policy.go:15-17`). The `policy` field reads "an unset value selects accept-all" and names `GetSwarmJoinPolicy`, `GetSwarmInvitePolicy` and `GetContractAcceptPolicy`, so it claims accept-all for all three user policies (`mod/user/src/module.go:33-35`). The code applies `policies.swarm_join`, `policies.swarm_invite` and `policies.contract_accept`, each `reject_all` by default (`mod/user/src/swarm_policy.go:33-49,55-71,97-115`); this SDK follows the code and cites neither comment. It cites the clear branch for the user setters' empty-names behaviour (`mod/user/src/op_set_swarm_policy.go:65-71`). |
+| G-23 | **Closed (11.14):** the swarm-state model removed the user policies, and these comments with them. Recorded as filed: two astrald comments at `6974d9e7` still say an unset user policy delegate accepts. `opSetSwarmPolicyArgs` reads "or the bundled accept-all for contract accept" (`mod/user/src/op_set_swarm_policy.go:15-17`). The `policy` field reads "an unset value selects accept-all" and names `GetSwarmJoinPolicy`, `GetSwarmInvitePolicy` and `GetContractAcceptPolicy`, so it claims accept-all for all three user policies (`mod/user/src/module.go:33-35`). The code applies `policies.swarm_join`, `policies.swarm_invite` and `policies.contract_accept`, each `reject_all` by default (`mod/user/src/swarm_policy.go:33-49,55-71,97-115`); this SDK follows the code and cites neither comment. It cites the clear branch for the user setters' empty-names behaviour (`mod/user/src/op_set_swarm_policy.go:65-71`). |
 
 ---
 
@@ -1918,7 +1915,7 @@ A caller that is the node is no longer refused `not permitted to discover`: it r
 88-102`; the Tier C test that states it skips without `ASTRAL_TEST_ENDPOINT`, and no run
 set it).
 
-## 11.13 Sections 11.9 and 11.12 — every admission policy takes a config value (AMENDED, implemented)
+## 11.13 Sections 11.9 and 11.12 — every admission policy takes a config value (SUPERSEDED by 11.14)
 
 The astrald pin moves to `6974d9e7`, the merge of astrald pull request #476; astral-go stays at
 `1ec701ca`, which astrald `6974d9e7` still requires (`go.mod:7`). `.ai/system` pins astral-docs
@@ -1956,3 +1953,34 @@ countersignature, and of concurrent invitations one commits and every other read
 no client method changed. Every citation into a file the range changed was re-read, and
 `tests/test_api_policy.py`, `tests/test_api_apphost.py`, `tests/test_api_user.py` and
 `tests/test_api_sys.py` read each one at the pin. No node was run against.
+
+## 11.14 Sections 11.9, 11.10, 11.12 and 11.13 — the removed admission model leaves the SDK (AMENDED, implemented)
+
+astrald `9d90aaea` (the merge of astrald pull request #597) replaces the admission model with
+SwarmState: node-local grants, the five admission policies and their delegates, `user.adopt`,
+`user.request_membership` and `user.accept_membership` are gone, `apphost.register` files the
+permits it is asked for as one contract request instead of asking a policy, and
+`sys.register_manager` refuses a request that binds a policy. The pins do not move: they still
+carry the removed ops, and the SDK no longer drives them.
+
+**Amendment: the clients, types and tests of the removed model are deleted.**
+
+- `astral.api.policy` is deleted with `policy.delegate` and `setter_query`, and
+  `astral.api` no longer exports it.
+- `astral.api.apphost` loses `grant`, `request_grant`, `list_grants`, `revoke` and
+  `set_app_register_policy`, their op constants, `Grant`, `GrantRequest`,
+  `RequestGrantRequest`, `AppRegisterRequest`, `AppRegisterDecision`, `ERR_GRANT_DECLINED`,
+  `ERR_GRANT_NOT_FOUND` and `ERR_REGISTRATION_DECLINED`. `RegisterRequest` keeps
+  `GrantPermits`, which stays on the wire.
+- `astral.api.user` loses `adopt`, `request_membership`, `accept_membership` and the three
+  policy setters, their op constants, and the six swarm join, swarm invite and contract accept
+  request and decision types. The error texts stay, because they mirror astral-go's
+  `api/user/errors.go`.
+- `astral.api.sys` loses the `POLICY_*` names and the binding argument of
+  `Sys.register_manager`, which always sends `Policies` empty. `PolicyBinding` stays, as the
+  codec of that wire field.
+
+This supersedes 11.13 whole, 11.9's and 11.10's statements about the policy setters, the
+delegates and the `POLICY_*` names, and 11.12's register-policy and grant-request facts. The
+module docstrings describe the ops that remain; the citations they keep still resolve at the
+pins.

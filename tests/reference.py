@@ -49,14 +49,19 @@ ASTRAL_GO: Final = "astral-go"
 
 PINS: Final[dict[str, tuple[pathlib.Path, str]]] = {
     # The revisions the modules were read against: astrald `6974d9e7`, the
-    # merge of astrald pull request #476 (all five admission policies take a
-    # config value; no grant request mode), and astral-go `1ec701ca`, the
+    # merge of astrald pull request #476, and astral-go `1ec701ca`, the
     # merge of astral-go pull request #180 (`Vfs` and `Evaluator` on
     # `mod.apphost.register_request`), which astrald `6974d9e7` requires
     # (`go.mod:7`). Every `path:line` citation in `astral/api/*.py` resolves
     # at one of these two and none names another revision. Bumping one means
     # re-reading the citations that name it. The record of each earlier bump
     # is this comment's history in `git log -p tests/reference.py`.
+    #
+    # The swarm-state model removed node-local grants, the five admission
+    # policies and their delegates, `user.adopt` and the membership ops. Their
+    # clients, types and tests are deleted here while the pins stay, so the
+    # pins still carry ops this SDK no longer drives; the paragraphs below
+    # record the bumps as they were made.
     #
     # Bumped from astrald `e6d691c6`; astral-go stays at `1ec701ca`. The cited
     # files the range changed were re-read: `mod/apphost/src/config.go`,

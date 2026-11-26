@@ -22,19 +22,12 @@ its types replace `mod.apphost.register_manager_request` and
 `mod.apphost.policy_binding` with the same fields
 (`api/sys/register_manager_request.go:36-41,64-68`, `api/sys/module.go:10`).
 It provisions a new App identity as `apphost.register` does, holding the
-permits the request asks for, without asking the app register policy; it
-stores a delegate whose identity is the new manager for each policy the
-request binds, clears the stored delegate of every policy the request does not
-bind, writes the manager record last and answers the access token
-(`mod/sys/src/op_register_manager.go:38-63`, `OpRegisterManager`;
-`appointManager`, `:67-88`; `bindManagerPolicies`, `:123-136`). The policies a
-binding names are `app_register`, `grant_request`, `swarm_join`,
-`swarm_invite` and `contract_accept`
-(`api/sys/register_manager_request.go:23-29`, `PolicyNames`). The op refuses a
-network origin (`mod/sys/src/op_register_manager.go:43-45`), then answers an
-invalid permit, an unknown or repeated policy name, a binding with no
-operation, a timeout outside zero to ten minutes and a `user` policy on a node
-without the `user` module with an `error_message` (`validateManagerRequest`,
+permits the request asks for, writes the manager record last and answers the
+access token (`mod/sys/src/op_register_manager.go:38-63`, `OpRegisterManager`;
+`appointManager`, `:67-88`). The request's `Policies` field stays on the wire,
+and this client always sends it empty. The op refuses a network origin
+(`mod/sys/src/op_register_manager.go:43-45`), then answers an invalid permit
+with an `error_message` (`validateManagerRequest`,
 `mod/sys/src/op_register_manager.go:93-118`), and a node that is not fresh
 with `node is not fresh` (`api/sys/errors.go:7`, `ErrNotFresh`).
 
@@ -54,13 +47,7 @@ denies it, and a claimed node's `*` admits it and the op answers
 
 **The manager holds `mod.auth.configure_node_state_action` in every node state,
 claimed included** (`mod/sys/src/authorizers.go:16-18,39-42`,
-`AuthorizeConfigureNodeState` and `isManager`). That action is what every policy setter
-requires -- `apphost.set_app_register_policy`,
-`apphost.set_grant_request_policy`, `user.set_swarm_join_policy`,
-`user.set_swarm_invite_policy` and `user.set_contract_accept_policy`
-(`maySetPolicies`, `mod/apphost/src/op_set_app_register_policy.go:112-114`
-and `mod/user/src/op_set_swarm_policy.go:106-108`) -- so the manager sets
-every policy's delegate through it. It also holds `mod.vfs.manage_action` and
+`AuthorizeConfigureNodeState` and `isManager`). It also holds `mod.vfs.manage_action` and
 `mod.vfs.read_action` over every VFS of the node, in every node state, and no
 `mod.vfs.write_action` (`mod/sys/src/authorizers.go:20-36`,
 `AuthorizeVFSManage` and `AuthorizeVFSRead`; astral-go
@@ -84,23 +71,17 @@ from __future__ import annotations
 
 from typing import Any, Final, Iterable, Sequence
 
-from ..errors import BadArgument, BadArgumentType, ProtocolError
+from ..errors import ProtocolError
 from ..record import record, wire
 from ..spec import Primitive, Slice
 from ..types import Duration
-from .apphost import _STRING8_MAX, AccessToken, _app_name, _permit_list
+from .apphost import AccessToken, _app_name, _permit_list
 from .auth import Permit
 from .base import ModuleClient
 
 __all__ = [
     "ERR_NOT_FRESH",
     "OP_REGISTER_MANAGER",
-    "POLICY_APP_REGISTER",
-    "POLICY_CONTRACT_ACCEPT",
-    "POLICY_GRANT_REQUEST",
-    "POLICY_NAMES",
-    "POLICY_SWARM_INVITE",
-    "POLICY_SWARM_JOIN",
     "PolicyBinding",
     "RegisterManagerRequest",
     "SYS_TYPES",
@@ -119,49 +100,13 @@ Sent as an `error_message` after the op accepts, which surfaces as
 under the default gate denies the query instead, which surfaces as `Denied`.
 """
 
-# --- the policy names a binding takes --------------------------------------
-#
-# `api/sys/register_manager_request.go:14-29`, the constants and `PolicyNames`.
-# Each names the admission policy of one op; the node refuses any other name
-# (`validateManagerRequest`, `mod/sys/src/op_register_manager.go:93-118`).
-
-POLICY_APP_REGISTER: Final = "app_register"
-"""Decides `apphost.register`."""
-
-POLICY_GRANT_REQUEST: Final = "grant_request"
-"""Decides `apphost.request_grant`."""
-
-POLICY_SWARM_JOIN: Final = "swarm_join"
-"""Decides `user.request_membership`."""
-
-POLICY_SWARM_INVITE: Final = "swarm_invite"
-"""Decides `user.accept_membership`."""
-
-POLICY_CONTRACT_ACCEPT: Final = "contract_accept"
-"""Decides `user.accept_contract`."""
-
-POLICY_NAMES: Final = (
-    POLICY_APP_REGISTER,
-    POLICY_GRANT_REQUEST,
-    POLICY_SWARM_JOIN,
-    POLICY_SWARM_INVITE,
-    POLICY_CONTRACT_ACCEPT,
-)
-"""Every policy name a `PolicyBinding` takes, in astral-go's `PolicyNames` order."""
-
-
 @record("mod.sys.policy_binding")
 class PolicyBinding:
-    """The manager's op that answers one policy
+    """One element of `RegisterManagerRequest.policies`
     (`api/sys/register_manager_request.go:64-68`, `PolicyBinding`).
 
-    `policy` is one of `POLICY_NAMES`. `operation` is the op of the manager the
-    node asks. `timeout` bounds one question as `policy.delegate`'s does: zero
-    waits ten minutes (`api/policy/delegate.go:18-20` at astral-go
-    `1ec701ca`), and the node refuses a negative one or one above ten minutes
-    (`validateManagerRequest`). The node stores the binding as a
-    `policy.delegate` whose identity is the new manager
-    (`bindManagerPolicies`, `mod/sys/src/op_register_manager.go:123-136`).
+    Declared so the request's wire form stays complete. The node refuses a
+    request that carries any binding, and `Sys.register_manager` sends none.
     """
 
     policy: str = wire("Policy", Primitive("string8"))
@@ -175,9 +120,8 @@ class RegisterManagerRequest:
     (`api/sys/register_manager_request.go:36-41`, `RegisterManagerRequest`).
 
     `name`, `grant_permits` and `contract_permits` mean what they mean in
-    `astral.api.apphost.RegisterRequest`. `policies` names the policies the
-    manager answers, at most one binding per policy name; a policy the request
-    does not bind loses its stored delegate (`bindManagerPolicies`).
+    `astral.api.apphost.RegisterRequest`. `policies` is a wire field the node
+    refuses when it is not empty; this SDK always sends it empty.
     """
 
     name: str = wire("Name", Primitive("string8"))
@@ -186,46 +130,6 @@ class RegisterManagerRequest:
     policies: list[PolicyBinding | None] = wire(
         "Policies", Slice("mod.sys.policy_binding")
     )
-
-
-def _policy_bindings(values: Iterable[PolicyBinding] | None) -> list[PolicyBinding | None]:
-    """`RegisterManagerRequest.policies`: whole `PolicyBinding`s.
-
-    `None` is the empty list. A bare `PolicyBinding`, `str` or `bytes` is
-    refused rather than read as a list, and so is an entry of any other type.
-    `policy` and `operation` are `string8`, so one over 255 UTF-8 bytes raises
-    `BadArgument` before a query leaves. Which names and timeouts the node
-    accepts is the node's to answer.
-    """
-    if values is None:
-        return []
-    if isinstance(values, (str, bytes, PolicyBinding)):
-        raise BadArgumentType(
-            f"{OP_REGISTER_MANAGER}: policies expects a list of PolicyBinding, got "
-            f"{type(values).__name__}"
-        )
-    bindings: list[PolicyBinding | None] = []
-    for value in values:
-        if not isinstance(value, PolicyBinding):
-            raise BadArgumentType(
-                f"{OP_REGISTER_MANAGER}: policies expects PolicyBinding entries, got "
-                f"{type(value).__name__}"
-            )
-        for key in ("policy", "operation"):
-            text = getattr(value, key)
-            if not isinstance(text, str):
-                raise BadArgumentType(
-                    f"{OP_REGISTER_MANAGER}: a binding's {key} expects a str, got "
-                    f"{type(text).__name__}"
-                )
-            if len(text.encode("utf-8")) > _STRING8_MAX:
-                raise BadArgument(
-                    f"{OP_REGISTER_MANAGER}: a binding's {key} is "
-                    f"{len(text.encode('utf-8'))} bytes; it is a string8 of at most "
-                    f"{_STRING8_MAX}"
-                )
-        bindings.append(value)
-    return bindings
 
 
 class Sys(ModuleClient):
@@ -244,31 +148,22 @@ class Sys(ModuleClient):
         name: str | None = None,
         grant_permits: Iterable[Permit | str] | None = None,
         contract_permits: Iterable[Permit | str] | None = None,
-        policies: Iterable[PolicyBinding] | None = None,
         **kw: Any,
     ) -> AccessToken:
         """Provision a fresh App identity and appoint it the node's manager. WA:
         one `mod.sys.register_manager_request` in, one `apphost.access_token`
         out, then EOF. **Mutates**, once per node.
 
-        The node provisions the identity as `apphost.register` does, without
-        asking the app register policy, and for each binding in `policies`
-        stores a delegate whose identity is the new manager; every policy the
-        request does not bind loses its stored delegate. It records the
-        appointment last and answers the manager's token
+        The node provisions the identity as `apphost.register` does, records
+        the appointment last and answers the manager's token
         (`api/sys/client/register_manager.go:26-42`,
         `mod/sys/src/op_register_manager.go:67-88`). The node is then unclaimed,
         `user.info` names the manager, and the manager may claim the node with
-        `user.bootstrap` or `user.join` and, holding
-        `mod.auth.configure_node_state_action`, set every policy setter's
-        delegate.
+        `user.bootstrap` or `user.join`.
 
         `name`, `grant_permits` and `contract_permits` are
-        `Apphost.register`'s, with its coercions and refusals. Each entry of
-        `policies` is a `PolicyBinding`; a bare binding, a `str`, or an entry of
-        another type raises `BadArgumentType`, and a `policy` or `operation`
-        over 255 UTF-8 bytes raises `BadArgument`, before a query leaves. All
-        four are keyword-only. The query carries no argument and the request
+        `Apphost.register`'s, with its coercions and refusals. All three are
+        keyword-only. The query carries no argument and the request
         travels on the channel as one object, as astral-go's client sends it,
         here even when every field is empty.
 
@@ -276,9 +171,7 @@ class Sys(ModuleClient):
         token or without, and denies it on an unclaimed node, which surfaces
         as `Denied` (`mod/apphost/src/config.go:93-109`). Past
         the gate the node accepts, then answers a network origin, an invalid
-        permit, an unknown or repeated policy name, a binding with no
-        operation, a timeout outside zero to ten minutes, a `user` policy on a
-        node without the `user` module, and a node that is not fresh
+        permit and a node that is not fresh
         (`ERR_NOT_FRESH`) with an `error_message`, each a `RemoteError`
         (`mod/sys/src/op_register_manager.go:43-58`).
         """
@@ -290,7 +183,7 @@ class Sys(ModuleClient):
             contract_permits=_permit_list(
                 contract_permits, "contract_permits", OP_REGISTER_MANAGER
             ),
-            policies=_policy_bindings(policies),
+            policies=[],
         )
         answers = await self._c.call_with(OP_REGISTER_MANAGER, req, expect=1, **kw)
         if not answers:

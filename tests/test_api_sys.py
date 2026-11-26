@@ -28,9 +28,6 @@ from astral.api.apphost import AccessToken
 from astral.api.sys import (
     ERR_NOT_FRESH,
     OP_REGISTER_MANAGER,
-    POLICY_APP_REGISTER,
-    POLICY_NAMES,
-    POLICY_SWARM_JOIN,
     SYS_TYPES,
     PolicyBinding,
     RegisterManagerRequest,
@@ -61,13 +58,15 @@ from test_api_apphost import (
 )
 
 
+# Bindings the node refuses (`astral.api.sys`), kept as wire vectors: they pin
+# the codec of the request's `Policies` field against astral-go's bytes.
 APP_REGISTER_BINDING = PolicyBinding(
-    policy=POLICY_APP_REGISTER,
+    policy="app_register",
     operation="manager.decide_app_register",
     timeout=Duration(30 * 10**9),
 )
 SWARM_JOIN_BINDING = PolicyBinding(
-    policy=POLICY_SWARM_JOIN, operation="manager.decide_swarm_join"
+    policy="swarm_join", operation="manager.decide_swarm_join"
 )
 MANAGER_REQUEST = RegisterManagerRequest(
     name="manager",
@@ -199,7 +198,7 @@ class SysCase(ApphostCase):
 
 
 class ManagerTypesTest(unittest.TestCase):
-    """The manager request and its policy binding, against astral-go branch
+    """The manager request and its binding element, against astral-go branch
     `intern0/dev/sys-api`."""
 
     def test_every_value_encodes_to_the_go_bytes(self):
@@ -228,7 +227,7 @@ class ManagerTypesTest(unittest.TestCase):
     def test_every_value_survives_its_own_json(self):
         """The full request holds a discovery rule's empty `Nodes`, which the
         SDK marshals as `null` and Go as `[]`, the divergence
-        `AppRegisterPolicyTypesTest` pins."""
+        `test_an_empty_list_marshals_to_null_where_go_sends_an_array` pins."""
         for name, (value, _, _, _, _) in MANAGER_GO_VECTORS.items():
             with self.subTest(vector=name):
                 mine = jsoncodec.marshal(value)
@@ -291,16 +290,6 @@ class ManagerTypesTest(unittest.TestCase):
         self.assertEqual(payload[2:].decode(), ERR_NOT_FRESH)
         self.assertEqual(ERR_NOT_FRESH, "node is not fresh")
 
-    def test_the_policy_names_are_the_five_the_protocol_names(self):
-        """`api/sys/register_manager_request.go`'s `PolicyNames`, in its order.
-
-        Read at the pin by `CitationTest.test_the_types_are_the_pinned_ones`.
-        """
-        self.assertEqual(
-            POLICY_NAMES,
-            ("app_register", "grant_request", "swarm_join", "swarm_invite", "contract_accept"),
-        )
-
 
 class RegisterManagerTest(SysCase):
     """`sys.register_manager`: WA, one `mod.sys.register_manager_request` in,
@@ -332,47 +321,37 @@ class RegisterManagerTest(SysCase):
         self.assertEqual(token.token, "1S8S2xJYeHFbCgyrWM2Q_p_FEwHryGHa")
 
     @bounded()
-    async def test_every_field_travels_in_the_object_byte_for_byte(self):
-        """astral-go's request, byte for byte."""
+    async def test_every_field_travels_in_the_object_with_no_binding(self):
+        """The request carries every argument and an empty `Policies`, which
+        is the only form the node accepts."""
         _, mock = await self.register_manager(
             name="manager",
             grant_permits=[DISCOVERY_PERMIT],
             contract_permits=(p for p in [CONTRACT_PERMIT]),
-            policies=(b for b in [APP_REGISTER_BINDING, SWARM_JOIN_BINDING]),
+        )
+        expected = RegisterManagerRequest(
+            name="manager",
+            grant_permits=[DISCOVERY_PERMIT],
+            contract_permits=[CONTRACT_PERMIT],
+            policies=[],
         )
         self.assertEqual(
             body(mock),
-            [
-                (
-                    RegisterManagerRequest.ASTRAL_TYPE,
-                    bytes.fromhex(MANAGER_GO_VECTORS["register_manager_request_full"][1]),
-                )
-            ],
+            [(RegisterManagerRequest.ASTRAL_TYPE, payload_bytes(expected))],
         )
 
     @bounded()
     async def test_a_malformed_argument_never_reaches_the_node(self):
         async with MockApphost(routes={OP_REGISTER_MANAGER: read_one_then()}) as mock:
             api = await self.sys(mock)
-            for value, error in (
-                (APP_REGISTER_BINDING, BadArgumentType),
-                (POLICY_APP_REGISTER, BadArgumentType),
-                ([POLICY_APP_REGISTER], BadArgumentType),
-                ([None], BadArgumentType),
-                ([PolicyBinding(policy="p" * 256, operation="x")], BadArgument),
-                ([PolicyBinding(policy=POLICY_APP_REGISTER, operation="o" * 256)], BadArgument),
-                ([PolicyBinding(policy=POLICY_APP_REGISTER, operation=b"x")], BadArgumentType),
-            ):
-                with self.subTest(value=value):
-                    with self.assertRaises(error) as caught:
-                        await api.register_manager(policies=value)
-                    self.assertIn(OP_REGISTER_MANAGER, str(caught.exception))
+            with self.assertRaises(TypeError):
+                await api.register_manager(policies=[APP_REGISTER_BINDING])  # type: ignore[call-arg]
             with self.assertRaises(BadArgument):
                 await api.register_manager(name="n" * 256)
             with self.assertRaises(BadArgumentType):
                 await api.register_manager(grant_permits="mod.user.see_swarm_action")
             with self.assertRaises(TypeError):
-                await api.register_manager([APP_REGISTER_BINDING])  # type: ignore[misc]
+                await api.register_manager("manager")  # type: ignore[misc]
             self.assertEqual(mock.queries, [])
 
     @bounded()
@@ -424,8 +403,6 @@ class SurfaceTest(unittest.TestCase):
             "ERR_NOT_FRESH",
             "PolicyBinding",
             "RegisterManagerRequest",
-            "POLICY_NAMES",
-            "POLICY_APP_REGISTER",
         ):
             with self.subTest(name=name):
                 self.assertFalse(hasattr(apphost_module, name))
@@ -446,9 +423,6 @@ class CitationTest(unittest.TestCase):
     REQ = "api/sys/register_manager_request.go"
     OP = "mod/sys/src/op_register_manager.go"
     ANCHORS = {
-        (GO, REQ, 14): "const (",
-        (GO, REQ, 23): "var PolicyNames = []string{",
-        (GO, REQ, 29): "}",
         (GO, REQ, 36): "type RegisterManagerRequest struct {",
         (GO, REQ, 41): "}",
         (GO, REQ, 64): "type PolicyBinding struct {",
@@ -459,8 +433,6 @@ class CitationTest(unittest.TestCase):
         (GO, "api/vfs/actions.go", 54): 'func (ManageAction) ObjectType() string { return "mod.vfs.manage_action" }',
         (GO, "api/sys/client/register_manager.go", 26): "func (client *Client) RegisterManager(",
         (GO, "api/sys/client/register_manager.go", 42): "}",
-        (GO, "api/policy/delegate.go", 18): "Delegate names the op",
-        (GO, "api/policy/delegate.go", 20): "MaxTimeout; a Timeout above it fails",
         (D, OP, 38): "func (mod *Module) OpRegisterManager(",
         (D, OP, 43): "query.Origin() == astral.OriginNetwork",
         (D, OP, 45): "}",
@@ -471,8 +443,6 @@ class CitationTest(unittest.TestCase):
         (D, OP, 88): "}",
         (D, OP, 93): "func (mod *Module) validateManagerRequest(",
         (D, OP, 118): "}",
-        (D, OP, 123): "func (mod *Module) bindManagerPolicies(",
-        (D, OP, 136): "}",
         (D, "mod/sys/src/state.go", 27): "func (mod *Module) Manager()",
         (D, "mod/sys/src/state.go", 32): "}",
         (D, "mod/sys/src/state.go", 42): "func (mod *Module) NodeState(",
@@ -492,13 +462,6 @@ class CitationTest(unittest.TestCase):
         (D, "mod/apphost/src/config.go", 95): '"sys.register_manager",',
         (D, "mod/apphost/src/config.go", 93): "Fresh: []string{",
         (D, "mod/apphost/src/config.go", 109): "},",
-        (D, "mod/apphost/src/op_set_app_register_policy.go", 112):
-            "func (mod *Module) maySetPolicies(",
-        (D, "mod/apphost/src/op_set_app_register_policy.go", 113): "ConfigureNodeStateAction",
-        (D, "mod/apphost/src/op_set_app_register_policy.go", 114): "}",
-        (D, "mod/user/src/op_set_swarm_policy.go", 106): "func (mod *Module) maySetPolicies(",
-        (D, "mod/user/src/op_set_swarm_policy.go", 107): "ConfigureNodeStateAction",
-        (D, "mod/user/src/op_set_swarm_policy.go", 108): "}",
         (D, "mod/user/src/op_bootstrap.go", 198): "func (mod *Module) mayClaim(",
         (D, "mod/user/src/op_bootstrap.go", 202): "manager := mod.Sys.Manager()",
         (D, "mod/user/src/op_bootstrap.go", 204): "}",
@@ -561,11 +524,6 @@ class CitationTest(unittest.TestCase):
                 body = source.split(f"type {go} struct {{")[1].split("}")[0]
                 fields = [line.split()[0] for line in body.strip().splitlines()]
                 self.assertEqual(fields, [f.wire_name for f in cls.FIELDS])
-        names = source.split("var PolicyNames = []string{")[1].split("}")[0]
-        consts = dict(re.findall(r'(Policy\w+)\s+= "(\w+)"', source))
-        self.assertEqual(
-            tuple(consts[n.strip()] for n in names.split(",") if n.strip()), POLICY_NAMES
-        )
 
 
 if __name__ == "__main__":
