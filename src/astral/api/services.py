@@ -711,7 +711,8 @@ class Watcher:
     def not_granted(self) -> tuple[str, ...]:
         """The watched services the caller holds no discovery permit for on
         some contributing node. Their private offerings there are filtered; an
-        app can ask for a grant to see them. astral-go's `Watcher.NotGranted`."""
+        app can ask for a discovery permit in its registration or contract
+        request to see them. astral-go's `Watcher.NotGranted`."""
         return self._ungranted
 
     async def initial(self) -> InitialOutcome:

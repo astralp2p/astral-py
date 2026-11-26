@@ -4,9 +4,8 @@ Tier 1, four ops, four wire types and one field base. One op signs contracts
 and three administer external authorizers; the types are the largest
 part of the module, because
 `mod.auth.contract` and `mod.auth.signed_contract` are what two other modules
-exchange -- `user.accept_contract`, `user.accept_membership`, `user.adopt`,
-`user.request_membership` and `user.new_node_contract` all answer with one or
-read one.
+exchange -- `user.accept_contract`, `user.contract`, `user.join` and
+`user.new_node_contract` all answer with one or read one.
 
 **Op surface, and the shape each one declares** (design section 4.7; a shape is
 a per-op contract and is not discoverable from the wire):
@@ -55,7 +54,7 @@ countersign: the op discards any signatures on its input by wrapping the contrac
 in a **new** `SignedContract`, and `SignIssuer`/`SignSubject` refuse a signature
 that is already set (`auth.ErrAlreadySigned`), which this op can never reach.
 A contract between two identities whose keys live on different nodes is signed
-one half at a time through `user.accept_membership`, not here.
+one half at a time on each node, not here.
 
 **`auth.sign_contract` signs only for a caller entitled to both parties.** The
 op accepts the query and answers one whose origin is neither local nor empty, a

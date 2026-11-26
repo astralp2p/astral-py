@@ -1,11 +1,11 @@
 {
-  "Source": "astral-go 1259299911432779b2f47f2469520a8bdbb9a57d (main, PR #199): auth.Contract and auth.SignedContract written by WriteTo and json.Marshal. Issuer and Subject are secp256k1 G and 2G; ApprovalID is the ObjectID of string16 \"approval\".",
+  "Source": "astral-go 1259299911432779b2f47f2469520a8bdbb9a57d (main, PR #199): auth.Contract and auth.SignedContract written by WriteTo and json.Marshal. Issuer and Subject are secp256k1 G and 2G; ApprovalID is the ObjectID of string16 \"approval\". Permits are mod.auth.see_objects_action (delegation 2) and mod.objects.read_object_action (delegation 0).",
   "Vectors": [
     {
       "Name": "contract_with_approval_id",
       "Type": "mod.auth.contract",
-      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946",
-      "ID": "data1pfdfty9thtmxamw5engm7i5uhp3ac875rkcaezbt1qozopzzukont",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946",
+      "ID": "data1pykkumrodi7sbuwu8sihq6bzu3zx6oha5izi6hzd5qrtzph443z4x",
       "JSON": {
         "ApprovalID": "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg",
         "ExpiresAt": "2030-01-01T00:00:00Z",
@@ -17,7 +17,7 @@
             "Delegation": 2
           },
           {
-            "Action": "mod.user.swarm_membership_action",
+            "Action": "mod.objects.read_object_action",
             "Constraints": null,
             "Delegation": 0
           }
@@ -28,8 +28,8 @@
     {
       "Name": "contract_without_approval_id",
       "Type": "mod.auth.contract",
-      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d5000000",
-      "ID": "data1ki4x445ponpjyr54qbrxt8iq5mjr36wxruh6qejup4wrhesm6wjwf",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d5000000",
+      "ID": "data1kok79z46hbfcdi4z54sz6wt98fsnadtrt59eyttzmwsebb9z1fg8x",
       "JSON": {
         "ApprovalID": null,
         "ExpiresAt": "2030-01-01T00:00:00Z",
@@ -41,7 +41,7 @@
             "Delegation": 2
           },
           {
-            "Action": "mod.user.swarm_membership_action",
+            "Action": "mod.objects.read_object_action",
             "Constraints": null,
             "Delegation": 0
           }
@@ -52,8 +52,8 @@
     {
       "Name": "signed_contract_with_approval_id",
       "Type": "mod.auth.signed_contract",
-      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e000201206d6f642e757365722e737761726d5f6d656d626572736869705f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946010461736e31000301020301066269703133370001aa",
-      "ID": "data1xbyua7kaqnzch6gn81hyz66kuhueixhd58po4yrgf5rk1doew6icw",
+      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d500000100000000000000173689dc0e80937b1bf709a776246dcf413a33af55baeb74850562e9473a0c2946010461736e31000301020301066269703133370001aa",
+      "ID": "data1qhypq9otkc7fphbceypsygkgmc5mohiyjyepk3krumfyowm48x6dr",
       "JSON": {
         "Contract": {
           "ApprovalID": "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg",
@@ -66,7 +66,7 @@
               "Delegation": 2
             },
             {
-              "Action": "mod.user.swarm_membership_action",
+              "Action": "mod.objects.read_object_action",
               "Constraints": null,
               "Delegation": 0
             }

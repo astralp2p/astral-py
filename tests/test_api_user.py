@@ -17,15 +17,13 @@ must agree:
   with the default gate: `user.info` in each of the three node states, and
   `user.bootstrap` called by the manager. `mod.user.info` is also pinned
   against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
-- **Tier B** pins the twenty-three ops against `MockApphost`: the query string each
-  one builds, the answer each one accepts, the three body-input ops' frame order
+- **Tier B** pins the seventeen ops against `MockApphost`: the query string each
+  one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
   reaching a node that would read it as `anyone`.
 - **Tier C** runs the read-only ops against a real node. Nothing here mutates:
-  `adopt`, `expel`, `add_asset`, `remove_asset`, `sync_with`,
-  `request_membership`, `accept_contract`, `accept_membership`, `bootstrap`,
-  `join`, `set_swarm_join_policy`, `set_swarm_invite_policy` and
-  `set_contract_accept_policy` are exercised against the mock alone, and so is
+  `expel`, `add_asset`, `remove_asset`, `sync_with`, `accept_contract`,
+  `bootstrap` and `join` are exercised against the mock alone, and so is
   `derive_identity`.
 
 A node under the live tier is fresh, unclaimed or claimed, and which one is not
@@ -43,7 +41,7 @@ import json
 import pathlib
 import re
 import unittest
-from typing import Any
+from typing import Any, Final
 
 import astral
 from astral.api.auth import Contract, Permit, SignedContract
@@ -54,7 +52,6 @@ from astral.api.user import (
     DEFAULT_CONTRACT_VALIDITY,
     DeriveIdentityResult,
     ERR_ALREADY_CLAIMED,
-    ERR_CONTRACT_DECLINED,
     ERR_INTRODUCE_SELF,
     ERR_JOIN_SELF,
     ERR_NO_ACTIVE_CONTRACT,
@@ -65,9 +62,7 @@ from astral.api.user import (
     MINIMAL_CONTRACT_LENGTH,
     Notification,
     OP_ACCEPT_CONTRACT,
-    OP_ACCEPT_MEMBERSHIP,
     OP_ADD_ASSET,
-    OP_ADOPT,
     OP_ASSETS,
     OP_BOOTSTRAP,
     OP_CONTRACT,
@@ -80,29 +75,18 @@ from astral.api.user import (
     OP_LIST_SIBLINGS,
     OP_NEW_NODE_CONTRACT,
     OP_REMOVE_ASSET,
-    OP_REQUEST_MEMBERSHIP,
-    OP_SET_CONTRACT_ACCEPT_POLICY,
-    OP_SET_SWARM_INVITE_POLICY,
-    OP_SET_SWARM_JOIN_POLICY,
     OP_SWARM_STATUS,
     OP_SYNC_ASSETS,
     OP_SYNC_WITH,
     OpUpdate,
     SeeSwarmAction,
     SignedExpulsion,
-    SwarmInviteDecision,
-    SwarmInviteRequest,
-    SwarmJoinDecision,
-    SwarmJoinRequest,
     SwarmMember,
     STATE_CLAIMED,
     STATE_FRESH,
     STATE_UNCLAIMED,
-    SwarmMembershipAction,
     USER_TYPES,
     User,
-    is_node_contract,
-    new_node_contract_local,
 )
 from astral.client import connect
 from astral.blueprint import of as blueprint_of
@@ -247,13 +231,14 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 # `2481dd7a`'s output for the Go struct literal the value mirrors, from a program
 # linked against it printing `hex.EncodeToString` of what `WriteTo` wrote,
 # `json.Marshal` of the value, the line `channel.TextSender` wrote, and
-# `astral.ResolveObjectID`. `info_claimed`'s contract is the one `furry-bolt`
-# signed, which the program decoded from that node's capture of `user.info`
-# before `State` and `Manager` existed; its manager is the secp256k1 base point.
-# `info_claimed` is astral-go `12592999`'s output instead: the same program read
-# `2481dd7a`'s JSON for it into `user.Info` and wrote the four forms, which adds
-# the contract's nil `ApprovalID`. Its `ContractID` is still the node's, the ID
-# of the contract as `furry-bolt` wrote it before `ApprovalID` existed.
+# `astral.ResolveObjectID`. `info_claimed` is astral-go `12592999`'s output
+# instead: the program read `furry-bolt`'s claimed `user.info` (as `2481dd7a`
+# wrote it) into `user.Info`, kept its aliases, issuer, subject and expiry,
+# replaced the permits with one neutral `mod.objects.read_object_action`,
+# dropped both signatures, set `ContractID` to the edited contract's ID, and
+# wrote the four forms, which carry the contract's nil `ApprovalID`. The
+# contract is unsigned, so it pins the codec, not an authorization; its manager
+# is the secp256k1 base point.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     "info_fresh": (
         "0000000005667265736800",
@@ -274,44 +259,27 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     ),
     "info_claimed": (
         "0a66757272792d626f6c741130336134303239303a3833396639343164010000000000"
-        "00017b35f07d56df0b9da0dab570df28a74d453f3f36057072dba619797479f63dd0f7"
+        "000093cdfed05f351ef8489e0cb26860667cc2f8baa643ef0450c155d861959b21ca02"
         "01010103a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad652839f94"
         "1d0103b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1"
-        "0000000401206d6f642e757365722e737761726d5f6d656d626572736869705f616374"
-        "696f6e000001156d6f642e757365722e657870656c5f616374696f6e000101156d6f64"
-        "2e757365722e61646f70745f616374696f6e000101146d6f642e757365722e696e666f"
-        "5f616374696f6e00011935f826fb049d7400010461736e31004830460221008ff2ac7d"
-        "ab887549f53049289582dbc9eeb0f35030bf3696e400588fc456e76d022100cacc8bfa"
-        "2e5be25063543a69aebb12ad2e6b58ebf5f6e2121b0c7d437df28c00010461736e3100"
-        "4730450220057543b8ad4c959f8df427b4023ee63c207830c9de78665ffb56d2db76cf"
-        "0a240221008f061c31de5c022eac244054b76ccfbebf70ccc6ebf28cb9fd940e622f78"
-        "93a907636c61696d6564010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28"
-        "d959f2815b16f81798",
+        "00000001011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f"
+        "6e00011935f826fb049d7400000007636c61696d6564010279be667ef9dcbbac55a062"
+        "95ce870b07029bfcdb2dce28d959f2815b16f81798",
         '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
-        'data1zspxoximp6nh7wdpmkhg9fnuw4tj98h5ykhd15qub16mwx85d5w8z","Contract":{'
+        'data1j8ux64bxuk8zajnxy3cuecbu83ozazkur85arkdyimsdb1sp1d1on","Contract":{'
         '"Contract":{"ApprovalID":null,"ExpiresAt":"2027-07-26T19:41:11.017692532'
         'Z","Issuer":"03a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad6528'
-        '39f941d","Permits":[{"Action":"mod.user.swarm_membership_action","Constr'
-        'aints":null,"Delegation":0},{"Action":"mod.user.expel_action","Constrain'
-        'ts":null,"Delegation":1},{"Action":"mod.user.adopt_action","Constraints"'
-        ':null,"Delegation":1},{"Action":"mod.user.info_action","Constraints":nul'
-        'l,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf9'
-        '4b6b54a3978df81185bd7ae1"},"IssuerSig":{"Data":"MEYCIQCP8qx9q4h1SfUwSSiV'
-        'gtvJ7rDzUDC/NpbkAFiPxFbnbQIhAMrMi/ouW+JQY1Q6aa67Eq0ua1jr9fbiEhsMfUN98owA'
-        '","Scheme":"asn1"},"SubjectSig":{"Data":"MEUCIAV1Q7itTJWfjfQntAI+5jwgeDD'
-        'J3nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6k=","Sche'
-        'me":"asn1"}},"State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce87'
-        '0b07029bfcdb2dce28d959f2815b16f81798"}',
-        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAXs18H1W3"
-        "wudoNq1cN8op01FPz82BXBy26YZeXR59j3Q9wEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9"
-        "gitZSg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAAEASBtb2QudXNlc"
-        "i5zd2FybV9tZW1iZXJzaGlwX2FjdGlvbgAAARVtb2QudXNlci5leHBlbF9hY3Rpb24AAQEVbW9"
-        "kLnVzZXIuYWRvcHRfYWN0aW9uAAEBFG1vZC51c2VyLmluZm9fYWN0aW9uAAEZNfgm+wSddAABB"
-        "GFzbjEASDBGAiEAj/KsfauIdUn1MEkolYLbye6w81AwvzaW5ABYj8RW520CIQDKzIv6LlviUGN"
-        "UOmmuuxKtLmtY6/X24hIbDH1DffKMAAEEYXNuMQBHMEUCIAV1Q7itTJWfjfQntAI+5jwgeDDJ3"
-        "nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6kHY2xhaW1lZAE"
-        "Ceb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5g=",
-        "data16f8r5s5kpisdxbugc4bw3tfoxkoci4fs383xbc8wfxch77s4t5jyp",
+        '39f941d","Permits":[{"Action":"mod.objects.read_object_action","Constrai'
+        'nts":null,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
+        'aa52cbf94b6b54a3978df81185bd7ae1"},"IssuerSig":null,"SubjectSig":null},"'
+        'State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2d'
+        'ce28d959f2815b16f81798"}',
+        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAJPN/tBfNR7"
+        "4SJ4MsmhgZnzC+LqmQ+8EUMFV2GGVmyHKAgEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9gitZ"
+        "Sg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAABAR5tb2Qub2JqZWN0cy5"
+        "yZWFkX29iamVjdF9hY3Rpb24AARk1+Cb7BJ10AAAAB2NsYWltZWQBAnm+Zn753LusVaBilc6HCwc"
+        "Cm/zbLc4o2VnygVsW+BeY",
+        "data1x18jh4cya7hr8hquh77x63x1kwrbmafjcsb6p8yp88pf3ns1ch8j7",
     ),
     "info_zero": (
         "000000000000",
@@ -447,6 +415,30 @@ NEW_NODE_CONTRACT_BODY = with_nil_approval_id(
 )
 """`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `ApprovalID`."""
 
+PRIVILEGED_MEMBER_ACTION = "mod.user.privileged_member_action"
+"""The tier permit astral-go `12592999`'s `NewMembership` writes for
+`TierPrivilegedMember` (`api/user/membership.go` there, sourced)."""
+
+TIER_ACTIONS = (
+    "mod.user.member_action",
+    "mod.user.trusted_action",
+    PRIVILEGED_MEMBER_ACTION,
+)
+"""The three tier permits of astral-go `12592999` (`api/user/membership.go`)."""
+
+GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
+    "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Issuer
+    "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Subject
+    "00000001"                                      # one permit
+    "01216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000"
+    "1945d65912793c2a"                              # ExpiresAt
+    "00"                                            # ApprovalID nil
+)
+"""`mod.auth.contract` payload that astral-go `12592999` wrote for
+`user.NewMembership(id, id, user.TierPrivilegedMember, nil, d)` with
+`ExpiresAt` set to `LIVE_NEW_NODE_CONTRACT_BODY`'s, the call astrald `9d90aaea`'s
+`user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`)."""
+
 
 def frame_error(message: str) -> tuple[str, bytes]:
     """An in-stream `error_message`, which is a different channel from
@@ -479,7 +471,7 @@ def a_contract() -> Contract:
     return Contract(
         issuer=USER_ID,
         subject=FURRY_BOLT,
-        permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE, delegation=0)],
+        permits=[Permit(action=PRIVILEGED_MEMBER_ACTION, delegation=0)],
         expires_at=Time.parse("2030-01-01T00:00:00Z"),
     )
 
@@ -566,19 +558,10 @@ class LiveCaptureTest(unittest.TestCase):
         )
         self.assertNotEqual(object_id(info.contract), info.contract_id)
 
-    def test_the_captured_contract_is_a_fully_signed_management_contract(self):
+    def test_the_captured_contract_is_fully_signed(self):
         info, _ = self.info(INFO_CLAIMED_BODY)
         self.assertIsNone(info.contract.contract.approval_id)
         self.assertTrue(info.contract.fully_signed)
-        self.assertTrue(is_node_contract(info.contract.contract))
-        self.assertEqual(
-            [(p.action, p.delegation) for p in info.contract.contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
 
     def test_the_manager_s_bootstrap_frame_decodes_to_the_derived_user(self):
         """The manager is a claiming caller at the pin: its App token claimed
@@ -597,20 +580,23 @@ class LiveCaptureTest(unittest.TestCase):
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(payload))
 
-    def test_the_new_node_contract_frame_is_three_permits_and_re_encodes(self):
+    def test_the_captured_new_node_contract_frame_re_encodes(self):
         (type_name, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
         self.assertEqual(type_name, Contract.ASTRAL_TYPE)
         contract = Contract.read_payload(object_reader(payload))
-        self.assertEqual(
-            [(p.action, p.delegation) for p in contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
         self.assertEqual(contract.issuer, contract.subject)
         self.assertEqual(payload_bytes(contract), payload)
+
+    def test_the_go_membership_is_one_privileged_member_permit(self):
+        """The shape astrald `9d90aaea`'s `user.new_node_contract` answers:
+        one tier permit, not delegable, no `ApprovalID`."""
+        contract = Contract.read_payload(object_reader(GO_MEMBERSHIP_PAYLOAD))
+        self.assertEqual(
+            [(p.action, p.delegation) for p in contract.permits],
+            [(PRIVILEGED_MEMBER_ACTION, 0)],
+        )
+        self.assertIsNone(contract.approval_id)
+        self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
 
     def test_the_swarm_status_capture_is_one_member_then_an_eos(self):
         got = frames_of(LIVE_SWARM_STATUS_BODY)
@@ -837,9 +823,8 @@ class BlueprintParityTest(unittest.TestCase):
     The field orders below were read from `objects.get_blueprint?type=…` on
     `furry-bolt` this session, one query per type; `mod.user.info`'s on an
     isolated astrald built from `5b4dde12`; `mod.user.bootstrap_result`'s,
-    `mod.user.derive_identity_result`'s and the two contract accept types' on an
-    isolated astrald built from `5f17900d`, and the swarm policy types' on one
-    built from `1286a469`. The action types are
+    `mod.user.derive_identity_result`'s on an isolated astrald built from
+    `5f17900d`. The action types are
     absent: that op refuses them -- `BlueprintFromType …Action: type auth.Action
     does not implement Object and is not a supported container` -- which is the
     same refusal `mod.objects.*_action` gets and says nothing about their wire
@@ -875,13 +860,6 @@ class BlueprintParityTest(unittest.TestCase):
             ("Alias", "primitive:string8"),
             ("Linked", "primitive:bool"),
         ],
-        "mod.user.swarm_join_request": [("Requester", "ptr:identity")],
-        "mod.user.swarm_join_decision": [("Allow", "primitive:bool")],
-        "mod.user.swarm_invite_request": [
-            ("Inviter", "ptr:identity"),
-            ("Contract", "ptr:mod.auth.contract"),
-        ],
-        "mod.user.swarm_invite_decision": [("Allow", "primitive:bool")],
         "mod.user.bootstrap_result": [
             ("Identity", "ptr:identity"),
             ("Mnemonic", "primitive:string16"),
@@ -891,11 +869,6 @@ class BlueprintParityTest(unittest.TestCase):
             ("Identity", "ptr:identity"),
             ("Mnemonic", "primitive:string16"),
         ],
-        "mod.user.contract_accept_request": [
-            ("Caller", "ptr:identity"),
-            ("Contract", "ptr:mod.auth.signed_contract"),
-        ],
-        "mod.user.contract_accept_decision": [("Allow", "primitive:bool")],
     }
 
     @staticmethod
@@ -916,7 +889,7 @@ class BlueprintParityTest(unittest.TestCase):
     def test_the_action_types_carry_the_embedded_fields_first(self):
         """Go promotes an embedded struct's fields, so `auth.Action`'s two come
         before the concrete type's own and the payload flattens."""
-        for kind in (AdminSwarmAction, SeeSwarmAction, SwarmMembershipAction):
+        for kind in (AdminSwarmAction, SeeSwarmAction):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 names = [f.wire_name for f in kind.FIELDS]
                 self.assertEqual(names[:2], ["Nonce", "ActorID"])
@@ -975,9 +948,9 @@ class TypeRegistrationTest(unittest.TestCase):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 self.assertTrue(kind.ASTRAL_TYPE.startswith(("mod.user.", "mod.users.")))
 
-    def test_the_op_names_are_the_twenty_one_the_registry_reports(self):
+    def test_the_op_names_are_fifteen_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
-        `5f17900d` answered exactly these twenty-one `user.*` names.
+        `5f17900d` answered each of these fifteen `user.*` names.
         `user.introduce` and `user.contract` arrived after that node; the
         census in `CitationTest` reads them at the pin."""
         names = sorted(
@@ -986,14 +959,12 @@ class TypeRegistrationTest(unittest.TestCase):
             if name.startswith("OP_") and isinstance(value, str)
             and value not in ("user.introduce", "user.contract")
         )
-        self.assertEqual(len(names), 21)
+        self.assertEqual(len(names), 15)
         self.assertEqual(
             names,
             [
                 "user.accept_contract",
-                "user.accept_membership",
                 "user.add_asset",
-                "user.adopt",
                 "user.assets",
                 "user.bootstrap",
                 "user.derive_identity",
@@ -1004,10 +975,6 @@ class TypeRegistrationTest(unittest.TestCase):
                 "user.list_siblings",
                 "user.new_node_contract",
                 "user.remove_asset",
-                "user.request_membership",
-                "user.set_contract_accept_policy",
-                "user.set_swarm_invite_policy",
-                "user.set_swarm_join_policy",
                 "user.swarm_status",
                 "user.sync_assets",
                 "user.sync_with",
@@ -1056,85 +1023,19 @@ class ExpulsionSignableTest(unittest.TestCase):
             signed.issuer  # noqa: B018 -- the assertion is that it raises
 
 
-class NodeContractHelperTest(unittest.TestCase):
-    """`new_node_contract_local` and `is_node_contract`, astral-go's two."""
+class ContractValidityTest(unittest.TestCase):
+    """The validity constants."""
 
-    def test_an_ordinary_member_gets_one_permit(self):
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT)
-        self.assertEqual(
-            [p.action for p in contract.permits], [SwarmMembershipAction.ASTRAL_TYPE]
-        )
-        self.assertEqual(contract.permits[0].delegation, 0)
-
-    def test_a_management_node_gets_three_permits_two_of_them_delegable(self):
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT, management_node=True)
-        self.assertEqual(
-            [(p.action, p.delegation) for p in contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
-
-    def test_the_management_shape_is_the_one_the_node_answered_with(self):
-        """The op passes `managementNode=true` unconditionally, so its answer
-        and this helper's three-permit form must be the same object but for
-        the parties and the expiry. Compared against the contract astrald
-        `26bb51d5` built."""
-        (_, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
-        live = Contract.read_payload(object_reader(payload))
-        local = new_node_contract_local(
-            live.issuer, live.subject, management_node=True
-        )
-        self.assertEqual(
-            [(p.action, p.delegation, p.constraints) for p in local.permits],
-            [(p.action, p.delegation, p.constraints) for p in live.permits],
-        )
-
-    def test_the_default_validity_is_the_node_s_year(self):
-        before = Time.now()
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT)
-        self.assertGreaterEqual(
-            int(contract.expires_at), int(before) + int(DEFAULT_CONTRACT_VALIDITY)
-        )
+    def test_the_validity_constants_read_as_go_durations(self):
         self.assertEqual(DEFAULT_CONTRACT_VALIDITY.text(), "8760h0m0s")
         self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
 
-    def test_a_duration_is_taken_as_nanoseconds_from_now(self):
-        contract = new_node_contract_local(
-            USER_ID, FURRY_BOLT, duration=Duration.parse("48h")
-        )
-        self.assertLess(
-            abs(int(contract.expires_at) - int(Time.now()) - 48 * 3600 * 10**9),
-            10**9,
-        )
 
-    def test_is_node_contract_names_the_membership_permit_and_nothing_else(self):
-        self.assertTrue(is_node_contract(new_node_contract_local(USER_ID, FURRY_BOLT)))
-        self.assertFalse(
-            is_node_contract(
-                Contract(
-                    issuer=USER_ID,
-                    subject=FURRY_BOLT,
-                    permits=[Permit(action=SeeSwarmAction.ASTRAL_TYPE)],
-                )
-            )
-        )
-        self.assertFalse(is_node_contract(Contract()))
-
-    def test_an_expired_node_contract_is_still_a_node_contract(self):
-        """Membership and validity are two questions; `Contract.expired` is the
-        other one."""
-        contract = new_node_contract_local(
-            USER_ID, FURRY_BOLT, duration=Duration(-1)
-        )
-        self.assertTrue(contract.expired)
-        self.assertTrue(is_node_contract(contract))
+LEFT_WITH_ASTRAL_GO_SWEEP: Final = frozenset({"invitation declined", "contract declined"})
 
 
 class ErrorTextTest(unittest.TestCase):
-    """The four error texts, read back out of astral-go at the pin.
+    """The error texts, read back out of astral-go at the pin.
 
     They arrive as `error_message` objects, so `RemoteError.message` is the
     responder's text verbatim and matching on it is the only way to tell one
@@ -1147,9 +1048,7 @@ class ErrorTextTest(unittest.TestCase):
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         for text in (
-            user_module.ERR_INVITATION_DECLINED,
             user_module.ERR_REQUEST_DECLINED,
-            user_module.ERR_CONTRACT_DECLINED,
             user_module.ERR_NO_ACTIVE_CONTRACT,
             user_module.ERR_EXPELLED,
             user_module.ERR_ALREADY_CLAIMED,
@@ -1170,7 +1069,9 @@ class ErrorTextTest(unittest.TestCase):
             for name, value in vars(user_module).items()
             if name.startswith("ERR_") and isinstance(value, str)
         }
-        self.assertEqual(upstream, declared)
+        # The pin predates astral-go's legacy sweep, which drops these two: the
+        # swarm invite and contract accept refusals no op answers any more.
+        self.assertEqual(upstream - LEFT_WITH_ASTRAL_GO_SWEEP, declared)
 
 
 class ActionConstraintTest(unittest.TestCase):
@@ -1192,16 +1093,6 @@ class ActionConstraintTest(unittest.TestCase):
         permit = Permit(action=AdminSwarmAction.ASTRAL_TYPE)
         self.assertTrue(permit.allows(AdminSwarmAction()))
         self.assertFalse(permit.allows(SeeSwarmAction()))
-
-    def test_swarm_membership_declares_no_constraint_method_and_so_is_allowed(self):
-        """astral-go declares none for this one type, and `Permit.allows`
-        permits an action that declares none whatever the constraints say."""
-        self.assertFalse(hasattr(SwarmMembershipAction, "apply_constraints"))
-        permit = Permit(
-            action=SwarmMembershipAction.ASTRAL_TYPE,
-            constraints=Bundle([Uint64(1)]),
-        )
-        self.assertTrue(permit.allows(SwarmMembershipAction()))
 
 
 # --- Tier B: the eighteen ops against the mock ---------------------------
@@ -1722,8 +1613,8 @@ class SyncWithOpTest(UserCase):
         self.assertEqual(caught.exception.message, "no active contract")
 
 
-class AdoptAndExpelOpTest(UserCase):
-    """`user.adopt` and `user.expel`: RR, one `identity=` argument each."""
+class ExpelOpTest(UserCase):
+    """`user.expel`: RR, one `identity=` argument."""
 
     def signed_frame(self) -> tuple[str, bytes]:
         return (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
@@ -1731,15 +1622,6 @@ class AdoptAndExpelOpTest(UserCase):
     def expulsion_frame(self) -> tuple[str, bytes]:
         signed = SignedExpulsion(expulsion=an_expulsion(), issuer_sig=a_signature())
         return (SignedExpulsion.ASTRAL_TYPE, payload_bytes(signed))
-
-    @bounded()
-    async def test_adopt_sends_the_identity_and_returns_the_signed_contract(self):
-        api = await self.serving(
-            {f"{OP_ADOPT}?identity=somebody": Accept(objects=[self.signed_frame()])}
-        )
-        signed = await api.adopt("somebody")
-        self.assertIsInstance(signed, SignedContract)
-        self.assertEqual(self.sent(), f"{OP_ADOPT}?identity=somebody")
 
     @bounded()
     async def test_expel_sends_the_identity_and_returns_the_signed_expulsion(self):
@@ -1755,23 +1637,23 @@ class AdoptAndExpelOpTest(UserCase):
     async def test_an_identity_travels_as_sixty_six_hex_characters(self):
         api = await self.serving(
             {
-                f"{OP_ADOPT}?identity={OTHER.text()}": Accept(
-                    objects=[self.signed_frame()]
+                f"{OP_EXPEL}?identity={OTHER.text()}": Accept(
+                    objects=[self.expulsion_frame()]
                 )
             }
         )
-        await api.adopt(OTHER)
+        await api.expel(OTHER)
         self.assertEqual(self.params()[1], {"identity": OTHER.text()})
 
     @bounded()
-    async def test_the_routing_target_is_still_reachable_on_these_two_ops(self):
+    async def test_the_routing_target_is_still_reachable_on_this_op(self):
         """The op's own target is `node`, so `target=` in the keywords keeps
-        meaning the node this query is routed to. On these two ops those are
+        meaning the node this query is routed to. On this op those are
         genuinely different nodes."""
         api = await self.serving(
-            {f"{OP_ADOPT}?identity=somebody": Accept(objects=[self.signed_frame()])}
+            {f"{OP_EXPEL}?identity=somebody": Accept(objects=[self.expulsion_frame()])}
         )
-        await api.adopt("somebody", target=OTHER, caller=FURRY_BOLT)
+        await api.expel("somebody", target=OTHER, caller=FURRY_BOLT)
         query = self.mock.queries[0]
         self.assertEqual(query.target, OTHER)
         self.assertEqual(query.caller, FURRY_BOLT)
@@ -1780,15 +1662,12 @@ class AdoptAndExpelOpTest(UserCase):
     @bounded()
     async def test_an_empty_target_never_reaches_the_node(self):
         """astrald resolves the empty string to the zero identity rather than
-        failing, so the op would sign a membership contract, or an irreversible
-        ban, naming `anyone`."""
-        for method in ("adopt", "expel"):
-            with self.subTest(op=method):
-                api = await self.serving({OP_ADOPT: Accept(), OP_EXPEL: Accept()})
-                with self.assertRaises(BadArgument) as caught:
-                    await getattr(api, method)("")
-                self.assertIn("anyone", str(caught.exception))
-                self.assertEqual(self.mock.queries, [])
+        failing, so the op would sign an irreversible ban naming `anyone`."""
+        api = await self.serving({OP_EXPEL: Accept()})
+        with self.assertRaises(BadArgument) as caught:
+            await api.expel("")
+        self.assertIn("anyone", str(caught.exception))
+        self.assertEqual(self.mock.queries, [])
 
     @bounded()
     async def test_an_unauthorized_caller_is_answered_not_permitted(self):
@@ -1802,11 +1681,11 @@ class AdoptAndExpelOpTest(UserCase):
     @bounded()
     async def test_a_wrong_answer_type_is_a_protocol_error(self):
         api = await self.serving(
-            {f"{OP_ADOPT}?identity=somebody": Accept(objects=[self.expulsion_frame()])}
+            {f"{OP_EXPEL}?identity=somebody": Accept(objects=[self.signed_frame()])}
         )
         with self.assertRaises(ProtocolError) as caught:
-            await api.adopt("somebody")
-        self.assertIn(SignedContract.ASTRAL_TYPE, str(caught.exception))
+            await api.expel("somebody")
+        self.assertIn(SignedExpulsion.ASTRAL_TYPE, str(caught.exception))
 
 
 class IntroduceAndContractOpTest(UserCase):
@@ -1876,127 +1755,6 @@ class IntroduceAndContractOpTest(UserCase):
             await api.contract()
 
 
-class RequestMembershipOpTest(UserCase):
-    """`user.request_membership`: RR, no argument, the caller is the subject."""
-
-    @bounded()
-    async def test_it_sends_no_parameters_and_returns_the_signed_contract(self):
-        api = await self.serving(
-            {
-                OP_REQUEST_MEMBERSHIP: Accept(
-                    objects=[
-                        (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
-                    ]
-                )
-            }
-        )
-        self.assertIsInstance(await api.request_membership(), SignedContract)
-        self.assertEqual(self.sent(), OP_REQUEST_MEMBERSHIP)
-
-    @bounded()
-    async def test_a_declined_request_surfaces_as_a_remote_error(self):
-        api = await self.serving(
-            {OP_REQUEST_MEMBERSHIP: Accept(objects=[frame_error("request declined")])}
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.request_membership()
-        self.assertEqual(caught.exception.message, "request declined")
-
-
-class AcceptMembershipOpTest(UserCase):
-    """`user.accept_membership`: WA, two inputs on the body, no `eos`."""
-
-    async def node(
-        self, *answers: tuple[str, bytes]
-    ) -> tuple[User, BodyReadingNode]:
-        route = BodyReadingNode(*answers, expect=2)
-        mock = MockApphost(routes={OP_ACCEPT_MEMBERSHIP: route})
-        await self.enterAsyncContext(mock)
-        self.mock = mock
-        return await self.user(mock), route
-
-    @bounded()
-    async def test_both_inputs_travel_on_the_body_in_order(self):
-        signature = a_signature()
-        api, route = await self.node(
-            ("mod.crypto.signature", payload_bytes(signature))
-        )
-        answer = await api.accept_membership(a_contract(), signature)  # type: ignore[arg-type]
-        self.assertEqual(self.sent(), OP_ACCEPT_MEMBERSHIP)
-        self.assertEqual(
-            route.types, [Contract.ASTRAL_TYPE, "mod.crypto.signature"]
-        )
-        self.assertEqual(route.received[0][1], payload_bytes(a_contract()))
-        self.assertEqual(answer, signature)
-
-    @bounded()
-    async def test_no_terminator_follows_the_inputs(self):
-        """The op's reader breaks on the object it expects and answers
-        `err_unexpected_object` for anything else, so an `eos` after the last
-        input is an error rather than a no-op.
-
-        The node reads a **third** frame that never comes and answers nothing,
-        so the call expires on its own short budget and the recorded frames are
-        everything the client wrote. Asserting the absence of a terminator
-        against a node that reads only two frames would pass whether or not one
-        was sent.
-        """
-        route = BodyReadingNode(expect=3)
-        mock = MockApphost(routes={OP_ACCEPT_MEMBERSHIP: route})
-        await self.enterAsyncContext(mock)
-        self.mock = mock
-        api = await self.user(mock)
-        with self.assertRaises(QueryTimeout):
-            await api.accept_membership(
-                a_contract(), a_signature(), timeout=0.3  # type: ignore[arg-type]
-            )
-        self.assertEqual(route.types, [Contract.ASTRAL_TYPE, "mod.crypto.signature"])
-        self.assertNotIn(EOS, route.types)
-
-    @bounded()
-    async def test_a_stream_that_answers_nothing_is_reported(self):
-        api, _ = await self.node()
-        with self.assertRaises(ProtocolError) as caught:
-            await api.accept_membership(a_contract(), a_signature())  # type: ignore[arg-type]
-        self.assertIn("without a signature", str(caught.exception))
-
-    @bounded()
-    async def test_a_declined_invitation_surfaces_as_a_remote_error(self):
-        api, _ = await self.node(frame_error("invitation declined"))
-        with self.assertRaises(RemoteError) as caught:
-            await api.accept_membership(a_contract(), a_signature())  # type: ignore[arg-type]
-        self.assertEqual(caught.exception.message, "invitation declined")
-
-    @bounded()
-    async def test_an_error_after_the_signature_fails_the_whole_ceremony(self):
-        """The node countersigned and then failed to index, store or activate.
-        The exchange did not complete, so the countersignature is discarded
-        with the error rather than returned as a success."""
-        api, _ = await self.node(
-            ("mod.crypto.signature", payload_bytes(a_signature())),
-            frame_error("failed to index contract"),
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.accept_membership(a_contract(), a_signature())  # type: ignore[arg-type]
-        self.assertEqual(caught.exception.message, "failed to index contract")
-
-    @bounded()
-    async def test_a_signed_contract_is_refused_before_it_is_sent(self):
-        api, _ = await self.node()
-        with self.assertRaises(BadArgumentType) as caught:
-            await api.accept_membership(a_signed_contract(), a_signature())  # type: ignore[arg-type]
-        self.assertIn("unsigned body", str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_second_input_that_is_not_a_signature_is_refused(self):
-        api, _ = await self.node()
-        with self.assertRaises(BadArgumentType) as caught:
-            await api.accept_membership(a_contract(), a_contract())  # type: ignore[arg-type]
-        self.assertIn("issuer's signature", str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-
 class AcceptContractOpTest(UserCase):
     """`user.accept_contract`: WA, one input on the body, one `ack`."""
 
@@ -2053,13 +1811,6 @@ class AcceptContractOpTest(UserCase):
         with self.assertRaises(RemoteError) as caught:
             await api.accept_contract(a_signed_contract())
         self.assertEqual(caught.exception.message, ERR_ALREADY_CLAIMED)
-
-    @bounded()
-    async def test_a_declined_contract_answers_the_text(self):
-        api, _ = await self.node(frame_error(ERR_CONTRACT_DECLINED))
-        with self.assertRaises(RemoteError) as caught:
-            await api.accept_contract(a_signed_contract())
-        self.assertEqual(caught.exception.message, ERR_CONTRACT_DECLINED)
 
     @bounded()
     async def test_a_stream_that_answers_nothing_is_reported(self):
@@ -2329,82 +2080,6 @@ class JoinOpTest(UserCase):
                 self.assertEqual(caught.exception.message, message)
 
 
-class SwarmPolicyOpTest(UserCase):
-    """`user.set_swarm_join_policy` and `user.set_swarm_invite_policy`: RR, one
-    `ack`, three optional arguments."""
-
-    @bounded()
-    async def test_a_delegate_travels_as_identity_and_operation(self):
-        for op, method in (
-            (OP_SET_SWARM_JOIN_POLICY, "set_swarm_join_policy"),
-            (OP_SET_SWARM_INVITE_POLICY, "set_swarm_invite_policy"),
-            (OP_SET_CONTRACT_ACCEPT_POLICY, "set_contract_accept_policy"),
-        ):
-            with self.subTest(op=op):
-                api = await self.serving({op: Accept(objects=[ACK_FRAME])})
-                self.assertIsNone(
-                    await getattr(api, method)(OTHER, "policy.decide", timeout="90s")
-                )
-                self.assertEqual(
-                    self.params(),
-                    (
-                        op,
-                        {
-                            "identity": OTHER.text(),
-                            "operation": "policy.decide",
-                            "timeout": "1m30s",
-                        },
-                    ),
-                )
-
-    @bounded()
-    async def test_no_delegate_restores_the_config_value(self):
-        """Both names empty is the op's restore: the node clears the stored
-        delegate, which restores the config value, and answers `ack`."""
-        api = await self.serving(
-            {OP_SET_SWARM_JOIN_POLICY: Accept(objects=[ACK_FRAME])}
-        )
-        await api.set_swarm_join_policy()
-        self.assertEqual(self.sent(), OP_SET_SWARM_JOIN_POLICY)
-
-    @bounded()
-    async def test_one_name_without_the_other_never_reaches_the_node(self):
-        api = await self.serving({OP_SET_SWARM_JOIN_POLICY: Accept()})
-        with self.assertRaises(BadArgument):
-            await api.set_swarm_join_policy(OTHER)
-        with self.assertRaises(BadArgument):
-            await api.set_swarm_invite_policy(operation="policy.decide")
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_year_unit_never_reaches_the_node(self):
-        api = await self.serving({OP_SET_SWARM_JOIN_POLICY: Accept()})
-        with self.assertRaises(ParseError):
-            await api.set_swarm_join_policy(OTHER, "policy.decide", timeout="1y")
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_a_refused_delegate_surfaces_as_a_remote_error(self):
-        api = await self.serving(
-            {
-                OP_SET_SWARM_INVITE_POLICY: Accept(
-                    objects=[frame_error("the node cannot be its own delegate")]
-                )
-            }
-        )
-        with self.assertRaises(RemoteError):
-            await api.set_swarm_invite_policy(FURRY_BOLT, "policy.decide")
-
-    @bounded()
-    async def test_an_unauthorized_caller_is_answered_not_permitted(self):
-        api = await self.serving(
-            {OP_SET_SWARM_JOIN_POLICY: Accept(objects=[frame_error("not permitted")])}
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.set_swarm_join_policy()
-        self.assertEqual(caught.exception.message, "not permitted")
-
-
 class UserPlumbingTest(UserCase):
     """What every op shares: the keyword set, routing, and closing the stream."""
 
@@ -2562,7 +2237,11 @@ class LiveUserTest(live_support.LiveCase):
             # The node computes ContractID with ResolveObjectID; recomputing it
             # locally proves the whole nested graph re-encoded byte-exactly.
             self.assertEqual(object_id(info.contract), info.contract_id)
-            self.assertTrue(is_node_contract(info.contract.contract))
+            # A membership carries exactly one tier permit (astral-go
+            # `12592999`, `ContractTier`).
+            permits = info.contract.contract.permits
+            self.assertEqual(len(permits), 1)
+            self.assertIn(permits[0].action, TIER_ACTIONS)
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
@@ -2577,10 +2256,11 @@ class LiveUserTest(live_support.LiveCase):
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
-    async def test_new_node_contract_builds_a_management_contract(self):
+    async def test_new_node_contract_builds_a_privileged_membership(self):
         """Construction only: the answer is unsigned, unstored and authorizes
-        nothing. astrald passes `managementNode=true` unconditionally, so the
-        three permits are the shape every answer has.
+        nothing. astrald `9d90aaea` builds it with `NewMembership` at
+        `TierPrivilegedMember`, so one non-delegable tier permit is the shape
+        every answer has.
 
         `user` is named -- the node's own identity stands in -- because the
         op's default is the node's user, and an unclaimed node has none."""
@@ -2588,15 +2268,11 @@ class LiveUserTest(live_support.LiveCase):
             await self.require_claimed(client)
             contract = await client.user.new_node_contract(user=client.host_id)
             self.assertIsInstance(contract, Contract)
-            self.assertTrue(is_node_contract(contract))
             self.assertEqual(
-                [p.action for p in contract.permits],
-                [
-                    SwarmMembershipAction.ASTRAL_TYPE,
-                    AdminSwarmAction.ASTRAL_TYPE,
-                    SeeSwarmAction.ASTRAL_TYPE,
-                ],
+                [(p.action, p.delegation) for p in contract.permits],
+                [(PRIVILEGED_MEMBER_ACTION, 0)],
             )
+            self.assertIsNone(contract.approval_id)
             self.assertEqual(contract.issuer, client.host_id)
             self.assertFalse(contract.expired)
         await self.assert_no_open_sockets()
@@ -2697,9 +2373,6 @@ class CitationTest(unittest.TestCase):
         ("mod/user/module.go", 16): "why the Coldcard path",
         ("mod/user/module.go", 18): 'UserKeyPath = "m/1791\'/0\'/0\'/0/0"',
         ("mod/user/src/siblings.go", 27): "user.Notification{Event",
-        ("mod/user/src/op_adopt.go", 34): "mod.Dir.ResolveIdentity(args.Identity)",
-        ("mod/user/src/op_adopt.go", 40): "}",
-        ("mod/user/src/op_adopt.go", 46): "return ch.Send(auth.ErrNotPermitted)",
         ("mod/user/src/op_sync_assets.go", 43): "ch.Send(&user.OpUpdate{",
         ("mod/user/src/authorizers.go", 24): "ac := mod.ActiveContract()",
         ("mod/user/src/authorizers.go", 27): "}",
@@ -2708,33 +2381,6 @@ class CitationTest(unittest.TestCase):
         ("mod/user/src/op_new_node_contract.go", 46): "}",
         ("mod/user/src/op_new_node_contract.go", 48): "if userID.IsZero() {",
         ("mod/user/src/op_new_node_contract.go", 53): "}",
-        ("mod/user/src/op_accept_contract.go", 57): "why the policy after validation",
-        ("mod/user/src/op_accept_contract.go", 63): "ContractAcceptRequest{Caller: q.Caller(), Contract: signed}",
-        ("mod/user/src/op_accept_contract.go", 64): "switch {",
-        ("mod/user/src/op_accept_contract.go", 70): "}",
-        ("mod/user/src/op_set_swarm_policy.go", 39): "OpSetContractAcceptPolicy",
-        ("mod/user/src/op_set_swarm_policy.go", 43): "}",
-        ("mod/user/src/op_set_swarm_policy.go", 61): "if !mod.maySetPolicies(ctx, q.Caller())",
-        ("mod/user/src/op_set_swarm_policy.go", 63): "}",
-        ("mod/user/src/op_set_swarm_policy.go", 65): 'args.Identity == "" && args.Operation == ""',
-        ("mod/user/src/op_set_swarm_policy.go", 71): "}",
-        ("mod/user/src/swarm_policy.go", 33): "func (mod *Module) GetSwarmJoinPolicy()",
-        ("mod/user/src/swarm_policy.go", 49): "return usermod.RejectAllJoins",
-        ("mod/user/src/swarm_policy.go", 55): "func (mod *Module) GetSwarmInvitePolicy()",
-        ("mod/user/src/swarm_policy.go", 71): "return usermod.RejectAllInvites",
-        ("mod/user/src/swarm_policy.go", 97): "func (mod *Module) GetContractAcceptPolicy()",
-        ("mod/user/src/swarm_policy.go", 102): "setting := mod.file.Policies.ContractAccept",
-        ("mod/user/src/swarm_policy.go", 115): "return usermod.RejectAllContracts",
-        ("mod/user/src/config.go", 33): "var defaultFileConfig = FileConfig{",
-        ("mod/user/src/config.go", 36): "SwarmInvite:    policyconf.Setting{Mode: policyconf.RejectAll}",
-        ("mod/user/src/config.go", 37): "ContractAccept: policyconf.Setting{Mode: policyconf.RejectAll}",
-        ("mod/user/src/config.go", 39): "}",
-        ("mod/user/src/op_accept_membership.go", 99): "subjectSig, err := mod.Auth.SignSubject(ctx, signed)",
-        ("mod/user/src/op_accept_membership.go", 104): "why claim before the signature is sent",
-        ("mod/user/src/op_accept_membership.go", 108): "err = mod.claim(ctx, signed)",
-        ("mod/user/src/op_accept_membership.go", 111): "return ch.Send(user.ErrAlreadyClaimed)",
-        ("mod/user/src/op_accept_membership.go", 116): "err = mod.Auth.IndexContract(ctx, signed)",
-        ("mod/user/src/op_accept_membership.go", 121): "return ch.Send(subjectSig)",
         ("mod/user/src/op_info.go", 29): "info := &user.Info{",
         ("mod/user/src/op_info.go", 34): "ac := mod.ActiveContract()",
         ("mod/user/src/op_info.go", 37): "}",
@@ -2785,8 +2431,6 @@ class CitationTest(unittest.TestCase):
         ("mod/user/src/op_introduce.go", 59): "nodeID.IsEqual(mod.node.Identity()) || nodeID.IsEqual(ac.Issuer)",
         ("mod/user/src/op_introduce.go", 61): "}",
         ("mod/user/src/op_introduce.go", 70): "}",
-        ("mod/user/src/op_introduce.go", 80): "func (mod *Module) introduce(",
-        ("mod/user/src/op_introduce.go", 102): "}",
         ("mod/user/src/op_contract.go", 24): "func (mod *Module) OpContract(",
         ("mod/user/src/op_contract.go", 28): "if !mod.Nodes.IsLinked(q.Caller()) {",
         ("mod/user/src/op_contract.go", 37): "return ch.Send(ac)",
@@ -2797,8 +2441,6 @@ class CitationTest(unittest.TestCase):
         ("mod/sys/src/state.go", 54): "}",
         ("mod/sys/src/state.go", 60): "}",
         ("mod/user/src/op_bootstrap.go", 202): "manager := mod.Sys.Manager()",
-        ("mod/user/src/op_set_swarm_policy.go", 106): "func (mod *Module) maySetPolicies(",
-        ("mod/user/src/op_set_swarm_policy.go", 108): "}",
         ("mod/apphost/src/gate.go", 24): "if tokenless && (!toNode || !gateLists(mod.config.Gate.Tokenless, op))",
         ("mod/apphost/src/gate.go", 26): "}",
         ("mod/apphost/src/gate.go", 30): "gateLists(mod.config.Gate.States.forState(mod.Sys.NodeState(ctx)), op)",
@@ -2808,14 +2450,11 @@ class CitationTest(unittest.TestCase):
     }
 
     ASTRAL_GO_LINES = {
-        ("api/user/contract.go", 12): "SwarmMembershipAction{}.ObjectType()",
         ("api/user/expulsion.go", 39): "expels %s from the swarm",
         ("api/user/bootstrap_result.go", 15): "Identity *astral.Identity",
         ("api/user/bootstrap_result.go", 17): "Token    astral.String8",
         ("api/user/derive_identity_result.go", 14): "Identity *astral.Identity",
         ("api/user/derive_identity_result.go", 15): "Mnemonic astral.String16",
-        ("api/user/contract_accept_policy.go", 13): "Caller   *astral.Identity",
-        ("api/user/contract_accept_policy.go", 14): "Contract *auth.SignedContract",
         ("api/user/client/bootstrap.go", 20): 'if words == "" {',
         ("api/user/info.go", 12): "StateFresh is a node with no manager and no ownership history",
         ("api/user/info.go", 14): 'StateFresh = "fresh"',
@@ -2866,13 +2505,14 @@ class CitationTest(unittest.TestCase):
         self.assertIn("op_accept_contract.go", names)
         self.assertIn("accept_contract.go", clients)
 
-    def test_every_op_astrald_carries_has_an_op_constant_here(self):
-        """A census rather than a list: an op astrald grows and this module
-        does not is a hole a reader cannot see from inside the module.
+    def test_every_op_constant_here_is_an_op_astrald_carries(self):
+        """A census rather than a list: an op constant the pin does not
+        carry names an op that does not exist.
 
+        A subset, not an equality: the pin still carries the ops the
+        swarm-state model removed, and this module declares none of them.
         Counted by `Op` method, not by file: the router names an op after its
-        method (`mod/user/src/loader.go`, `AddStructPrefix(mod, "Op")`), and
-        `op_set_swarm_policy.go` declares two.
+        method (`mod/user/src/loader.go`, `AddStructPrefix(mod, "Op")`).
         """
         try:
             names = reference.listdir(reference.ASTRALD, "mod/user/src")
@@ -2893,7 +2533,7 @@ class CitationTest(unittest.TestCase):
             for name, value in vars(user_module).items()
             if name.startswith("OP_") and isinstance(value, str)
         }
-        self.assertEqual(ops, declared)
+        self.assertLessEqual(declared, ops)
 
 
 class ShapeDeclarationTest(unittest.TestCase):
@@ -2929,14 +2569,14 @@ class ShapeDeclarationTest(unittest.TestCase):
 
     def test_the_module_declares_a_shape_for_every_op_in_its_table(self):
         """The docstring table is the module's declaration of op shape, which
-        design section 4.7 makes a per-op contract. Twenty-three rows,
-        twenty-three ops."""
+        design section 4.7 makes a per-op contract. Seventeen rows,
+        seventeen ops."""
         table = [
             line
             for line in (user_module.__doc__ or "").splitlines()
             if line.startswith("| `user.")
         ]
-        self.assertEqual(len(table), 23)
+        self.assertEqual(len(table), 17)
         named = {line.split("`")[1] for line in table}
         declared = {
             value

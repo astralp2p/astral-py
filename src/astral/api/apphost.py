@@ -3,10 +3,9 @@
 apphost is the node module the IPC protocol is named after: it owns the guest
 sessions, the access tokens that authenticate them, the inbound-handler
 registrations, and the object holds a local app uses to keep an object from
-being collected. Fifteen ops have a client below. Eleven were confirmed present
-on the live node's `shell.spec` registry. The four grant ops -- `grant`,
-`request_grant`, `list_grants` and `revoke` -- and `register` were run through
-these clients on an isolated astrald built from `a499928a`. astrald's apphost
+being collected. Ten ops have a client below. `register` was run through its
+client on an isolated astrald built from `a499928a`; the others were confirmed
+present on the live node's `shell.spec` registry. astrald's apphost
 registry holds more than this SDK drives; *Authorization* counts it at a named
 revision. The manager appointment is `sys.register_manager`, in
 `astral.api.sys`; apphost has no `register_manager` op.
@@ -17,12 +16,7 @@ revision. The manager appointment is `sys.register_manager`, in
 | `apphost.list_tokens` | ST | `apphost.access_token`* + `eos` | local-only, admin action, see below |
 | `apphost.list_held_objects` | ST | `object_id.sha256`* + `eos` | local-only, per caller |
 | `apphost.create_token` | RR | `apphost.access_token` | local-only, admin action, see below |
-| `apphost.register` | WA | `apphost.access_token` \\| `error_message` | local-only, policy-gated, no token needed, **mutates** |
-| `apphost.grant` | WA | `ack` \\| `error_message` | local-only, admin action, **mutates** |
-| `apphost.request_grant` | WA | `ack` \\| `error_message` | local-only, session identity, policy-gated, **mutates** |
-| `apphost.list_grants` | ST | `mod.apphost.grant`* + `eos` | local-only, admin action |
-| `apphost.revoke` | RR | `ack` \\| `error_message` | local-only, admin action, **mutates** |
-| `apphost.set_app_register_policy` | RR | `ack` \\| `error_message` | admin action, **mutates** |
+| `apphost.register` | WA | `apphost.access_token` \\| `error_message` | local-only, no token needed, **mutates** |
 | `apphost.hold_object` | RR | `ack` | local-only, needs a caller, `store_objects` |
 | `apphost.unhold_object` | RR | `ack` | local-only, needs a caller |
 | `apphost.register_handler` | RR | `ack` | local-only, `serve_apps` |
@@ -108,10 +102,8 @@ authority. The action's name is astral-go's
 `AdminManageAppsAction.ObjectType()`,
 `api/auth/admin_manage_apps_action.go:19`.
 
-`apphost.delete_token` carries the same pair (`op_delete_token.go:23,27`) and so
-does the grant surface beside it -- `apphost.grant`, `apphost.list_grants`,
-`apphost.revoke`; `grant()`, `list_grants()` and `revoke()` below are their
-clients. `apphost.cancel` refuses the network origin too
+`apphost.delete_token` carries the same pair (`op_delete_token.go:23,27`) and
+has no client here. `apphost.cancel` refuses the network origin too
 (`op_cancel.go:35`) and authorizes on ownership instead:
 a session cancels what it launched, and the action is the way past that
 (`op_cancel.go:62-68`).
@@ -120,117 +112,61 @@ a session cancels what it launched, and the action is the way past that
 `apphost.cancel` reach the action through `mayManageApps`
 (`authorize_admin_manage_apps.go:19-27`), which refuses a zero principal before
 it asks the authority (`authorize_admin_manage_apps.go:20-22`) and takes the
-session's authenticated identity rather than `q.Caller()`. The token and grant
-ops do not use it.
+session's authenticated identity rather than `q.Caller()`. The token ops do
+not use it.
 
-**The census, re-derived at `6974d9e7`.** Eighteen `op_*.go` files. Sixteen
-refuse a network origin; the two that do not are `whoami` and
-`set_app_register_policy`, whose file also serves
-`apphost.set_grant_request_policy`. Seven ask
-`mod.auth.admin_manage_apps_action` -- `create_token`, `delete_token`,
-`list_tokens`, `grant`, `list_grants`, `revoke` and `withdraw_relay`.
-`withdraw_relay` takes back the `mod.nodes.relay_for_action` contract of an app
-or a mailbox on this node and has no client here
-(`op_withdraw_relay.go:17-25,32-38`). `set_app_register_policy`
-asks `mod.auth.configure_node_state_action` through `maySetPolicies`, which the
-manager holds through mod/sys (`op_set_app_register_policy.go:112-114`).
-`sys.register_manager` is served by mod/sys, not apphost.
-One asks `mod.auth.serve_apps_action`: `register_handler`
+**The guards, read at `6974d9e7`.** Of the ops with a client here, `whoami`
+alone refuses no network origin. `create_token` and `list_tokens` ask
+`mod.auth.admin_manage_apps_action`, and so do `delete_token` and
+`withdraw_relay`, which have no client here; `withdraw_relay` takes back the
+`mod.nodes.relay_for_action` contract of an app or a mailbox on this node
+(`op_withdraw_relay.go:17-25,32-38`). `sys.register_manager` is served by
+mod/sys, not apphost. One asks `mod.auth.serve_apps_action`: `register_handler`
 (`op_register_handler.go:33`). One asks `mod.user.see_swarm_action`: `hosts`
 (`op_hosts.go:35`), which names the nodes that host an app, finds them through
 their `mod.nodes.relay_for_action` contracts and has no client here. One asks
 `mod.auth.store_objects_action`: `hold_object` (`op_hold_object.go:36`).
-`request_grant` asks no action: it refuses a session with no authenticated
-identity and asks the grant request policy (`op_request_grant.go:45-65`);
-`request_grant()` below is its client. `bind` and `cancel` reach the action
-through `mayManageApps`. The other four -- `list_held_objects`, `register`,
-`unhold_object` and `whoami` -- ask no action.
-
-**The app register policy decides every `apphost.register`.** A stored
-delegate decides first; without one the node applies the `policies.app_register`
-value of `apphost.yaml`, which is `accept_all`, `reject_all` or a delegate, and
-whose code default is `reject_all` (`register_policy.go:36-55`,
-`mod/apphost/src/config.go:43-48,113-116`). `accept_all` admits every
-registration with the permits it asked for; `reject_all` refuses every one
-(`mod/apphost/register_policy.go:27-41`). **So a node on the defaults answers
-every `apphost.register` with `registration declined`** until a delegate or the
-config admits it. `apphost.set_app_register_policy` stores a delegate, an op of
-another identity, or with no delegate named clears it, which restores the
-config value (`op_set_app_register_policy.go:80-82,91-93`);
-`set_app_register_policy()` below is its client. It accepts, then answers
-`not permitted` to a caller that does not hold
-`mod.auth.configure_node_state_action`, and it refuses no origin, so a network
-caller holding the permit reaches it (`op_set_app_register_policy.go:31-36`;
-the action is `maySetPolicies`'s, `op_set_app_register_policy.go:112-114`).
-The manager holds that
-action in every node state (`astral.api.sys`). The node stores the
-delegate as a `policy.delegate` (`astral.api.policy`), asks it with a
-`mod.apphost.app_register_request` and reads a
-`mod.apphost.app_register_decision` back; both are declared below.
+`bind` and `cancel` reach the action through `mayManageApps`. The other four
+-- `list_held_objects`, `register`, `unhold_object` and `whoami` -- ask no
+action.
 
 **The manager appointment is the sys protocol's.** `sys.register_manager`
 replaces `apphost.register_manager`, `mod.sys.register_manager_request` and
 `mod.sys.policy_binding` replace the `mod.apphost.*` types of the same fields,
-and the policy names and `node is not fresh` move with them; `astral.api.sys`
-declares them all and cites its sources.
+and `node is not fresh` moves with them; `astral.api.sys` declares them all
+and cites its sources.
 
-**`apphost.register`, `apphost.grant` and `apphost.request_grant` each read
-one object off the channel after they accept.** The query carries no argument,
-and the object carries everything the op needs:
-`mod.apphost.register_request` (`api/apphost/register_request.go:10-30`),
-`mod.apphost.grant_request` (`api/apphost/grant_request.go:10-19`) and
-`mod.apphost.request_grant_request`
-(`api/apphost/request_grant_request.go:10-19`), each permit a whole
-`mod.auth.permit` with its constraints. astral-go's client sends the object
-even when it is empty (`api/apphost/client/register.go:49-50`). Grants add up:
-a grant never replaces another, granting a permit identical to a held one sets
-that grant's expiry to the new value, and narrowing is granting the narrow
-permit and then revoking the wide one (`api/apphost/client/grant.go:15-17`).
+**`apphost.register` reads one object off the channel after it accepts.** The
+query carries no argument, and `mod.apphost.register_request`
+(`api/apphost/register_request.go:10-30`) carries everything the op needs,
+each permit a whole `mod.auth.permit` with its constraints. astral-go's client
+sends the object even when it is empty (`api/apphost/client/register.go:49-50`).
 An unknown action, missing required constraints, or constraints the action's
 validator refuses are refused with `invalid permit: <action>: <detail>` before
 anything is written (`api/auth/errors.go:16-19`).
 
-**The node reads the object and refuses the removed query arguments.**
-Each of the three reads its object and fails on EOF (`op_register.go:255-258`,
-`op_grant.go:45-48`, `op_request_grant.go:86-89`). Each refuses a query that
-still names an argument the object replaced -- `name`, `grant_permits` and
-`contract_permits` on register (`op_register.go:251`), `identity`, `action`,
-`duration` and `constrained` on grant (`op_grant.go:41`), `permits` on
-request_grant (`op_request_grant.go:82`) -- with an `error_message`, so a
-caller sending the old form is answered rather than left waiting for an object
-(`validate_permits.go:25-31`). Every permit is validated before a policy is
-asked or a grant written (`validate_permits.go:10-16`). grant and
-request_grant refuse an empty permit list with `missing permits` and a negative
-duration with `negative duration` (`op_grant.go:50-57`,
-`op_request_grant.go:90-95`). `list_grants` answers one `mod.apphost.grant` per
-unexpired grant, then `eos` (`op_list_grants.go:15-17,50-56`). `revoke` reads
-a zero `id` as absent, because grant IDs start at 1 (`op_revoke.go:49-57`).
-The grant request policy decides as the app register policy does: a stored
-delegate first; without one the `policies.grant_request` value of
-`apphost.yaml`, `accept_all`, `reject_all` or a delegate, whose code default is
-`reject_all` (`register_policy.go:86-105`,
-`mod/apphost/src/config.go:47,115`). `apphost.set_grant_request_policy`
-stores or clears the delegate, as `apphost.set_app_register_policy` does
-(`op_set_app_register_policy.go:45-53`), and has no client here. The register
-grant request opens with `mod.auth.serve_apps_action` and
-`mod.auth.use_blueprints_action` (`register_grant_request.go:17-20`), the op
-answers a network origin with `origin not allowed: network`
-(`op_register.go:56-59`), and `accept_all` answers with both lists as asked
-(`mod/apphost/register_policy.go:29-35`).
+**The node reads the object and refuses the removed query arguments.** It
+reads its object and fails on EOF (`op_register.go:255-258`), and refuses a
+query that still names `name`, `grant_permits` or `contract_permits`
+(`op_register.go:251`) with an `error_message`, so a caller sending the old
+form is answered rather than left waiting for an object
+(`validate_permits.go:25-31`). Every permit is validated before anything is
+written (`validate_permits.go:10-16`). The op answers a network origin with
+`origin not allowed: network` (`op_register.go:56-59`).
 
 **A session holding a token that names the node passes every action check.**
 `mod/user/src/authorize_user_or_node.go:17-22` allows the user identity and the
 node's own identity and nobody else; any other identity reaches the action
-through a node-local grant or a signed contract permit
+through a signed contract permit
 (`authorize_user_or_node.go:12-13`). An authenticated session's empty caller
 is its own identity (`mod/apphost/src/guest.go:153-157`), and a token-less
 session's nil caller is rewritten to the node's identity by
 `core/router.go:45-47` -- but such a session reaches no op outside
-`gate.tokenless`, and none of the token or grant ops is on the default list. **Whoever
-holds the node's token reads every access token on the node in plaintext,
-mints one for any identity it names, and grants any identity any action.** The
-two guards stop the caller off a link, and the authenticated app that holds
-neither a grant nor a contract permit for the action.
+`gate.tokenless`, and none of the token ops is on the default list. **Whoever
+holds the node's token reads every access token on the node in plaintext and
+mints one for any identity it names.** The two guards stop the caller off a
+link, and the authenticated app that holds no contract permit for the
+action.
 
 An access token is a bearer credential: whoever reads one authenticates as the
 identity it was issued for. That is what makes reading the list administration,
@@ -271,43 +207,30 @@ from ..session import (
 from ..spec import Primitive, Ptr, Slice, Spec
 from ..stream import Stream
 from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
-from .auth import AuthorizerAssignment, Permit
+from .auth import Permit
 from .base import ModuleClient
-from .policy import setter_query
 
 __all__ = [
     "AccessToken",
     "APPHOST_TYPES",
     "Apphost",
-    "AppRegisterDecision",
-    "AppRegisterRequest",
     "apphost_types",
     "AttachQueryMsg",
     "AuthSuccessMsg",
     "AuthTokenMsg",
     "BindMsg",
-    "ERR_GRANT_DECLINED",
-    "ERR_GRANT_NOT_FOUND",
-    "ERR_REGISTRATION_DECLINED",
     "ErrorMsg",
-    "Grant",
-    "GrantRequest",
     "HandleQueryMsg",
     "HostInfoMsg",
     "IncomingQueryMsg",
     "OP_BIND",
     "OP_CANCEL",
     "OP_CREATE_TOKEN",
-    "OP_GRANT",
     "OP_HOLD_OBJECT",
-    "OP_LIST_GRANTS",
     "OP_LIST_HELD_OBJECTS",
     "OP_LIST_TOKENS",
     "OP_REGISTER",
     "OP_REGISTER_HANDLER",
-    "OP_REQUEST_GRANT",
-    "OP_REVOKE",
-    "OP_SET_APP_REGISTER_POLICY",
     "OP_UNHOLD_OBJECT",
     "OP_WHOAMI",
     "PingMsg",
@@ -316,7 +239,6 @@ __all__ = [
     "RegisterRequest",
     "RegisterServiceMsg",
     "RejectIncomingMsg",
-    "RequestGrantRequest",
     "RouteQueryMsg",
 ]
 
@@ -327,44 +249,11 @@ __all__ = [
 # that silently never cancels.
 
 OP_CREATE_TOKEN: Final = "apphost.create_token"
-OP_GRANT: Final = "apphost.grant"
 OP_HOLD_OBJECT: Final = "apphost.hold_object"
-OP_LIST_GRANTS: Final = "apphost.list_grants"
 OP_LIST_HELD_OBJECTS: Final = "apphost.list_held_objects"
 OP_LIST_TOKENS: Final = "apphost.list_tokens"
 OP_REGISTER: Final = "apphost.register"
-OP_REQUEST_GRANT: Final = "apphost.request_grant"
-OP_REVOKE: Final = "apphost.revoke"
-OP_SET_APP_REGISTER_POLICY: Final = "apphost.set_app_register_policy"
 OP_UNHOLD_OBJECT: Final = "apphost.unhold_object"
-
-ERR_REGISTRATION_DECLINED: Final = "registration declined"
-"""`register`: the register policy refused, or could not decide.
-
-The node accepts the query before its policy decides and then sends this as
-an `error_message`, which surfaces as `RemoteError` with this `message`
-(`api/apphost/errors.go:5-7` at astral-go `1ec701ca`, sent at
-`mod/apphost/src/op_register.go:72-83`). The code default of the policy refuses
-every registration, so a node on the defaults answers this to every
-`register`.
-"""
-
-ERR_GRANT_DECLINED: Final = "grant declined"
-"""`request_grant`: the grant request policy refused, or could not decide.
-
-The node accepts the query before its policy decides and then sends this as
-an `error_message`, which surfaces as `RemoteError` with this `message`
-(`api/apphost/errors.go:9-11` at astral-go `1ec701ca`, sent at
-`mod/apphost/src/op_request_grant.go:59-66`).
-"""
-
-ERR_GRANT_NOT_FOUND: Final = "grant not found"
-"""`revoke`: the identity holds no grant the arguments name.
-
-Sent as an `error_message` (`mod/apphost/src/op_revoke.go:63-64`), which
-surfaces as `RemoteError` with this `message`.
-"""
-
 
 # --- parameter specs -----------------------------------------------------
 #
@@ -400,15 +289,6 @@ _HANDLER: Final[dict[str, Spec]] = {
 _CANCEL: Final[dict[str, Spec]] = {
     "query_id": Primitive("nonce64"),
     "cause": Primitive("string8"),
-}
-# `apphost.revoke` names one grant by `id` or every grant for an action by
-# `action`. astral-go's clients send `id` as an `astral.Uint64` and `action` as
-# a string (`api/apphost/client/revoke.go:14,27`), and the node's `Action` is an
-# `astral.String8` (`opRevokeArgs`, `mod/apphost/src/op_revoke.go:13-20`).
-_REVOKE: Final[dict[str, Spec]] = {
-    "identity": Primitive("string8"),
-    "id": Primitive("uint64"),
-    "action": Primitive("string8"),
 }
 
 _STRING8_MAX: Final = 255
@@ -449,84 +329,13 @@ class AccessToken:
         return int(self.expires_at) <= Time.now()
 
 
-# --- the app registration policy types --------------------------------------
+# --- the register request -------------------------------------------------
 #
-# What the app registration policy is asked and what it answers. The node sends
-# a request to a delegate and reads a decision back; no op of this module
-# answers with one. Each field order is the node's `objects.get_blueprint`
-# answer on astrald `1286a469`, and each is astral-go's
-# `api/apphost/app_register_policy.go`.
-
-
-@record("mod.apphost.app_register_request")
-class AppRegisterRequest:
-    """One `apphost.register`, as the policy sees it.
-
-    `origin` is the caller's web origin, empty for a local IPC caller. `name`
-    is the app's own claim and the node does not verify it. `grant_permits`
-    are the permits the app asked to hold as node-local grants, and
-    `contract_permits` the permits it asked to hold in a signed node-to-app
-    contract. astral-go's comment says the origin's trusted-source entitlement
-    is joined into `contract_permits` (`api/apphost/app_register_policy.go:12-26`);
-    astrald joins nothing and sends the asked list
-    (`mod/apphost/src/op_register.go:276`). The grant request always opens with
-    `mod.auth.serve_apps_action` and `mod.auth.use_blueprints_action`
-    (`mod/apphost/src/register_grant_request.go:17-20`).
-    """
-
-    origin: str = wire("Origin", Primitive("string8"))
-    name: str = wire("Name", Primitive("string8"))
-    grant_permits: list[Permit | None] = wire("GrantPermits", Slice("mod.auth.permit"))
-    contract_permits: list[Permit | None] = wire("ContractPermits", Slice("mod.auth.permit"))
-
-
-@record("mod.apphost.app_register_decision")
-class AppRegisterDecision:
-    """The app registration policy's answer.
-
-    `allow` false refuses the registration and the node ignores the other
-    fields. Otherwise the node writes exactly the permits listed, on the rail
-    each list names, and records `authorizers` for the new identity
-    (`api/apphost/app_register_policy.go:46-58`). An assignment that is nil,
-    invalid, or names an `actor` fails astral-go's
-    `AppRegisterDecision.Validate`, and the node refuses the registration on it
-    (`mod/apphost/src/op_register.go:80-83`): the delegate names the authorizer
-    and the node names the actor. A decision whose `contract_permits` name
-    `mod.auth.sudo_action` is refused the same way, because the node signs every
-    contract permit as issuer (`mod/apphost/src/op_register.go:96-116`).
-    """
-
-    allow: bool = wire("Allow", Primitive("bool"))
-    grant_permits: list[Permit | None] = wire("GrantPermits", Slice("mod.auth.permit"))
-    contract_permits: list[Permit | None] = wire("ContractPermits", Slice("mod.auth.permit"))
-    authorizers: list[AuthorizerAssignment | None] = wire(
-        "Authorizers", Slice("mod.auth.authorizer_assignment")
-    )
-
-
-# --- the grant types --------------------------------------------------------
-#
-# One grant as `apphost.list_grants` reports it, and the three objects
-# `apphost.register`, `apphost.grant` and `apphost.request_grant` read off the
-# channel. Each is astral-go's `api/apphost` type at `1ec701ca`, whose field
-# order is the wire order, and each field list is `astral.BlueprintOf`'s answer
-# there, which is what the node's `objects.get_blueprint` sends
-# (`mod/objects/src/module.go:238-256` at astrald `6974d9e7`).
-
-
-@record("mod.apphost.grant")
-class Grant:
-    """One node-local grant (`api/apphost/grant.go:10-21`).
-
-    `id` names the grant to `apphost.revoke`, and the node never assigns the ID
-    of a deleted grant to another grant. `permit` is the recorded permit, with
-    its constraints as written. `expires_at` is the instant the grant lapses;
-    `None` means the grant lasts until revoked.
-    """
-
-    id: int = wire("ID", Primitive("uint64"))
-    permit: Permit | None = wire("Permit", Ptr("mod.auth.permit"))
-    expires_at: Time | None = wire("ExpiresAt", Ptr("time"))
+# The object `apphost.register` reads off the channel. It is astral-go's
+# `api/apphost` type at `1ec701ca`, whose field order is the wire order, and
+# its field list is `astral.BlueprintOf`'s answer there, which is what the
+# node's `objects.get_blueprint` sends (`mod/objects/src/module.go:238-256` at
+# astrald `6974d9e7`).
 
 
 @record("mod.apphost.register_request")
@@ -534,18 +343,15 @@ class RegisterRequest:
     """What an app sends `apphost.register`
     (`api/apphost/register_request.go:10-30`).
 
-    The node hands it to the app register policy as an `AppRegisterRequest`,
-    which adds the caller's web origin. `name` is the app's own claim and the
-    node does not verify it. `grant_permits` are the permits the app asks to
-    hold as node-local grants and `contract_permits` the permits it asks to hold
-    in a signed node-to-app contract, each with its constraints.
+    `name` is the app's own claim and the node does not verify it.
+    `grant_permits` and `contract_permits` are the permits the app asks for,
+    each with its constraints.
 
     `vfs` asks the node to create a VFS for the app, and `evaluator` asks it to
     name the app the evaluator of that VFS. Each is a `Ptr(bool)`: `None` is
     nil, `0x00` on the wire, and the node reads nil as true; a set value is
     `0x01` then the `bool` byte. `evaluator` has no effect when `vfs` is false
-    (`api/apphost/register_request.go:19-23,28-29,32-40`). The policy's
-    `AppRegisterRequest` carries neither (`mod/apphost/src/op_register.go:271-278`).
+    (`api/apphost/register_request.go:19-23,28-29,32-40`).
     """
 
     name: str = wire("Name", Primitive("string8"))
@@ -553,34 +359,6 @@ class RegisterRequest:
     contract_permits: list[Permit | None] = wire("ContractPermits", Slice("mod.auth.permit"))
     vfs: bool | None = wire("Vfs", Ptr("bool"))
     evaluator: bool | None = wire("Evaluator", Ptr("bool"))
-
-
-@record("mod.apphost.grant_request")
-class GrantRequest:
-    """The grants a caller asks `apphost.grant` to write for one identity
-    (`api/apphost/grant_request.go:10-19`).
-
-    Each permit becomes one node-local grant for `identity`. `duration` is the
-    lifetime of each grant; zero writes grants that last until revoked.
-    """
-
-    identity: Identity | None = wire("Identity", Ptr("identity"))
-    duration: Duration = wire("Duration", Primitive("duration"))
-    permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
-
-
-@record("mod.apphost.request_grant_request")
-class RequestGrantRequest:
-    """The grants a session asks `apphost.request_grant` for
-    (`api/apphost/request_grant_request.go:10-19`).
-
-    The grantee is the identity of the session's access token, and the request
-    names no identity. `duration` is the lifetime asked for each grant; zero
-    asks for grants that last until revoked.
-    """
-
-    permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
-    duration: Duration = wire("Duration", Primitive("duration"))
 
 
 # --- argument coercion ---------------------------------------------------
@@ -699,8 +477,7 @@ class Apphost(ModuleClient):
     `Apphost(client)` constructs the same object directly. The scaffolding and
     the `**kw` contract are `ModuleClient`'s.
 
-    Five methods -- `list_tokens`, `create_token`, `grant`, `list_grants` and
-    `revoke` -- take an identity that may be a **directory name**, which costs
+    Two methods -- `list_tokens` and `create_token` -- take an identity that may be a **directory name**, which costs
     one `dir.resolve` before the op's own query. That resolution runs inside the
     caller's `timeout` -- `kw` is forwarded into it -- so a name target cannot
     make a bounded call unbounded.
@@ -798,195 +575,7 @@ class Apphost(ModuleClient):
         qs = querystring.build(OP_CREATE_TOKEN, _encode(_IDENTITY, params))
         return self._expect(await self._c.call_one(qs, **kw), AccessToken, OP_CREATE_TOKEN)
 
-    # --- grants ---
-
-    async def grant(
-        self,
-        identity: Identity | str,
-        permits: Iterable[Permit | str],
-        *,
-        duration: Duration | int | _dt.timedelta | None = None,
-        **kw: Any,
-    ) -> None:
-        """Grant `identity` the permits named, on this node. WA: one
-        `mod.apphost.grant_request` in, one `ack` out, then EOF. **Mutates.**
-
-        Each permit, with its constraints, becomes one node-local grant for
-        `identity`. Grants add up: a grant never replaces another, and granting
-        a permit identical to one `identity` holds sets that grant's expiry to
-        the new value (`api/apphost/client/grant.go:10-17`). The answer carries
-        no ID; `list_grants()` names each grant. Constraints on an action that
-        evaluates none are written as sent and change nothing it allows, as
-        `Permit` states.
-
-        Local-only, and gated on `mod.auth.admin_manage_apps_action`; the node
-        accepts, then answers a caller off a link with
-        `origin not allowed: network` and a caller without the action with
-        `not permitted`, each a `RemoteError` (`op_grant.go:28-39`). An invalid
-        permit is a `RemoteError` reading `invalid permit: <action>: <detail>`
-        (`api/auth/errors.go:16-19`).
-
-        `identity` is resolved by this client, so a directory name costs one
-        `dir.resolve` first, and travels in the request's `Identity`. The node
-        refuses the zero identity, `anyone`, with `missing identity`
-        (`op_grant.go:51-52`). Each entry of `permits` is a `Permit` or an
-        action name, which becomes a `Permit` with no constraints. An empty
-        list raises `BadArgument` before a query leaves, because a request
-        with no permits writes nothing. `duration` omitted or zero writes
-        grants that last until revoked (`api/apphost/grant_request.go:13-14`).
-        """
-        permit_list = _permit_list(permits, "permits", OP_GRANT)
-        if not permit_list:
-            raise BadArgument(f"{OP_GRANT}: permits is empty")
-        span = _duration(duration)
-        req = GrantRequest(
-            identity=await self._c.resolve_identity(identity, **kw),
-            duration=Duration(0) if span is None else span,
-            permits=permit_list,
-        )
-        answers = await self._c.call_with(OP_GRANT, req, expect=1, **kw)
-        if not answers:
-            raise ProtocolError(f"{OP_GRANT}: the stream ended without answering the request")
-        self._expect(answers[0], Ack, OP_GRANT)
-
-    async def request_grant(
-        self,
-        permits: Iterable[Permit | str],
-        *,
-        duration: Duration | int | _dt.timedelta | None = None,
-        **kw: Any,
-    ) -> None:
-        """Ask the node to grant this session's identity the permits named.
-        WA: one `mod.apphost.request_grant_request` in, one `ack` out, then
-        EOF. **Mutates** when the policy approves.
-
-        The grantee is the identity of this session's access token; the request
-        names no identity (`api/apphost/request_grant_request.go:10-12`). The
-        node answers a network origin with `origin not allowed: network` and a
-        session with no authenticated identity with `not permitted`
-        (`op_request_grant.go:38-47`). It accepts the query before its grant
-        request policy decides and asks the policy on every call, even for
-        permits the session already holds; approved grants add to those the
-        session holds (`api/apphost/client/request_grant.go:10-18`). A refusal
-        is a `RemoteError` reading `ERR_GRANT_DECLINED`, and an invalid permit
-        one reading `invalid permit: <action>: <detail>`
-        (`request_grant.go:20-21`). Without a stored delegate the node applies
-        `policies.grant_request` of `apphost.yaml`, `reject_all` by default, so
-        a node on the defaults declines every request.
-        `apphost.set_grant_request_policy` stores or clears the delegate and
-        has no client here.
-
-        Each entry of `permits` is a `Permit` or an action name, as for
-        `grant()`, and an empty list raises `BadArgument` before a query
-        leaves. `duration` omitted or zero asks for grants that last until
-        revoked (`api/apphost/request_grant_request.go:14-15`).
-
-        A delegated policy may wait on a person, and the node bounds one
-        question at ten minutes (`api/policy/delegate.go:14-16`), so `timeout`
-        defaults to 610 s here rather than the client's 60 s: the ten seconds
-        past the node's bound let a delegate that never answers arrive as the
-        node's `ERR_GRANT_DECLINED` rather than as `QueryTimeout`. The call
-        holds one of the node's 32 apphost workers while it waits.
-
-        A discovery permit scoped to one service, the shape smithd asks for::
-
-            await client.apphost.request_grant([
-                Permit(
-                    action=ServiceDiscoveryAction.ASTRAL_TYPE,
-                    constraints=Bundle([
-                        DiscoveryScope(rules=[DiscoveryRule(services=["inference"])])
-                    ]),
-                )
-            ])
-        """
-        permit_list = _permit_list(permits, "permits", OP_REQUEST_GRANT)
-        if not permit_list:
-            raise BadArgument(f"{OP_REQUEST_GRANT}: permits is empty")
-        span = _duration(duration)
-        req = RequestGrantRequest(
-            permits=permit_list, duration=Duration(0) if span is None else span
-        )
-        kw.setdefault("timeout", 610.0)
-        answers = await self._c.call_with(OP_REQUEST_GRANT, req, expect=1, **kw)
-        if not answers:
-            raise ProtocolError(
-                f"{OP_REQUEST_GRANT}: the stream ended without answering the request"
-            )
-        self._expect(answers[0], Ack, OP_REQUEST_GRANT)
-
-    async def list_grants(self, identity: Identity | str, **kw: Any) -> list[Grant]:
-        """The unexpired node-local grants `identity` holds. ST: zero or more
-        `mod.apphost.grant`, then `eos`.
-
-        Each grant's `id` names it to `revoke()`
-        (`api/apphost/client/list_grants.go:10-13`), and the node leaves an
-        expired grant out (`op_list_grants.go:19-20`). Local-only and gated on
-        `mod.auth.admin_manage_apps_action`, as `grant()` is; a refusal is a
-        `RemoteError`.
-
-        `identity` travels under the wire key `identity`, as the hex of the
-        identity this client resolves; a directory name costs one `dir.resolve`
-        first.
-        """
-        resolved = await self._c.resolve_identity(identity, **kw)
-        qs = querystring.build(
-            OP_LIST_GRANTS, _encode(_IDENTITY, {"identity": resolved.text()})
-        )
-        return [
-            self._expect(obj, Grant, OP_LIST_GRANTS)
-            for obj in await self._c.call(qs, **kw)
-        ]
-
-    async def revoke(
-        self,
-        identity: Identity | str,
-        *,
-        id: int | None = None,  # noqa: A002
-        action: str | None = None,
-        **kw: Any,
-    ) -> None:
-        """Delete node-local grants of `identity`. RR, one `ack`. **Mutates.**
-
-        Exactly one of `id` or `action`. `id` deletes the one grant
-        `list_grants()` reported under it, which must be a grant `identity`
-        holds; `action` deletes every grant `identity` holds for that action
-        (`api/apphost/client/revoke.go:9-12,23-25`). Both or neither raises
-        `BadArgument` before a query leaves. `id` is an `int` from 1 to
-        2**64 - 1: grant IDs start at 1 and the node reads a zero `id` as
-        absent (`op_revoke.go:56`), so `id=0` raises `BadArgument` too.
-        `action` is an action name of 1 to 255 UTF-8 bytes.
-
-        A grant the node does not find is a `RemoteError` reading
-        `ERR_GRANT_NOT_FOUND`. Local-only and gated on
-        `mod.auth.admin_manage_apps_action`, as `grant()` is. `identity`
-        travels as the hex of the identity this client resolves.
-        """
-        if (id is None) == (action is None):
-            raise BadArgument(f"{OP_REVOKE}: give exactly one of id and action")
-        params: dict[str, Any] = {}
-        if id is not None:
-            if isinstance(id, bool) or not isinstance(id, int):
-                raise BadArgumentType(
-                    f"{OP_REVOKE}: id expects an int, got {type(id).__name__}"
-                )
-            if not 0 < id < 1 << 64:
-                raise BadArgument(f"{OP_REVOKE}: id {id} is not a grant ID, 1 to 2**64 - 1")
-            params["id"] = id
-        else:
-            if not isinstance(action, str):
-                raise BadArgumentType(
-                    f"{OP_REVOKE}: action expects a str, got {type(action).__name__}"
-                )
-            size = len(action.encode("utf-8"))
-            if not size or size > _STRING8_MAX:
-                raise BadArgument(
-                    f"{OP_REVOKE}: action is {size} bytes; it is a string8 of 1 "
-                    f"to {_STRING8_MAX}"
-                )
-            params["action"] = action
-        params["identity"] = (await self._c.resolve_identity(identity, **kw)).text()
-        qs = querystring.build(OP_REVOKE, _encode(_REVOKE, params))
-        self._expect(await self._c.call_one(qs, **kw), Ack, OP_REVOKE)
+    # --- registration ---
 
     async def register(
         self,
@@ -1011,35 +600,24 @@ class Apphost(ModuleClient):
         denies it on a fresh one, where `sys.register_manager` is the first
         app (`mod/apphost/src/config.go:85-111`).
 
-        `grant_permits` are the permits to hold as node-local grants and
-        `contract_permits` those to hold in a signed node-to-app contract; each
-        entry is a `Permit`, constraints and all, or an action name. `name` is
-        shown to a delegated policy and the node does not verify it. Asking is
-        not receiving: the node's register policy decides what is written, on
-        which rail, and the answer carries the token alone
-        (`register.go:28-32`). Grants add up.
+        `grant_permits` and `contract_permits` are the permits the app asks
+        for; each entry is a `Permit`, constraints and all, or an action name.
+        `name` is the app's own claim and the node does not verify it. Asking
+        is not receiving: the answer carries the token alone.
 
         `vfs` asks the node to create a VFS for the new identity, and
         `evaluator` asks it to name the app the evaluator of that VFS at
         `astral://<app identity>:vfs.authorize`. `None` sends the field nil,
         which the node reads as true, so a request that names neither gets a
         VFS the app evaluates; `evaluator` has no effect when `vfs` is false
-        (`api/apphost/register_request.go:19-23,32-40`). The register policy
-        does not see either switch, and the node acts on them only after the
-        policy admits the registration (`op_register.go:37-39,90-92,280-304`).
+        (`api/apphost/register_request.go:19-23,32-40`). The node acts on them
+        after it provisions the identity (`op_register.go:90-92,280-304`).
 
         All five are keyword-only, and the request travels as one object even
         when every field is empty (`register.go:49-50`). An action name that is
         empty or over 255 UTF-8 bytes, or a `name` over 255 bytes, raises
         `BadArgument` before a query leaves; a `vfs` or `evaluator` that is
         neither a `bool` nor `None` raises `BadArgumentType`.
-
-        The node accepts the query before its register policy decides, so a
-        refusal is an `error_message` reading `ERR_REGISTRATION_DECLINED` and
-        arrives as `RemoteError` (`register.go:37-39`). The policy's code
-        default refuses every registration (`register_policy.go:36-55`), so on
-        a node with no delegate and no `policies.app_register` value this is
-        the answer.
         """
         req = RegisterRequest(
             name=_app_name(name) or "",
@@ -1056,41 +634,6 @@ class Apphost(ModuleClient):
                 f"{OP_REGISTER}: the stream ended without answering the request"
             )
         return self._expect(answers[0], AccessToken, OP_REGISTER)
-
-    async def set_app_register_policy(
-        self,
-        identity: Identity | str | None = None,
-        operation: str | None = None,
-        *,
-        timeout: Duration | str | None = None,
-        **kw: Any,
-    ) -> None:
-        """Delegate the app register policy, or clear the stored delegate. RR,
-        one `ack`. **Mutates.**
-
-        `identity` and `operation` name the delegate's op; the node resolves
-        `identity` through its directory. Both omitted clear the stored
-        delegate, which restores the `policies.app_register` value of
-        `apphost.yaml`, `reject_all` by default; one without the other is
-        refused here, as the node refuses it. `timeout` bounds one question in
-        Go's duration syntax; omitted, the node waits ten minutes
-        (`op_set_app_register_policy.go:14-24`).
-
-        Accepts, then answers `not permitted` to a caller that does not hold
-        `mod.auth.configure_node_state_action`, and refuses no origin
-        (`op_set_app_register_policy.go:31-36`; `maySetPolicies`,
-        `op_set_app_register_policy.go:112-114`). The manager holds the action in
-        every node state (`astral.api.sys`). A
-        delegate the node cannot resolve, the node itself, or a `timeout` above
-        ten minutes is an `error_message` too; every one arrives as
-        `RemoteError` (`op_set_app_register_policy.go:66-72,90-105`).
-
-        astral-go `1ec701ca` has no client for this op.
-        """
-        qs = setter_query(OP_SET_APP_REGISTER_POLICY, identity, operation, timeout)
-        self._expect(
-            await self._c.call_one(qs, **kw), Ack, OP_SET_APP_REGISTER_POLICY
-        )
 
     # --- object holds ---
 
@@ -1275,15 +818,11 @@ class Apphost(ModuleClient):
 
 APPHOST_TYPES: Final[Sequence[type]] = (
     AccessToken,
-    AppRegisterDecision,
-    AppRegisterRequest,
     AttachQueryMsg,
     AuthSuccessMsg,
     AuthTokenMsg,
     BindMsg,
     ErrorMsg,
-    Grant,
-    GrantRequest,
     HandleQueryMsg,
     HostInfoMsg,
     IncomingQueryMsg,
@@ -1293,7 +832,6 @@ APPHOST_TYPES: Final[Sequence[type]] = (
     RegisterRequest,
     RegisterServiceMsg,
     RejectIncomingMsg,
-    RequestGrantRequest,
     RouteQueryMsg,
 )
 """Every wire type this module declares or re-exports, for a registry sweep.
