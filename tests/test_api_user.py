@@ -231,13 +231,14 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 # `2481dd7a`'s output for the Go struct literal the value mirrors, from a program
 # linked against it printing `hex.EncodeToString` of what `WriteTo` wrote,
 # `json.Marshal` of the value, the line `channel.TextSender` wrote, and
-# `astral.ResolveObjectID`. `info_claimed`'s contract is the one `furry-bolt`
-# signed, which the program decoded from that node's capture of `user.info`
-# before `State` and `Manager` existed; its manager is the secp256k1 base point.
-# `info_claimed` is astral-go `12592999`'s output instead: the same program read
-# `2481dd7a`'s JSON for it into `user.Info` and wrote the four forms, which adds
-# the contract's nil `ApprovalID`. Its `ContractID` is still the node's, the ID
-# of the contract as `furry-bolt` wrote it before `ApprovalID` existed.
+# `astral.ResolveObjectID`. `info_claimed` is astral-go `12592999`'s output
+# instead: the program read `furry-bolt`'s claimed `user.info` (as `2481dd7a`
+# wrote it) into `user.Info`, kept its aliases, issuer, subject and expiry,
+# replaced the permits with one neutral `mod.objects.read_object_action`,
+# dropped both signatures, set `ContractID` to the edited contract's ID, and
+# wrote the four forms, which carry the contract's nil `ApprovalID`. The
+# contract is unsigned, so it pins the codec, not an authorization; its manager
+# is the secp256k1 base point.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     "info_fresh": (
         "0000000005667265736800",
@@ -258,44 +259,27 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     ),
     "info_claimed": (
         "0a66757272792d626f6c741130336134303239303a3833396639343164010000000000"
-        "00017b35f07d56df0b9da0dab570df28a74d453f3f36057072dba619797479f63dd0f7"
+        "000093cdfed05f351ef8489e0cb26860667cc2f8baa643ef0450c155d861959b21ca02"
         "01010103a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad652839f94"
         "1d0103b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1"
-        "0000000401206d6f642e757365722e737761726d5f6d656d626572736869705f616374"
-        "696f6e000001156d6f642e757365722e657870656c5f616374696f6e000101156d6f64"
-        "2e757365722e61646f70745f616374696f6e000101146d6f642e757365722e696e666f"
-        "5f616374696f6e00011935f826fb049d7400010461736e31004830460221008ff2ac7d"
-        "ab887549f53049289582dbc9eeb0f35030bf3696e400588fc456e76d022100cacc8bfa"
-        "2e5be25063543a69aebb12ad2e6b58ebf5f6e2121b0c7d437df28c00010461736e3100"
-        "4730450220057543b8ad4c959f8df427b4023ee63c207830c9de78665ffb56d2db76cf"
-        "0a240221008f061c31de5c022eac244054b76ccfbebf70ccc6ebf28cb9fd940e622f78"
-        "93a907636c61696d6564010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28"
-        "d959f2815b16f81798",
+        "00000001011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f"
+        "6e00011935f826fb049d7400000007636c61696d6564010279be667ef9dcbbac55a062"
+        "95ce870b07029bfcdb2dce28d959f2815b16f81798",
         '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
-        'data1zspxoximp6nh7wdpmkhg9fnuw4tj98h5ykhd15qub16mwx85d5w8z","Contract":{'
+        'data1j8ux64bxuk8zajnxy3cuecbu83ozazkur85arkdyimsdb1sp1d1on","Contract":{'
         '"Contract":{"ApprovalID":null,"ExpiresAt":"2027-07-26T19:41:11.017692532'
         'Z","Issuer":"03a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad6528'
-        '39f941d","Permits":[{"Action":"mod.user.swarm_membership_action","Constr'
-        'aints":null,"Delegation":0},{"Action":"mod.user.expel_action","Constrain'
-        'ts":null,"Delegation":1},{"Action":"mod.user.adopt_action","Constraints"'
-        ':null,"Delegation":1},{"Action":"mod.user.info_action","Constraints":nul'
-        'l,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf9'
-        '4b6b54a3978df81185bd7ae1"},"IssuerSig":{"Data":"MEYCIQCP8qx9q4h1SfUwSSiV'
-        'gtvJ7rDzUDC/NpbkAFiPxFbnbQIhAMrMi/ouW+JQY1Q6aa67Eq0ua1jr9fbiEhsMfUN98owA'
-        '","Scheme":"asn1"},"SubjectSig":{"Data":"MEUCIAV1Q7itTJWfjfQntAI+5jwgeDD'
-        'J3nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6k=","Sche'
-        'me":"asn1"}},"State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce87'
-        '0b07029bfcdb2dce28d959f2815b16f81798"}',
-        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAXs18H1W3"
-        "wudoNq1cN8op01FPz82BXBy26YZeXR59j3Q9wEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9"
-        "gitZSg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAAEASBtb2QudXNlc"
-        "i5zd2FybV9tZW1iZXJzaGlwX2FjdGlvbgAAARVtb2QudXNlci5leHBlbF9hY3Rpb24AAQEVbW9"
-        "kLnVzZXIuYWRvcHRfYWN0aW9uAAEBFG1vZC51c2VyLmluZm9fYWN0aW9uAAEZNfgm+wSddAABB"
-        "GFzbjEASDBGAiEAj/KsfauIdUn1MEkolYLbye6w81AwvzaW5ABYj8RW520CIQDKzIv6LlviUGN"
-        "UOmmuuxKtLmtY6/X24hIbDH1DffKMAAEEYXNuMQBHMEUCIAV1Q7itTJWfjfQntAI+5jwgeDDJ3"
-        "nhmX/tW0tt2zwokAiEAjwYcMd5cAi6sJEBUt2zPvr9wzMbr8oy5/ZQOYi94k6kHY2xhaW1lZAE"
-        "Ceb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5g=",
-        "data16f8r5s5kpisdxbugc4bw3tfoxkoci4fs383xbc8wfxch77s4t5jyp",
+        '39f941d","Permits":[{"Action":"mod.objects.read_object_action","Constrai'
+        'nts":null,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
+        'aa52cbf94b6b54a3978df81185bd7ae1"},"IssuerSig":null,"SubjectSig":null},"'
+        'State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2d'
+        'ce28d959f2815b16f81798"}',
+        "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAJPN/tBfNR7"
+        "4SJ4MsmhgZnzC+LqmQ+8EUMFV2GGVmyHKAgEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9gitZ"
+        "Sg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAABAR5tb2Qub2JqZWN0cy5"
+        "yZWFkX29iamVjdF9hY3Rpb24AARk1+Cb7BJ10AAAAB2NsYWltZWQBAnm+Zn753LusVaBilc6HCwc"
+        "Cm/zbLc4o2VnygVsW+BeY",
+        "data1x18jh4cya7hr8hquh77x63x1kwrbmafjcsb6p8yp88pf3ns1ch8j7",
     ),
     "info_zero": (
         "000000000000",
