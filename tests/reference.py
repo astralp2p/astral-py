@@ -57,59 +57,8 @@ PINS: Final[dict[str, tuple[pathlib.Path, str]]] = {
     # re-reading the citations that name it. The record of each earlier bump
     # is this comment's history in `git log -p tests/reference.py`.
     #
-    # The swarm-state model removed node-local grants, the five admission
-    # policies and their delegates, `user.adopt` and the membership ops. Their
-    # clients, types and tests are deleted here while the pins stay, so the
-    # pins still carry ops this SDK no longer drives; the paragraphs below
-    # record the bumps as they were made.
-    #
-    # Bumped from astrald `e6d691c6`; astral-go stays at `1ec701ca`. The cited
-    # files the range changed were re-read: `mod/apphost/src/config.go`,
-    # `op_set_app_register_policy.go` and `register_policy.go`,
-    # `mod/sys/src/authorizers.go`, and `mod/user/src/config.go`,
-    # `op_accept_membership.go` and `swarm_policy.go`. Every cited line whose
-    # text did not change was moved to its new number; in apphost's
-    # `config.go` the gate lines move by five and the lines after the
-    # unclaimed list by six or seven. Claims rewritten: each of
-    # the five policies decides by a stored delegate, then its config value,
-    # then the code default `reject_all`, so the grant request policy reads
-    # `policies.grant_request` and has no mode, and the contract accept policy
-    # reads `policies.contract_accept` and no longer accepts every valid
-    # contract by default; both apphost setters share `opSetPolicyArgs` and
-    # refuse `mode`; the unclaimed gate list adds `nodes.resolve_endpoints`;
-    # the manager also holds `mod.vfs.manage_action` and `mod.vfs.read_action`;
-    # `user.accept_membership` commits the contract before it sends the
-    # countersignature, and a concurrent loser reads `node already claimed`
-    # (design 11.13).
-    #
-    # Earlier: bumped from astrald `a7c773d6` / astral-go `4a3e111c`. Every cited line
-    # whose text did not change was moved to its new number; `defaultConfig`
-    # became a function, so every gate line moved by seven. Claims rewritten:
-    # `mod.apphost.register_request` declares `Vfs` and `Evaluator`; the grant
-    # request policy refuses all on a node nobody configured; the apphost census
-    # counts eighteen files with `withdraw_relay`; an active contract requires
-    # `withdrawn_at IS NULL`; a register decision naming `mod.auth.sudo_action`
-    # in its contract permits is refused; `astral.api.services` mirrors
-    # astral-go `1ec701ca`'s services client: `services.not_granted`,
-    # `services.tagged_update` and the private list are declared, a discovery
-    # without names is accepted, and a binding can be private (design 11.12).
-    #
-    # Earlier: bumped from astrald `5b4dde12` / astral-go `2481dd7a`. Every cited line
-    # whose text did not change was moved to its new number; every other cited
-    # line, and every cited file whose code changed, was re-read. Claims
-    # rewritten: the node state and the manager are mod/sys's
-    # (`mod/sys/src/state.go`), and every policy setter asks
-    # `ConfigureNodeStateAction` alone, which the manager holds through
-    # `mod/sys/src/authorizers.go`; the default gate lists `.spec` everywhere
-    # and the unclaimed list adds `apphost.bind`, `apphost.register_handler` and
-    # `apphost.cancel`; the removed `allow_anonymous` and `anonymous_allowlist`
-    # keys no longer stop the node (`checkRemovedKeys` is gone); the apphost
-    # census counts seventeen files, fifteen refusing a network origin; the
-    # bip137sig and crypto ops' comments read "no named action guards this op".
-    # The sys citations, which named a path alone while mod/sys was ahead of
-    # the pins, are `path:line` and `test_api_sys.CitationTest` reads them.
-    # Surface added: `user.introduce`, `user.contract` and
-    # `ERR_INTRODUCE_SELF`, with `User.introduce` and `User.contract`.
+    # The swarm-state model's removals left the pins in place, so the pins
+    # still carry ops this SDK no longer drives.
     ASTRALD: (pathlib.Path("/home/intern0/work/astralp2p/astrald/master"), "6974d9e7"),
     ASTRAL_GO: (pathlib.Path("/home/intern0/work/astralp2p/astral-go/main"), "1ec701ca"),
 }

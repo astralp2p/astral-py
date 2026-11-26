@@ -89,7 +89,6 @@ from astral.api.user import (
     USER_TYPES,
     User,
     is_node_contract,
-    new_node_contract_local,
 )
 from astral.client import connect
 from astral.blueprint import of as blueprint_of
@@ -434,6 +433,30 @@ NEW_NODE_CONTRACT_BODY = with_nil_approval_id(
 )
 """`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `ApprovalID`."""
 
+PRIVILEGED_MEMBER_ACTION = "mod.user.privileged_member_action"
+"""The tier permit astral-go `12592999`'s `NewMembership` writes for
+`TierPrivilegedMember` (`api/user/membership.go` there, sourced)."""
+
+TIER_ACTIONS = (
+    "mod.user.member_action",
+    "mod.user.trusted_action",
+    PRIVILEGED_MEMBER_ACTION,
+)
+"""The three tier permits of astral-go `12592999` (`api/user/membership.go`)."""
+
+GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
+    "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Issuer
+    "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Subject
+    "00000001"                                      # one permit
+    "01216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000"
+    "1945d65912793c2a"                              # ExpiresAt
+    "00"                                            # ApprovalID nil
+)
+"""`mod.auth.contract` payload that astral-go `12592999` wrote for
+`user.NewMembership(id, id, user.TierPrivilegedMember, nil, d)` with
+`ExpiresAt` set to `LIVE_NEW_NODE_CONTRACT_BODY`'s, the call astrald `9d90aaea`'s
+`user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`)."""
+
 
 def frame_error(message: str) -> tuple[str, bytes]:
     """An in-stream `error_message`, which is a different channel from
@@ -553,19 +576,10 @@ class LiveCaptureTest(unittest.TestCase):
         )
         self.assertNotEqual(object_id(info.contract), info.contract_id)
 
-    def test_the_captured_contract_is_a_fully_signed_management_contract(self):
+    def test_the_captured_contract_is_fully_signed(self):
         info, _ = self.info(INFO_CLAIMED_BODY)
         self.assertIsNone(info.contract.contract.approval_id)
         self.assertTrue(info.contract.fully_signed)
-        self.assertTrue(is_node_contract(info.contract.contract))
-        self.assertEqual(
-            [(p.action, p.delegation) for p in info.contract.contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
 
     def test_the_manager_s_bootstrap_frame_decodes_to_the_derived_user(self):
         """The manager is a claiming caller at the pin: its App token claimed
@@ -584,20 +598,24 @@ class LiveCaptureTest(unittest.TestCase):
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(payload))
 
-    def test_the_new_node_contract_frame_is_three_permits_and_re_encodes(self):
+    def test_the_captured_new_node_contract_frame_re_encodes(self):
         (type_name, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
         self.assertEqual(type_name, Contract.ASTRAL_TYPE)
         contract = Contract.read_payload(object_reader(payload))
-        self.assertEqual(
-            [(p.action, p.delegation) for p in contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
         self.assertEqual(contract.issuer, contract.subject)
         self.assertEqual(payload_bytes(contract), payload)
+
+    def test_the_go_membership_is_one_privileged_member_permit(self):
+        """The shape astrald `9d90aaea`'s `user.new_node_contract` answers:
+        one tier permit, not delegable, no `ApprovalID`."""
+        contract = Contract.read_payload(object_reader(GO_MEMBERSHIP_PAYLOAD))
+        self.assertEqual(
+            [(p.action, p.delegation) for p in contract.permits],
+            [(PRIVILEGED_MEMBER_ACTION, 0)],
+        )
+        self.assertIsNone(contract.approval_id)
+        self.assertFalse(is_node_contract(contract))
+        self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
 
     def test_the_swarm_status_capture_is_one_member_then_an_eos(self):
         got = frames_of(LIVE_SWARM_STATUS_BODY)
@@ -1024,62 +1042,24 @@ class ExpulsionSignableTest(unittest.TestCase):
             signed.issuer  # noqa: B018 -- the assertion is that it raises
 
 
-class NodeContractHelperTest(unittest.TestCase):
-    """`new_node_contract_local` and `is_node_contract`, astral-go's two."""
+class IsNodeContractTest(unittest.TestCase):
+    """`is_node_contract`, astral-go's `IsNodeContract`, and the validity
+    constants."""
 
-    def test_an_ordinary_member_gets_one_permit(self):
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT)
-        self.assertEqual(
-            [p.action for p in contract.permits], [SwarmMembershipAction.ASTRAL_TYPE]
-        )
-        self.assertEqual(contract.permits[0].delegation, 0)
-
-    def test_a_management_node_gets_three_permits_two_of_them_delegable(self):
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT, management_node=True)
-        self.assertEqual(
-            [(p.action, p.delegation) for p in contract.permits],
-            [
-                (SwarmMembershipAction.ASTRAL_TYPE, 0),
-                (AdminSwarmAction.ASTRAL_TYPE, 1),
-                (SeeSwarmAction.ASTRAL_TYPE, 1),
-            ],
-        )
-
-    def test_the_management_shape_is_the_one_the_node_answered_with(self):
-        """The op passes `managementNode=true` unconditionally, so its answer
-        and this helper's three-permit form must be the same object but for
-        the parties and the expiry. Compared against the contract astrald
-        `26bb51d5` built."""
-        (_, payload), = frames_of(NEW_NODE_CONTRACT_BODY)
-        live = Contract.read_payload(object_reader(payload))
-        local = new_node_contract_local(
-            live.issuer, live.subject, management_node=True
-        )
-        self.assertEqual(
-            [(p.action, p.delegation, p.constraints) for p in local.permits],
-            [(p.action, p.delegation, p.constraints) for p in live.permits],
-        )
-
-    def test_the_default_validity_is_the_node_s_year(self):
-        before = Time.now()
-        contract = new_node_contract_local(USER_ID, FURRY_BOLT)
-        self.assertGreaterEqual(
-            int(contract.expires_at), int(before) + int(DEFAULT_CONTRACT_VALIDITY)
-        )
+    def test_the_validity_constants_read_as_go_durations(self):
         self.assertEqual(DEFAULT_CONTRACT_VALIDITY.text(), "8760h0m0s")
         self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
 
-    def test_a_duration_is_taken_as_nanoseconds_from_now(self):
-        contract = new_node_contract_local(
-            USER_ID, FURRY_BOLT, duration=Duration.parse("48h")
-        )
-        self.assertLess(
-            abs(int(contract.expires_at) - int(Time.now()) - 48 * 3600 * 10**9),
-            10**9,
-        )
-
     def test_is_node_contract_names_the_membership_permit_and_nothing_else(self):
-        self.assertTrue(is_node_contract(new_node_contract_local(USER_ID, FURRY_BOLT)))
+        self.assertTrue(
+            is_node_contract(
+                Contract(
+                    issuer=USER_ID,
+                    subject=FURRY_BOLT,
+                    permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE)],
+                )
+            )
+        )
         self.assertFalse(
             is_node_contract(
                 Contract(
@@ -1094,8 +1074,11 @@ class NodeContractHelperTest(unittest.TestCase):
     def test_an_expired_node_contract_is_still_a_node_contract(self):
         """Membership and validity are two questions; `Contract.expired` is the
         other one."""
-        contract = new_node_contract_local(
-            USER_ID, FURRY_BOLT, duration=Duration(-1)
+        contract = Contract(
+            issuer=USER_ID,
+            subject=FURRY_BOLT,
+            permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE)],
+            expires_at=Time(Time.now() - 1),
         )
         self.assertTrue(contract.expired)
         self.assertTrue(is_node_contract(contract))
@@ -2314,7 +2297,11 @@ class LiveUserTest(live_support.LiveCase):
             # The node computes ContractID with ResolveObjectID; recomputing it
             # locally proves the whole nested graph re-encoded byte-exactly.
             self.assertEqual(object_id(info.contract), info.contract_id)
-            self.assertTrue(is_node_contract(info.contract.contract))
+            # A membership carries exactly one tier permit (astral-go
+            # `12592999`, `ContractTier`).
+            permits = info.contract.contract.permits
+            self.assertEqual(len(permits), 1)
+            self.assertIn(permits[0].action, TIER_ACTIONS)
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
@@ -2329,10 +2316,11 @@ class LiveUserTest(live_support.LiveCase):
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
-    async def test_new_node_contract_builds_a_management_contract(self):
+    async def test_new_node_contract_builds_a_privileged_membership(self):
         """Construction only: the answer is unsigned, unstored and authorizes
-        nothing. astrald passes `managementNode=true` unconditionally, so the
-        three permits are the shape every answer has.
+        nothing. astrald `9d90aaea` builds it with `NewMembership` at
+        `TierPrivilegedMember`, so one non-delegable tier permit is the shape
+        every answer has.
 
         `user` is named -- the node's own identity stands in -- because the
         op's default is the node's user, and an unclaimed node has none."""
@@ -2340,15 +2328,11 @@ class LiveUserTest(live_support.LiveCase):
             await self.require_claimed(client)
             contract = await client.user.new_node_contract(user=client.host_id)
             self.assertIsInstance(contract, Contract)
-            self.assertTrue(is_node_contract(contract))
             self.assertEqual(
-                [p.action for p in contract.permits],
-                [
-                    SwarmMembershipAction.ASTRAL_TYPE,
-                    AdminSwarmAction.ASTRAL_TYPE,
-                    SeeSwarmAction.ASTRAL_TYPE,
-                ],
+                [(p.action, p.delegation) for p in contract.permits],
+                [(PRIVILEGED_MEMBER_ACTION, 0)],
             )
+            self.assertIsNone(contract.approval_id)
             self.assertEqual(contract.issuer, client.host_id)
             self.assertFalse(contract.expired)
         await self.assert_no_open_sockets()

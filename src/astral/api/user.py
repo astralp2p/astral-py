@@ -182,9 +182,10 @@ year expressed as 365 x 24h (`astrald/mod/user/module.go:27`), applied
 server-side when the argument is absent. `Duration.parse` accepts exactly Go's
 unit table, so a bad spelling is refused here rather than travelling. Verified
 live against `furry-bolt`: no argument expires 365 days out and `duration=48h`
-two days out. Both carry the permits of a management node, which on astrald
-`26bb51d5` are three: membership, then `mod.user.admin_swarm_action` and
-`mod.user.see_swarm_action`, each delegable one hop, verified there.
+two days out. On astrald `9d90aaea` the answer is the node's privileged
+membership, astral-go's `NewMembership` at `TierPrivilegedMember`: one
+`mod.user.privileged_member_action` permit, not delegable, and a nil
+`ApprovalID` (`mod/user/src/op_new_node_contract.go` there, sourced).
 
 **`user` defaults to the node's user, and an unclaimed node has none.** The op
 substitutes the module's user identity for an absent `user` and answers
@@ -212,8 +213,8 @@ derives its Astral key on (`mod/user/module.go:16-18`, `UserKeyPath`), signs
 the claim contract as that user and as itself, stores and indexes the user's
 key, then stores the contract and makes it active
 (`mod/user/src/op_bootstrap.go:124-139`), and answers with an access token it
-issues for the user (`mod/user/src/op_bootstrap.go:79`). The contract is the management-node
-contract `user.new_node_contract` builds, valid for `DEFAULT_CONTRACT_VALIDITY`
+issues for the user (`mod/user/src/op_bootstrap.go:79`). The contract is the privileged
+membership `user.new_node_contract` builds, valid for `DEFAULT_CONTRACT_VALIDITY`
 (`mod/user/src/op_bootstrap.go:172`). It passes the claim rule of
 `auth.sign_contract` before any signature (`mod/user/src/op_bootstrap.go:177`),
 with the node as the claim's caller whoever called the op
@@ -282,7 +283,7 @@ from ..primitives import String16, Uint64
 from ..record import record, wire
 from ..spec import Primitive, Ptr, Spec
 from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
-from .auth import Action, Contract, Permit, SignedContract
+from .auth import Action, Contract, SignedContract
 from .base import ModuleClient
 from .crypto import Signature
 
@@ -333,7 +334,6 @@ __all__ = [
     "USER_TYPES",
     "User",
     "is_node_contract",
-    "new_node_contract_local",
 ]
 
 # --- op names ------------------------------------------------------------
@@ -367,7 +367,7 @@ unit in that syntax.
 """
 
 MINIMAL_CONTRACT_LENGTH: Final = Duration(3600 * 1_000_000_000)
-"""One hour, the shortest remaining validity the node accepts on a node contract.
+"""One hour, the shortest remaining validity the node accepts on a membership.
 
 `astrald/mod/user/module.go:23`. The check is the node's and runs on the
 remaining validity, not on the contract's total span.
@@ -511,7 +511,8 @@ class SwarmMember:
 
     `linked` is liveness at the instant of the query -- `Nodes.IsLinked` --
     and not membership: an unlinked member is still a member. Membership comes
-    from the active contracts the issuer signed.
+    from the node's SwarmState (`activeNodes` in `mod/user/src/contracts.go` at
+    astrald `9d90aaea`, sourced).
 
     The type name carries the **plural** `mod.users` segment while the op that
     sends it and every other type here is singular. Spelled literally, verified
@@ -709,8 +710,7 @@ class AdminSwarmAction(Action):
     leaves unset the one it does not name, and the node evaluates neither yet
     (`api/user/admin_swarm_action.go` at astral-go `1ec701ca`).
 
-    Granted with `Delegation: 1` on a management node's contract, so the node
-    can contract it out one hop to an app it hosts. The zero payload is eleven
+    The zero payload is eleven
     bytes, a nonce and three nil flags, verified against
     `objects.new?type=mod.user.admin_swarm_action` on astrald `26bb51d5`.
     """
@@ -737,8 +737,7 @@ class SeeSwarmAction(Action):
     two fields and nothing else, so the zero payload is nine bytes, verified
     against `objects.new?type=mod.user.see_swarm_action` on astrald `26bb51d5`.
     The user and every swarm sibling hold it implicitly; another identity needs
-    the permit. Delegable one hop on a management node's contract, and
-    constrained as `AdminSwarmAction` is: any constraint refuses.
+    the permit. Constrained as `AdminSwarmAction` is: any constraint refuses.
     """
 
     def apply_constraints(self, constraints: Any) -> bool:
@@ -747,10 +746,11 @@ class SeeSwarmAction(Action):
 
 @record("mod.user.swarm_membership_action")
 class SwarmMembershipAction(Action):
-    """The permit that makes a contract a node contract.
+    """The permit `is_node_contract` looks for.
 
-    Named by `is_node_contract`, which is the whole of astral-go's
-    `IsNodeContract` (`api/user/contract.go:12`). It carries no constraint
+    `is_node_contract` is the whole of astral-go's `IsNodeContract`
+    (`api/user/contract.go:12`). The membership `user.new_node_contract`
+    answers on astrald `9d90aaea` carries a tier permit and not this one. It carries no constraint
     method: astral-go declares none, so any constraint on a permit for it is
     inert rather than restrictive (`mod.auth.permit.allows`).
     """
@@ -955,8 +955,7 @@ class User(ModuleClient):
 
         Construction only: nothing is signed, stored or activated, and the
         answer authorizes nothing until it is signed by both parties and
-        indexed. `new_node_contract_local` builds the same object with no query
-        at all.
+        indexed.
 
         `user` defaults to the node's user identity and `node` to the node
         itself. A node no user has claimed has no user identity, and there an
@@ -974,11 +973,10 @@ class User(ModuleClient):
         `Duration.parse`, whose unit table is Go's, so a typo is refused here.
         The node's default is one year (`DEFAULT_CONTRACT_VALIDITY`).
 
-        The contract carries the three permits of a management node --
-        membership, then admin-swarm and see-swarm, each delegable one hop --
-        because astrald passes `managementNode=true` unconditionally
-        (`mod/user/src/op_new_node_contract.go`). Verified live on astrald
-        `26bb51d5`.
+        On astrald `9d90aaea` the contract is the node's privileged
+        membership: one `mod.user.privileged_member_action` permit, not
+        delegable, built by astral-go's `NewMembership`
+        (`mod/user/src/op_new_node_contract.go` there, sourced).
         """
         params: dict[str, Any] = {}
         if user is not None:
@@ -1344,40 +1342,6 @@ class User(ModuleClient):
 
 
 # --- the pure helpers -----------------------------------------------------
-
-
-def new_node_contract_local(
-    issuer: Identity,
-    subject: Identity,
-    *,
-    management_node: bool = False,
-    duration: Duration | int = DEFAULT_CONTRACT_VALIDITY,
-) -> Contract:
-    """Build a node contract with no query. astral-go's `NewNodeContract`.
-
-    The same object `user.new_node_contract` answers with, constructed here:
-    one `mod.user.swarm_membership_action` permit, plus admin-swarm and
-    see-swarm permits with `Delegation: 1` for a management node, in that
-    order (`api/user/contract.go` at astral-go `1ec701ca`, `NewNodeContract`).
-
-    The op passes `managementNode=true` unconditionally, so its answer always
-    carries three permits; this helper defaults to `False`, which is the shape
-    astrald uses for an ordinary member (`mod/user/src/contracts.go:206`).
-
-    `expires_at` is now plus `duration`, resolved at call time.
-    """
-    permits = [Permit(action=SwarmMembershipAction.ASTRAL_TYPE, delegation=0)]
-    if management_node:
-        permits += [
-            Permit(action=AdminSwarmAction.ASTRAL_TYPE, delegation=1),
-            Permit(action=SeeSwarmAction.ASTRAL_TYPE, delegation=1),
-        ]
-    return Contract(
-        issuer=issuer,
-        subject=subject,
-        permits=permits,
-        expires_at=Time(Time.now() + int(duration)),
-    )
 
 
 def is_node_contract(contract: Contract) -> bool:

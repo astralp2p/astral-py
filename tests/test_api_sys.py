@@ -60,19 +60,17 @@ from test_api_apphost import (
 
 # Bindings the node refuses (`astral.api.sys`), kept as wire vectors: they pin
 # the codec of the request's `Policies` field against astral-go's bytes.
-APP_REGISTER_BINDING = PolicyBinding(
-    policy="app_register",
-    operation="manager.decide_app_register",
+EXAMPLE_BINDING = PolicyBinding(
+    policy="example_policy",
+    operation="cp.example_op",
     timeout=Duration(30 * 10**9),
 )
-SWARM_JOIN_BINDING = PolicyBinding(
-    policy="swarm_join", operation="manager.decide_swarm_join"
-)
+OTHER_BINDING = PolicyBinding(policy="other_policy", operation="cp.other_op")
 MANAGER_REQUEST = RegisterManagerRequest(
     name="manager",
     grant_permits=[DISCOVERY_PERMIT],
     contract_permits=[CONTRACT_PERMIT],
-    policies=[APP_REGISTER_BINDING, SWARM_JOIN_BINDING],
+    policies=[EXAMPLE_BINDING, OTHER_BINDING],
 )
 
 # Name -> (value, payload hex, JSON, text line, ObjectID), each string the
@@ -80,17 +78,19 @@ MANAGER_REQUEST = RegisterManagerRequest(
 # `intern0/dev/sys-api` for the Go struct literal the value mirrors. The payload
 # and JSON strings equal the `mod.apphost.*` ones astral-go `2481dd7a` wrote:
 # the rename changes the type name, which only the text line and the ObjectID
-# carry.
+# carry. `policy_binding_full` and `register_manager_request_full` were written
+# again by astral-go `12592999` for the neutral binding names of astral-go's
+# own fixture (`api/sys/types_test.go`).
 MANAGER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
     "policy_binding_full": (
-        APP_REGISTER_BINDING,
-        "0c6170705f72656769737465721b6d616e616765722e6465636964655f6170705f726567"
-        "697374657200000006fc23ac00",
-        '{"Operation":"manager.decide_app_register","Policy":"app_register","Time'
-        'out":30000000000}',
-        "#[mod.sys.policy_binding]:DGFwcF9yZWdpc3RlchttYW5hZ2VyLmRlY2lkZV9hcHBfcm"
-        "VnaXN0ZXIAAAAG/COsAA==",
-        "data1raraefcethyjmehjueyzs85kq5wshgceb1kx8yzbaos34utfbo9y4",
+        EXAMPLE_BINDING,
+        "0e6578616d706c655f706f6c6963790d63702e6578616d706c655f6f7000000006fc23ac"
+        "00",
+        '{"Operation":"cp.example_op","Policy":"example_policy","Timeout":30000000'
+        '000}',
+        "#[mod.sys.policy_binding]:DmV4YW1wbGVfcG9saWN5DWNwLmV4YW1wbGVfb3AAAAAG/C"
+        "OsAA==",
+        "data1ryc4zdfqhy65bqf1sp6sx593xi8zwbmrahimx9dag88souqmphzaq",
     ),
     "policy_binding_zero": (
         PolicyBinding(),
@@ -105,23 +105,22 @@ MANAGER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
         "6973636f766572795f616374696f6e0100000001000000351c6d6f642e73657276696365"
         "732e646973636f766572795f73636f70650000000101000000010109696e666572656e63"
         "65000000000000000001011b6d6f642e617574682e7365655f6f626a656374735f616374"
-        "696f6e000100000002010c6170705f72656769737465721b6d616e616765722e64656369"
-        "64655f6170705f726567697374657200000006fc23ac00010a737761726d5f6a6f696e19"
-        "6d616e616765722e6465636964655f737761726d5f6a6f696e0000000000000000",
-        '{"ContractPermits":[{"Action":"mod.auth.see_objects_action","Constraints'
-        '":null,"Delegation":1}],"GrantPermits":[{"Action":"mod.services.service_'
-        'discovery_action","Constraints":[{"Type":"mod.services.discovery_scope",'
-        '"Object":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation'
-        '":0}],"Name":"manager","Policies":[{"Operation":"manager.decide_app_regi'
-        'ster","Policy":"app_register","Timeout":30000000000},{"Operation":"manag'
-        'er.decide_swarm_join","Policy":"swarm_join","Timeout":0}]}',
+        "696f6e000100000002010e6578616d706c655f706f6c6963790d63702e6578616d706c65"
+        "5f6f7000000006fc23ac00010c6f746865725f706f6c6963790b63702e6f746865725f6f"
+        "700000000000000000",
+        '{"ContractPermits":[{"Action":"mod.auth.see_objects_action","Constraints"'
+        ':null,"Delegation":1}],"GrantPermits":[{"Action":"mod.services.service_di'
+        'scovery_action","Constraints":[{"Type":"mod.services.discovery_scope","Ob'
+        'ject":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation":0}'
+        '],"Name":"manager","Policies":[{"Operation":"cp.example_op","Policy":"exa'
+        'mple_policy","Timeout":30000000000},{"Operation":"cp.other_op","Policy":"'
+        'other_policy","Timeout":0}]}',
         "#[mod.sys.register_manager_request]:B21hbmFnZXIAAAABASVtb2Quc2VydmljZXMu"
         "c2VydmljZV9kaXNjb3ZlcnlfYWN0aW9uAQAAAAEAAAA1HG1vZC5zZXJ2aWNlcy5kaXNjb3Zl"
         "cnlfc2NvcGUAAAABAQAAAAEBCWluZmVyZW5jZQAAAAAAAAAAAQEbbW9kLmF1dGguc2VlX29i"
-        "amVjdHNfYWN0aW9uAAEAAAACAQxhcHBfcmVnaXN0ZXIbbWFuYWdlci5kZWNpZGVfYXBwX3Jl"
-        "Z2lzdGVyAAAABvwjrAABCnN3YXJtX2pvaW4ZbWFuYWdlci5kZWNpZGVfc3dhcm1fam9pbgAA"
-        "AAAAAAAA",
-        "data1thixx4awihm4gt7776dziy756uccnr9bj633t71bu4r9apxdsnh4n",
+        "amVjdHNfYWN0aW9uAAEAAAACAQ5leGFtcGxlX3BvbGljeQ1jcC5leGFtcGxlX29wAAAABvwj"
+        "rAABDG90aGVyX3BvbGljeQtjcC5vdGhlcl9vcAAAAAAAAAAA",
+        "data1opzdgu9qdmxrru8c5ru7s4r37s47omny9qw4f7u7qr8u8pnicxe66",
     ),
     "register_manager_request_zero": (
         RegisterManagerRequest(),
@@ -178,7 +177,8 @@ LIVE_MANAGER_TOKEN_BODY = bytes.fromhex(
 )
 """`apphost.register_manager` from a token-less session on a fresh isolated
 astrald built from `5b4dde12`, default gate, sent `register_manager_request_full`
-as astral-go wrote it. One frame, then EOF. The node, and the token with it, is
+as astral-go wrote it before its bindings took neutral names. One frame, then
+EOF. The node, and the token with it, is
 gone. Captured before the rename to `sys.register_manager`; the frame names no
 op, so it stands for the sys op by inference (`astral.api.sys`)."""
 
@@ -345,7 +345,7 @@ class RegisterManagerTest(SysCase):
         async with MockApphost(routes={OP_REGISTER_MANAGER: read_one_then()}) as mock:
             api = await self.sys(mock)
             with self.assertRaises(TypeError):
-                await api.register_manager(policies=[APP_REGISTER_BINDING])  # type: ignore[call-arg]
+                await api.register_manager(policies=[EXAMPLE_BINDING])  # type: ignore[call-arg]
             with self.assertRaises(BadArgument):
                 await api.register_manager(name="n" * 256)
             with self.assertRaises(BadArgumentType):
