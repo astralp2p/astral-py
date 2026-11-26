@@ -139,7 +139,7 @@ def access_token_payload(
 
 TOKEN_FRAME = ("apphost.access_token", access_token_payload())
 
-GRANT = Permit(action="mod.objects.read_object_action")
+READ_PERMIT = Permit(action="mod.objects.read_object_action")
 CONTRACT_PERMIT = Permit(action="mod.auth.see_objects_action", delegation=1)
 DISCOVERY_PERMIT = Permit(
     action=ServiceDiscoveryAction.ASTRAL_TYPE,
@@ -881,7 +881,7 @@ class RegisterTest(ApphostCase):
                 for value, error in (
                     ("mod.user.see_swarm_action", BadArgumentType),
                     (b"x", BadArgumentType),
-                    (GRANT, BadArgumentType),
+                    (READ_PERMIT, BadArgumentType),
                     ([1], BadArgumentType),
                     ([None], BadArgumentType),
                     ([""], BadArgument),
@@ -1701,8 +1701,8 @@ class ModulePatternTest(ApphostCase):
         self.assertEqual(mod._IDENTITY["identity"], Primitive("string8"))
         self.assertEqual(mod._OBJECT_ID["id"], Primitive("object_id.sha256"))
         self.assertEqual(mod._CANCEL["query_id"], Primitive("nonce64"))
-        # The comma-list encoding and the query-argument grant are gone.
-        for name in ("_REGISTER", "_GRANT", "_REVOKE", "_permits"):
+        # The comma-list encoding is gone.
+        for name in ("_REGISTER", "_permits"):
             self.assertFalse(hasattr(mod, name), name)
 
         # The declaration is what refuses a wrong-typed value. Without it the

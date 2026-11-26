@@ -1103,8 +1103,8 @@ class User(ModuleClient):
         with it. RR, one `ack`. **Mutates.**
 
         `node` stores the membership in its SwarmState, so this node joins its
-        local swarm; the sync carries the rest of the swarm (astrald's
-        `introduce` in `mod/user/src/op_introduce.go` since G7). The `ack`
+        local swarm; the sync carries the rest of the swarm (astrald
+        `9d90aaea`, `introduce` in `mod/user/src/op_introduce.go`). The `ack`
         arrives once the push succeeded and the sync is scheduled, not when it
         finished.
 
