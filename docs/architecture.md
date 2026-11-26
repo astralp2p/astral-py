@@ -1974,8 +1974,12 @@ carry the removed ops, and the SDK no longer drives them.
   `GrantPermits`, which stays on the wire.
 - `astral.api.user` loses `adopt`, `request_membership`, `accept_membership` and the three
   policy setters, their op constants, and the six swarm join, swarm invite and contract accept
-  request and decision types. The error texts stay, because they mirror astral-go's
-  `api/user/errors.go`.
+  request and decision types. `invitation declined` and `contract declined` were the swarm
+  invite and contract accept refusals; they leave with astral-go's legacy sweep, which drops
+  `ErrInvitationDeclined` and `ErrContractDeclined`. The remaining error texts stay, because
+  they mirror astral-go's `api/user/errors.go`. `SwarmMembershipAction` and
+  `is_node_contract`, astral-go's `IsNodeContract`, leave as well: membership is the tier
+  permit `new_node_contract` answers.
 - `astral.api.sys` loses the `POLICY_*` names and the binding argument of
   `Sys.register_manager`, which always sends `Policies` empty. `PolicyBinding` stays, as the
   codec of that wire field.

@@ -294,10 +294,8 @@ __all__ = [
     "DEFAULT_CONTRACT_VALIDITY",
     "DeriveIdentityResult",
     "ERR_ALREADY_CLAIMED",
-    "ERR_CONTRACT_DECLINED",
     "ERR_EXPELLED",
     "ERR_INTRODUCE_SELF",
-    "ERR_INVITATION_DECLINED",
     "ERR_JOIN_SELF",
     "ERR_NO_ACTIVE_CONTRACT",
     "ERR_REQUEST_DECLINED",
@@ -330,10 +328,8 @@ __all__ = [
     "STATE_UNCLAIMED",
     "SignedExpulsion",
     "SwarmMember",
-    "SwarmMembershipAction",
     "USER_TYPES",
     "User",
-    "is_node_contract",
 ]
 
 # --- op names ------------------------------------------------------------
@@ -406,9 +402,6 @@ and no other call site exists.
 # a caller that must tell "declined" from "expelled" has nothing else to match
 # on: the wire carries a string and no code. `astral-go/api/user/errors.go`.
 
-ERR_INVITATION_DECLINED: Final = "invitation declined"
-"""astral-go's `ErrInvitationDeclined`; no op this module drives sends it."""
-
 ERR_REQUEST_DECLINED: Final = "request declined"
 """`join`: the swarm node declined this node's request to join."""
 
@@ -422,9 +415,6 @@ this refusal, is how a caller learns whether the node is claimed
 
 ERR_EXPELLED: Final = "identity expelled from swarm"
 """astral-go's `ErrExpelled`: the node holds the issuer's ban on itself."""
-
-ERR_CONTRACT_DECLINED: Final = "contract declined"
-"""astral-go's `ErrContractDeclined`; no op this module drives sends it."""
 
 ERR_ALREADY_CLAIMED: Final = "node already claimed"
 """`accept_contract`, `bootstrap` and `join`: the node
@@ -742,18 +732,6 @@ class SeeSwarmAction(Action):
 
     def apply_constraints(self, constraints: Any) -> bool:
         return _unconstrained(constraints)
-
-
-@record("mod.user.swarm_membership_action")
-class SwarmMembershipAction(Action):
-    """The permit `is_node_contract` looks for.
-
-    `is_node_contract` is the whole of astral-go's `IsNodeContract`
-    (`api/user/contract.go:12`). The membership `user.new_node_contract`
-    answers on astrald `9d90aaea` carries a tier permit and not this one. It carries no constraint
-    method: astral-go declares none, so any constraint on a permit for it is
-    inert rather than restrictive (`mod.auth.permit.allows`).
-    """
 
 
 class AssetSync(NamedTuple):
@@ -1341,20 +1319,6 @@ class User(ModuleClient):
         return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_JOIN)
 
 
-# --- the pure helpers -----------------------------------------------------
-
-
-def is_node_contract(contract: Contract) -> bool:
-    """Whether a contract grants swarm membership. astral-go's `IsNodeContract`.
-
-    One test and no other: the contract holds at least one permit for
-    `mod.user.swarm_membership_action` (`astral-go/api/user/contract.go:12`).
-    Neither expiry nor signature is examined -- an expired node contract is
-    still a node contract, and `Contract.expired` is the separate question.
-    """
-    return bool(contract.has_permit(SwarmMembershipAction.ASTRAL_TYPE))
-
-
 # --- argument and answer discipline --------------------------------------
 
 
@@ -1507,7 +1471,6 @@ USER_TYPES: Final[Sequence[type]] = (
     SeeSwarmAction,
     SignedExpulsion,
     SwarmMember,
-    SwarmMembershipAction,
 )
 """Every wire type this module declares, for a private-registry sweep.
 

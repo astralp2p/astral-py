@@ -41,7 +41,7 @@ import json
 import pathlib
 import re
 import unittest
-from typing import Any
+from typing import Any, Final
 
 import astral
 from astral.api.auth import Contract, Permit, SignedContract
@@ -85,10 +85,8 @@ from astral.api.user import (
     STATE_CLAIMED,
     STATE_FRESH,
     STATE_UNCLAIMED,
-    SwarmMembershipAction,
     USER_TYPES,
     User,
-    is_node_contract,
 )
 from astral.client import connect
 from astral.blueprint import of as blueprint_of
@@ -489,7 +487,7 @@ def a_contract() -> Contract:
     return Contract(
         issuer=USER_ID,
         subject=FURRY_BOLT,
-        permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE, delegation=0)],
+        permits=[Permit(action=PRIVILEGED_MEMBER_ACTION, delegation=0)],
         expires_at=Time.parse("2030-01-01T00:00:00Z"),
     )
 
@@ -614,7 +612,6 @@ class LiveCaptureTest(unittest.TestCase):
             [(PRIVILEGED_MEMBER_ACTION, 0)],
         )
         self.assertIsNone(contract.approval_id)
-        self.assertFalse(is_node_contract(contract))
         self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
 
     def test_the_swarm_status_capture_is_one_member_then_an_eos(self):
@@ -908,7 +905,7 @@ class BlueprintParityTest(unittest.TestCase):
     def test_the_action_types_carry_the_embedded_fields_first(self):
         """Go promotes an embedded struct's fields, so `auth.Action`'s two come
         before the concrete type's own and the payload flattens."""
-        for kind in (AdminSwarmAction, SeeSwarmAction, SwarmMembershipAction):
+        for kind in (AdminSwarmAction, SeeSwarmAction):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 names = [f.wire_name for f in kind.FIELDS]
                 self.assertEqual(names[:2], ["Nonce", "ActorID"])
@@ -1042,50 +1039,19 @@ class ExpulsionSignableTest(unittest.TestCase):
             signed.issuer  # noqa: B018 -- the assertion is that it raises
 
 
-class IsNodeContractTest(unittest.TestCase):
-    """`is_node_contract`, astral-go's `IsNodeContract`, and the validity
-    constants."""
+class ContractValidityTest(unittest.TestCase):
+    """The validity constants."""
 
     def test_the_validity_constants_read_as_go_durations(self):
         self.assertEqual(DEFAULT_CONTRACT_VALIDITY.text(), "8760h0m0s")
         self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
 
-    def test_is_node_contract_names_the_membership_permit_and_nothing_else(self):
-        self.assertTrue(
-            is_node_contract(
-                Contract(
-                    issuer=USER_ID,
-                    subject=FURRY_BOLT,
-                    permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE)],
-                )
-            )
-        )
-        self.assertFalse(
-            is_node_contract(
-                Contract(
-                    issuer=USER_ID,
-                    subject=FURRY_BOLT,
-                    permits=[Permit(action=SeeSwarmAction.ASTRAL_TYPE)],
-                )
-            )
-        )
-        self.assertFalse(is_node_contract(Contract()))
 
-    def test_an_expired_node_contract_is_still_a_node_contract(self):
-        """Membership and validity are two questions; `Contract.expired` is the
-        other one."""
-        contract = Contract(
-            issuer=USER_ID,
-            subject=FURRY_BOLT,
-            permits=[Permit(action=SwarmMembershipAction.ASTRAL_TYPE)],
-            expires_at=Time(Time.now() - 1),
-        )
-        self.assertTrue(contract.expired)
-        self.assertTrue(is_node_contract(contract))
+LEFT_WITH_ASTRAL_GO_SWEEP: Final = frozenset({"invitation declined", "contract declined"})
 
 
 class ErrorTextTest(unittest.TestCase):
-    """The four error texts, read back out of astral-go at the pin.
+    """The error texts, read back out of astral-go at the pin.
 
     They arrive as `error_message` objects, so `RemoteError.message` is the
     responder's text verbatim and matching on it is the only way to tell one
@@ -1098,9 +1064,7 @@ class ErrorTextTest(unittest.TestCase):
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         for text in (
-            user_module.ERR_INVITATION_DECLINED,
             user_module.ERR_REQUEST_DECLINED,
-            user_module.ERR_CONTRACT_DECLINED,
             user_module.ERR_NO_ACTIVE_CONTRACT,
             user_module.ERR_EXPELLED,
             user_module.ERR_ALREADY_CLAIMED,
@@ -1121,7 +1085,9 @@ class ErrorTextTest(unittest.TestCase):
             for name, value in vars(user_module).items()
             if name.startswith("ERR_") and isinstance(value, str)
         }
-        self.assertEqual(upstream, declared)
+        # The pin predates astral-go's legacy sweep, which drops these two: the
+        # swarm invite and contract accept refusals no op answers any more.
+        self.assertEqual(upstream - LEFT_WITH_ASTRAL_GO_SWEEP, declared)
 
 
 class ActionConstraintTest(unittest.TestCase):
@@ -1143,16 +1109,6 @@ class ActionConstraintTest(unittest.TestCase):
         permit = Permit(action=AdminSwarmAction.ASTRAL_TYPE)
         self.assertTrue(permit.allows(AdminSwarmAction()))
         self.assertFalse(permit.allows(SeeSwarmAction()))
-
-    def test_swarm_membership_declares_no_constraint_method_and_so_is_allowed(self):
-        """astral-go declares none for this one type, and `Permit.allows`
-        permits an action that declares none whatever the constraints say."""
-        self.assertFalse(hasattr(SwarmMembershipAction, "apply_constraints"))
-        permit = Permit(
-            action=SwarmMembershipAction.ASTRAL_TYPE,
-            constraints=Bundle([Uint64(1)]),
-        )
-        self.assertTrue(permit.allows(SwarmMembershipAction()))
 
 
 # --- Tier B: the eighteen ops against the mock ---------------------------
@@ -2510,7 +2466,6 @@ class CitationTest(unittest.TestCase):
     }
 
     ASTRAL_GO_LINES = {
-        ("api/user/contract.go", 12): "SwarmMembershipAction{}.ObjectType()",
         ("api/user/expulsion.go", 39): "expels %s from the swarm",
         ("api/user/bootstrap_result.go", 15): "Identity *astral.Identity",
         ("api/user/bootstrap_result.go", 17): "Token    astral.String8",
