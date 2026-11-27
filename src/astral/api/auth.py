@@ -182,6 +182,7 @@ what `Client` actually carries, so the two cannot drift apart.
 from __future__ import annotations
 
 import dataclasses
+import re
 from typing import Any, Final, Sequence
 
 from .. import querystring
@@ -189,6 +190,7 @@ from ..errors import BadArgument, BadArgumentType, ProtocolError
 from ..object import Ack, Bundle
 from ..objectid import object_id
 from ..record import record, wire
+from ..registry import default_blueprints
 from ..spec import Primitive, Ptr, Slice, Spec
 from ..types import Duration, Identity, Nonce, ObjectID, Time
 from .base import ModuleClient
@@ -199,12 +201,15 @@ __all__ = [
     "Auth",
     "AuthorizerAssignment",
     "Contract",
+    "MAX_CONTRACT_TEXT_LEN",
+    "MAX_PERMIT_WORD_LEN",
     "OP_LIST_AUTHORIZERS",
     "OP_REMOVE_AUTHORIZER",
     "OP_SET_AUTHORIZER",
     "OP_SIGN_CONTRACT",
     "Permit",
     "SignedContract",
+    "TIER_PERMIT_WORDS",
 ]
 
 OP_LIST_AUTHORIZERS: Final = "auth.list_authorizers"
@@ -316,21 +321,25 @@ class Contract:
     """An unsigned authorization grant from one identity to another.
 
     Field order is astral-go's: `Issuer`, `Subject`, `Permits`, `ExpiresAt`,
-    `ApprovalID`. The first four were read from
-    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `ApprovalID`
-    is read at astral-go `12592999`, ahead of the pins: `api/auth/contract.go:30`
-    there appends `ApprovalID *astral.ObjectID` after `ExpiresAt`, and astrald
-    `787489bb` is the first astrald master commit whose `go.mod` requires it.
-    The zero value's payload is fifteen bytes -- two nil flags, a zero count,
-    eight bytes of timestamp, and `ApprovalID`'s nil flag.
+    `RequestID`. The first four were read from
+    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `RequestID`
+    is read at astral-go `45194bf3`, ahead of the pins: `api/auth/contract.go`
+    there appends `RequestID *astral.ObjectID` after `ExpiresAt`, in the place
+    and with the encoding of the `ApprovalID` astral-go `12592999` appended and
+    `45194bf3` replaced. The zero value's payload is fifteen bytes -- two nil
+    flags, a zero count, eight bytes of timestamp, and `RequestID`'s nil flag.
 
-    `approval_id` names the approval the contract carries out: the entry ID of
-    the stored `mod.user.signed_approval`. It is `None` when the contract
-    carries out no approval, as with a membership the user key signs in a
-    ceremony. A contract encoded without the field, as astrald `6974d9e7`
-    writes it, does not decode here, and astral-go `12592999` refuses it the
-    same way: its own comment on the field says older contracts no longer
-    decode.
+    `request_id` names the request the contract answers: the entry ID of the
+    stored signed request (`astral.objectid.object_id` of the stored
+    `SignedContractRequest`, or of the `SignedJoinRequest` for a membership a
+    carrier signs in the carrier session), **not** the ID of the request body.
+    An offer -- a contract only its issuer has signed -- and the contract its
+    subject completes from it carry the same `request_id`. It is `None` when
+    the contract answers no stored request, as with a membership the user key
+    signs directly outside a join. The link never adds or redirects authority:
+    a contract has authority only when both its issuer and its subject signed
+    it. A contract encoded without the field, as astrald `6974d9e7` writes it,
+    does not decode here, and astral-go refuses it the same way.
 
     A permit is `None` where the wire carried a nil element: `Permits` is
     `[]*Permit` in Go, whose elements each carry their own nil flag, so absence
@@ -347,7 +356,7 @@ class Contract:
     subject: Identity | None = wire("Subject", Ptr("identity"))
     permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
     expires_at: Time = wire("ExpiresAt", Primitive("time"))
-    approval_id: ObjectID | None = wire("ApprovalID", Ptr("object_id.sha256"))
+    request_id: ObjectID | None = wire("RequestID", Ptr("object_id.sha256"))
 
     @property
     def expired(self) -> bool:
@@ -381,12 +390,20 @@ class Contract:
     def signable_text(self) -> str:
         """The one line a text signature covers. astral-go's `SignableText`.
 
-        Reproduced verbatim from `api/auth/contract.go`, including the
-        parenthesised permit count and the space-separated timestamp, because a
-        signature is over the bytes of this string and a difference of one
-        character is a signature that never verifies:
+        Reproduced from `api/auth/contract.go` at astral-go `45194bf3`, because
+        a signature is over the bytes of this string and a difference of one
+        character is a signature that never verifies. One fixed-shape ASCII
+        line of at most `MAX_CONTRACT_TEXT_LEN` bytes:
 
-            <issuer> grants <subject> permits (<n>) until <YYYY-MM-DD HH:MM:SS>
+            <issuer> grants <subject> <actions> depth <d> until <YYYY-MM-DD HH:MM:SS>
+
+        `<actions>` lists the distinct permit actions in permit order, comma
+        separated, each by its action word (`_action_word`). When the line has
+        no room for every action, or an action has no word, the list ends with
+        `+<n>`, the number of actions not shown; a contract without permits
+        shows `none`. `<d>` is the largest `delegation` among the permits.
+        Constraints and `request_id` are not shown: the commitment the signer
+        prefixes, which is `signable_hash`, binds them.
 
         An absent identity renders as 66 zeros, which is what Go's
         `(*Identity).String()` returns for a nil receiver. The timestamp is UTC
@@ -394,13 +411,31 @@ class Contract:
         instant its eight bytes encode, which for a Go zero time is
         `1754-08-30 22:43:41` rather than year 1 -- see the module docstring.
         """
+        words: list[str] = []
+        hidden = 0
+        depth = 0
+        seen: set[str] = set()
+        for permit in self.permits:
+            if permit is None:
+                continue
+            depth = max(depth, permit.delegation)
+            if permit.action in seen:
+                continue
+            seen.add(permit.action)
+            word = _action_word(permit.action)
+            if word is None:
+                hidden += 1
+            else:
+                words.append(word)
         moment = self.expires_at.datetime
-        return (
-            f"{_identity_text(self.issuer)} grants {_identity_text(self.subject)} "
-            f"permits ({len(self.permits)}) until "
+        head = f"{_identity_text(self.issuer)} grants {_identity_text(self.subject)} "
+        tail = (
+            f" depth {depth} until "
             f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d} "
             f"{moment.hour:02d}:{moment.minute:02d}:{moment.second:02d}"
         )
+        budget = MAX_CONTRACT_TEXT_LEN - len(head) - len(tail)
+        return head + _action_list(words, hidden, budget) + tail
 
 
 @record("mod.auth.signed_contract")
@@ -618,6 +653,94 @@ def _actor(value: Identity | str, op: str) -> str:
             "to name that one"
         )
     return value
+
+
+MAX_CONTRACT_TEXT_LEN: Final = 240 - 23
+"""The longest `Contract.signable_text`: a text signer such as a Coldcard signs
+at most 240 bytes, and the commitment prefix `[<20 base64 characters>] ` takes
+23 of them (astral-go `auth.MaxContractTextLen`)."""
+
+MAX_PERMIT_WORD_LEN: Final = 17
+"""The longest permit word a contract's signable text carries
+(`len("privileged_member")`; astral-go `auth.MaxPermitWordLen`)."""
+
+TIER_PERMIT_WORDS: Final[dict[str, str]] = {
+    "mod.user.member_action": "member",
+    "mod.user.trusted_action": "trusted",
+    "mod.user.privileged_member_action": "privileged_member",
+}
+"""The three membership tier actions and the word each names itself by in a
+contract's signable text: astral-go's `PermitWord` on `MemberAction`,
+`TrustedAction` and `PrivilegedMemberAction` (`api/user/membership.go`), the
+value of the `Tier` each carries. This SDK declares no record for them, so the
+words are read from here; a registered action record that sets `PERMIT_WORD`
+names itself the same way, which is Go's `auth.PermitWorder`."""
+
+_WORD_CHARS: Final = re.compile(r"[a-z_]+")
+_PART_CHARS: Final = re.compile(r"[a-z0-9_]+")
+
+
+def _permit_word(action: str) -> str | None:
+    """The word an action type names itself by, or `None` when it declares none.
+
+    A registered record's `PERMIT_WORD` wins, as Go's `astral.New(action)` finds
+    the type's own `PermitWord`; failing that, `TIER_PERMIT_WORDS`.
+    """
+    registered = default_blueprints().find(action)
+    if isinstance(registered, type):
+        word = getattr(registered, "PERMIT_WORD", None)
+        if word is not None:
+            return word
+    return TIER_PERMIT_WORDS.get(action)
+
+
+def _action_word(action: str) -> str | None:
+    """How a contract's signable text names `action`, or `None` for any other.
+
+    Its permit word when the type declares a valid one (`[a-z_]`, at most
+    `MAX_PERMIT_WORD_LEN` bytes), else `<module>.<name>` for a type
+    `mod.<module>.<name>_action` whose parts are in `[a-z0-9_]`. A word holds no
+    `.` and a shortened type holds one, so no two render alike, and both use
+    only `[a-z0-9_.]`, so no action forges the line's separators.
+    """
+    word = _permit_word(action)
+    if word is not None and len(word) <= MAX_PERMIT_WORD_LEN and _WORD_CHARS.fullmatch(word):
+        return word
+    if not action.startswith("mod.") or not action.endswith("_action"):
+        return None
+    rest = action[len("mod.") : len(action) - len("_action")]
+    module, dot, name = rest.partition(".")
+    if not dot or not _PART_CHARS.fullmatch(module) or not _PART_CHARS.fullmatch(name):
+        return None
+    return f"{module}.{name}"
+
+
+def _overflow_len(shown: int, total: int) -> int:
+    """The length of the `,+<n>` or `+<n>` a list of `shown` words out of
+    `total` actions ends with, or 0 when every action is shown."""
+    left = total - shown
+    if left == 0:
+        return 0
+    return 1 + len(str(left)) + (1 if shown > 0 else 0)
+
+
+def _action_list(words: list[str], hidden: int, budget: int) -> str:
+    """The longest prefix of `words` that fits `budget` bytes together with the
+    `+<n>` count of the actions left out; `none` when there is no action."""
+    if not words and hidden == 0:
+        return "none"
+    total = len(words) + hidden
+    shown = used = 0
+    for word in words:
+        nxt = used + len(word) + (1 if shown > 0 else 0)
+        if nxt + _overflow_len(shown + 1, total) > budget:
+            break
+        shown, used = shown + 1, nxt
+    listed = ",".join(words[:shown])
+    left = total - shown
+    if left > 0:
+        listed += ("," if shown > 0 else "") + f"+{left}"
+    return listed
 
 
 def _identity_text(value: Identity | None) -> str:

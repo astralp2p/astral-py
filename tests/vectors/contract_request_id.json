@@ -1,0 +1,692 @@
+{
+  "SignableText": {
+    "MaxLen": 217,
+    "Source": "Same revision: Contract.SignableText, Contract.SignableHash and the Coldcard line a text signer signs (a 15-byte commitment in base64, then SignableText). mod.authtest.word_action and mod.authtest.bad_word_action are test types the generator registers; Payload is the contract's binary form.",
+    "Vectors": [
+      {
+        "Name": "no permits",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": null,
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 none depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 179,
+        "Hash": "c46da23fd84ba9db3430f48e49573526bb548af3a6ad6bde1d2b92c9f9a078c0",
+        "Line": "[xG2iP9hLqds0MPSOSVc1] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 none depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5000000001a4740d36471320000"
+      },
+      {
+        "Name": "member tier",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.user.member_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 member depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 181,
+        "Hash": "a4b12b6ff41d5ae2d8985ddf1cdb8edb57be6969db8ced77c9e816d521170d09",
+        "Line": "[pLErb/QdWuLYmF3fHNuO] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 member depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "trusted tier",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.user.trusted_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 trusted depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 182,
+        "Hash": "37828e32277e08a4132bb96c2dc6e2a3aa7e23839bc14035340f2e26cf90d1cf",
+        "Line": "[N4KOMid+CKQTK7lsLcbi] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 trusted depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101176d6f642e757365722e747275737465645f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "privileged member tier",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.user.privileged_member_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 privileged_member depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 192,
+        "Hash": "e6408fc182cf7322f7411926e4c016e61b544e048b4167ba015b19a088d0df9c",
+        "Line": "[5kCPwYLPcyL3QRkm5MAW] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 privileged_member depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e00001a4740d364713200010000000000000016d120b0640ab55e809d876a78f110c0e32bd321d92919802f4c4c94c16cdaf16f"
+      },
+      {
+        "Name": "registered permit word",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.authtest.word_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 tested depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 181,
+        "Hash": "ad95b10ea9f03da8007d4c41d37e3c6af8c232402632d373bc28054ba44879be",
+        "Line": "[rZWxDqnwPagAfUxB0348] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 tested depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101186d6f642e61757468746573742e776f72645f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "refused permit word falls back to the type",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.authtest.bad_word_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 authtest.bad_word depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 192,
+        "Hash": "7cf2b95e0ccf90534c46ef57a07f2c4d3bfee68f2032fb9737af56ea8cf688ad",
+        "Line": "[fPK5XgzPkFNMRu9XoH8s] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 authtest.bad_word depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011c6d6f642e61757468746573742e6261645f776f72645f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "shortened types",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.auth.sudo_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo,auth.see_objects depth 2 until 2030-01-02 03:04:05",
+        "TextLen": 201,
+        "Hash": "eab946ac45d4a383b1f879a2d1c95bddceb4097b24b6815382148d5505e7aa11",
+        "Line": "[6rlGrEXUo4Ox+Hmi0clb] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo,auth.see_objects depth 2 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000201146d6f642e617574682e7375646f5f616374696f6e0000011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e00021a4740d36471320000"
+      },
+      {
+        "Name": "largest depth",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.auth.sudo_action",
+            "Constraints": null,
+            "Delegation": 7
+          },
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo,auth.see_objects depth 7 until 2030-01-02 03:04:05",
+        "TextLen": 201,
+        "Hash": "098f6d0dd9e48f644d315ced55fa805f03d8280b6d1540b9d965ed1a219624fa",
+        "Line": "[CY9tDdnkj2RNMVztVfqA] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo,auth.see_objects depth 7 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000201146d6f642e617574682e7375646f5f616374696f6e0007011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e00021a4740d36471320000"
+      },
+      {
+        "Name": "distinct actions and a nil permit",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.vfs.read_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.vfs.read_action",
+            "Constraints": null,
+            "Delegation": 1
+          },
+          null
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 vfs.read depth 1 until 2030-01-02 03:04:05",
+        "TextLen": 183,
+        "Hash": "df038bbf12d6884300f0367515ad56f75a959f79984cad79cd27139c68651ac5",
+        "Line": "[3wOLvxLWiEMA8DZ1Fa1W] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 vfs.read depth 1 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000301136d6f642e7666732e726561645f616374696f6e000001136d6f642e7666732e726561645f616374696f6e0001001a4740d36471320000"
+      },
+      {
+        "Name": "unnamed actions are counted",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.vfs.read_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "test.action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.Auth.sudo_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 vfs.read,+2 depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 186,
+        "Hash": "ed7fd71449e9ebffd9822c29cd11a7bb64d6ddee2b514242c4c4ef5295543844",
+        "Line": "[7X/XFEnp6//ZgiwpzRGn] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 vfs.read,+2 depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000301136d6f642e7666732e726561645f616374696f6e0000010b746573742e616374696f6e000001146d6f642e417574682e7375646f5f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "only unnamed",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "test.action",
+            "Constraints": null,
+            "Delegation": 255
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 +1 depth 255 until 2030-01-02 03:04:05",
+        "TextLen": 179,
+        "Hash": "5511e60b91e9c204e6f7f9f8c5a8abc19dec1eb1816627ec0907fc1962f4f843",
+        "Line": "[VRHmC5HpwgTm9/n4xair] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 +1 depth 255 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001010b746573742e616374696f6e00ff1a4740d36471320000"
+      },
+      {
+        "Name": "six long actions",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.module00.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module01.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module02.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module03.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module04.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module05.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 module00.long_action_name,+5 depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 203,
+        "Hash": "9e57fe657139941c93c36b5ceff868bba1671272d337108bac018af0899080df",
+        "Line": "[nlf+ZXE5lByTw2tc7/ho] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 module00.long_action_name,+5 depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000601246d6f642e6d6f64756c6530302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "fifty long actions",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.module00.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module01.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module02.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module03.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module04.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module05.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module06.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module07.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module08.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module09.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module10.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module11.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module12.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module13.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module14.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module15.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module16.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module17.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module18.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module19.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module20.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module21.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module22.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module23.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module24.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module25.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module26.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module27.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module28.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module29.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module30.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module31.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module32.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module33.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module34.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module35.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module36.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module37.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module38.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module39.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module40.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module41.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module42.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module43.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module44.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module45.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module46.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module47.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module48.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          },
+          {
+            "Action": "mod.module49.long_action_name_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 module00.long_action_name,+49 depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 204,
+        "Hash": "09b90ce3ddc3edfbeeec540f10f11488b6d9383b10089ba2953e2d1b02753fb9",
+        "Line": "[CbkM493D7fvu7FQPEPEU] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 module00.long_action_name,+49 depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000003201246d6f642e6d6f64756c6530302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530362e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530372e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530382e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6530392e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531362e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531372e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531382e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6531392e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532362e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532372e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532382e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6532392e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533362e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533372e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533382e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6533392e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534302e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534312e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534322e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534332e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534342e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534352e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534362e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534372e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534382e6c6f6e675f616374696f6e5f6e616d655f616374696f6e000001246d6f642e6d6f64756c6534392e6c6f6e675f616374696f6e5f6e616d655f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "one action too long to show",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.vfs.yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 +1 depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 177,
+        "Hash": "b515310e02e6c0fee426843d6d776bcb0d0d2315823092ecf02c2fa22dcb03c9",
+        "Line": "[tRUxDgLmwP7kJoQ9bXdr] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 +1 depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101f56d6f642e7666732e79797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979795f616374696f6e00001a4740d36471320000"
+      },
+      {
+        "Name": "the same actions as the see and read contract",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          },
+          {
+            "Action": "mod.objects.read_object_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-01T00:00:00Z",
+        "RequestID": "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.see_objects,objects.read_object depth 2 until 2030-01-01 00:00:00",
+        "TextLen": 211,
+        "Hash": "98f3261098be6ae279a9e1c14cee3c644a256795ca46af46608419d23008d0ce",
+        "Line": "[mPMmEJi+auJ5qeHBTO48] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.see_objects,objects.read_object depth 2 until 2030-01-01 00:00:00",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d50000010000000000000016d120b0640ab55e809d876a78f110c0e32bd321d92919802f4c4c94c16cdaf16f"
+      },
+      {
+        "Name": "sub-second expiry is truncated",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        "Permits": [
+          {
+            "Action": "mod.auth.sudo_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "ExpiresAt": "2030-01-02T03:04:05.999999999Z",
+        "RequestID": "",
+        "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo depth 0 until 2030-01-02 03:04:05",
+        "TextLen": 184,
+        "Hash": "3c72118597692d6e3808312b8971d7b39493738ad45b47098a7360efc44901f8",
+        "Line": "[PHIRhZdpLW44CDEriXHX] 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 auth.sudo depth 0 until 2030-01-02 03:04:05",
+        "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101146d6f642e617574682e7375646f5f616374696f6e00001a4740d3a00bfbff00"
+      }
+    ]
+  },
+  "Source": "astral-go 45194bf3802588f9a610b3115dce909a7a10df71 (branch intern0/dev/two-signature, merged into main as 4c30440, PR #203): auth.Contract and auth.SignedContract written by WriteTo and json.Marshal. Issuer and Subject are secp256k1 G and 2G; RequestID is the ObjectID of string16 \"request\". Permits are mod.auth.see_objects_action (delegation 2) and mod.objects.read_object_action (delegation 0).",
+  "Vectors": [
+    {
+      "Name": "contract_with_request_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d50000010000000000000016d120b0640ab55e809d876a78f110c0e32bd321d92919802f4c4c94c16cdaf16f",
+      "ID": "data1pbg8uraejtxukhjh4uaqbjuzda3nkriu3m11gi7dgbby34eaytwgq",
+      "JSON": {
+        "ExpiresAt": "2030-01-01T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          },
+          {
+            "Action": "mod.objects.read_object_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "RequestID": "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "contract_without_request_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d5000000",
+      "ID": "data1kok79z46hbfcdi4z54sz6wt98fsnadtrt59eyttzmwsebb9z1fg8x",
+      "JSON": {
+        "ExpiresAt": "2030-01-01T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.auth.see_objects_action",
+            "Constraints": null,
+            "Delegation": 2
+          },
+          {
+            "Action": "mod.objects.read_object_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "RequestID": null,
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "signed_contract_with_request_id",
+      "Type": "mod.auth.signed_contract",
+      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000002011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e0002011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f6e00001a46e83335d50000010000000000000016d120b0640ab55e809d876a78f110c0e32bd321d92919802f4c4c94c16cdaf16f010461736e31000301020301066269703133370001aa",
+      "ID": "data1q7h755ktr6m74e7zg1throjagcwonjhcqrx9tfoy8p6qrk6fhhx16",
+      "JSON": {
+        "Contract": {
+          "ExpiresAt": "2030-01-01T00:00:00Z",
+          "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "Permits": [
+            {
+              "Action": "mod.auth.see_objects_action",
+              "Constraints": null,
+              "Delegation": 2
+            },
+            {
+              "Action": "mod.objects.read_object_action",
+              "Constraints": null,
+              "Delegation": 0
+            }
+          ],
+          "RequestID": "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx",
+          "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        },
+        "IssuerSig": {
+          "Data": "AQID",
+          "Scheme": "asn1"
+        },
+        "SubjectSig": {
+          "Data": "qg==",
+          "Scheme": "bip137"
+        }
+      }
+    }
+  ]
+}

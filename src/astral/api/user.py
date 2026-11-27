@@ -146,7 +146,8 @@ live against `furry-bolt`: no argument expires 365 days out and `duration=48h`
 two days out. On astrald `9d90aaea` the answer is the node's privileged
 membership, astral-go's `NewMembership` at `TierPrivilegedMember`: one
 `mod.user.privileged_member_action` permit, not delegable, and a nil
-`ApprovalID` (`mod/user/src/op_new_node_contract.go` there, sourced).
+`ApprovalID` (`mod/user/src/op_new_node_contract.go` there, sourced), the slot
+astral-go `45194bf3` names `RequestID` (`auth.Contract`).
 
 **`user` defaults to the node's user, and an unclaimed node has none.** The op
 substitutes the module's user identity for an absent `user` and answers

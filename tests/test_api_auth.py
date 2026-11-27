@@ -3,7 +3,7 @@
 Three tiers in one file, and every Tier-A vector in it is bytes the node or
 astral-go wrote rather than bytes this SDK produced, so a round trip cannot
 agree with itself while disagreeing with them. The contract vectors are
-astral-go `12592999`'s, because `furry-bolt` predates `ApprovalID`:
+astral-go `45194bf3`'s, because `furry-bolt` predates `RequestID`:
 
 - **Tier A** pins the schema and the two embed rules. The node's own
   `astral.blueprint` for each of the three types is compared field for field
@@ -33,15 +33,18 @@ what a read-only tier is entitled to.
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import functools
 import json
 import pathlib
 import re
 import unittest
+from unittest import mock
 
 import astral
 from astral import blueprint
+from astral.api import auth as auth_module
 from astral.blueprint import RefSpec
 from astral.api.auth import (
     AUTH_TYPES,
@@ -49,6 +52,7 @@ from astral.api.auth import (
     Auth,
     AuthorizerAssignment,
     Contract,
+    MAX_CONTRACT_TEXT_LEN,
     OP_LIST_AUTHORIZERS,
     OP_REMOVE_AUTHORIZER,
     OP_SET_AUTHORIZER,
@@ -151,10 +155,11 @@ NODE_ZERO_JSON = {
     ),
 }
 
-# astral-go `12592999` appends `ApprovalID *astral.ObjectID` to `auth.Contract`
-# (`api/auth/contract.go:30` there), and `furry-bolt` predates it, so the
-# contract vectors above are the pre-ApprovalID form, which no longer decodes.
-# These are the same three values as astral-go `12592999` writes them: the
+# astral-go `45194bf3` appends `RequestID *astral.ObjectID` to `auth.Contract`
+# (`api/auth/contract.go` there; `12592999` appended it as `ApprovalID`, same
+# place and encoding), and `furry-bolt` predates it, so the contract vectors
+# above are the pre-`RequestID` form, which no longer decodes.
+# These are the same three values as astral-go `45194bf3` writes them: the
 # payload of `astral.BlueprintOf`, then `WriteTo` and `json.Marshal` of
 # `astral.New("mod.auth.contract")`, from a program linked against that commit.
 GO_CONTRACT_BLUEPRINT = (
@@ -164,19 +169,19 @@ GO_CONTRACT_BLUEPRINT = (
     "656300086964656e746974790100075065726d6974731b61737472616c2e626c7565"
     "7072696e742e736c6963655f73706563000f6d6f642e617574682e7065726d697401"
     "00094578706972657341741f61737472616c2e626c75657072696e742e7072696d69"
-    "746976655f73706563000474696d6501000a417070726f76616c4944196173747261"
-    "6c2e626c75657072696e742e7074725f7370656300106f626a6563745f69642e7368"
-    "613235360000"
+    "746976655f73706563000474696d650100095265717565737449441961737472616c"
+    "2e626c75657072696e742e7074725f7370656300106f626a6563745f69642e736861"
+    "3235360000"
 )
 GO_CONTRACT_ZERO_BINARY = "000000000000a1b203eb3d1a000000"
 GO_CONTRACT_ZERO_JSON = (
-    '{"ApprovalID":null,"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,'
-    '"Permits":[],"Subject":null}'
+    '{"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,"Permits":[],'
+    '"RequestID":null,"Subject":null}'
 )
 
 
 def zero_binary(name: str) -> str:
-    """The zero payload the SDK must match: astral-go `12592999`'s for the
+    """The zero payload the SDK must match: astral-go `45194bf3`'s for the
     contract, the node's for the two types the field did not change."""
     if name == "mod.auth.contract":
         return GO_CONTRACT_ZERO_BINARY
@@ -227,6 +232,32 @@ def a_contract() -> Contract:
         ],
         expires_at=Time.parse("2030-01-01T00:00:00Z"),
     )
+
+
+class WordedAction:
+    """An action record that names itself by a valid permit word, as astral-go's
+    `PermitWorder` does; the same type the vector generator registers."""
+
+    ASTRAL_TYPE = "mod.authtest.word_action"
+    PERMIT_WORD = "tested"
+
+
+class RefusedWordAction:
+    """An action record whose word the signable text refuses (`[a-z_]` only)."""
+
+    ASTRAL_TYPE = "mod.authtest.bad_word_action"
+    PERMIT_WORD = "Bad Word"
+
+
+def registered_test_actions():
+    """Make the two test actions findable where the signable text looks up a
+    type, without registering them in the process-wide registry."""
+
+    class Registry:
+        def find(self, name):
+            return {c.ASTRAL_TYPE: c for c in (WordedAction, RefusedWordAction)}.get(name)
+
+    return mock.patch.object(auth_module, "default_blueprints", lambda: Registry())
 
 
 class SigningNode:
@@ -356,9 +387,9 @@ class BlueprintParityTest(unittest.TestCase):
         self.assertEqual(theirs, blueprint.of(Contract))
         self.assertEqual(payload_bytes(theirs), raw)
 
-    def test_the_node_s_contract_blueprint_is_astral_go_s_without_approval_id(self):
+    def test_the_node_s_contract_blueprint_is_astral_go_s_without_request_id(self):
         """The only schema change is the appended field: the node's four
-        fields are astral-go `12592999`'s first four, in order."""
+        fields are astral-go `45194bf3`'s first four, in order."""
         node = blueprint.Blueprint.read_payload(
             object_reader(bytes.fromhex(NODE_BLUEPRINTS["mod.auth.contract"]))
         )
@@ -366,7 +397,7 @@ class BlueprintParityTest(unittest.TestCase):
             object_reader(bytes.fromhex(GO_CONTRACT_BLUEPRINT))
         )
         self.assertEqual(list(node.fields), list(go.fields)[:-1])
-        self.assertEqual(str(list(go.fields)[-1].name), "ApprovalID")
+        self.assertEqual(str(list(go.fields)[-1].name), "RequestID")
 
     def test_the_node_s_blueprint_re_encodes_byte_for_byte(self):
         """The vector is the node's bytes, so decode-then-encode is the identity
@@ -385,7 +416,7 @@ class BlueprintParityTest(unittest.TestCase):
                 ("Subject", Ptr("identity")),
                 ("Permits", Slice("mod.auth.permit")),
                 ("ExpiresAt", Primitive("time")),
-                ("ApprovalID", Ptr("object_id.sha256")),
+                ("RequestID", Ptr("object_id.sha256")),
             ],
         )
 
@@ -429,9 +460,9 @@ class ZeroValueTest(unittest.TestCase):
                 value = cls.read_payload(object_reader(raw))
                 self.assertEqual(payload_bytes(value), raw)
 
-    def test_the_node_s_pre_approval_id_zero_contract_is_refused(self):
-        """Fourteen bytes stop where `ApprovalID`'s nil flag should be, so the
-        decode runs out of input, as astral-go `12592999`'s does."""
+    def test_the_node_s_pre_request_id_zero_contract_is_refused(self):
+        """Fourteen bytes stop where `RequestID`'s nil flag should be, so the
+        decode runs out of input, as astral-go `45194bf3`'s does."""
         raw = bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"])
         self.assertEqual(raw + b"\x00", bytes.fromhex(GO_CONTRACT_ZERO_BINARY))
         with self.assertRaises(ShortRead):
@@ -452,7 +483,7 @@ class ZeroValueTest(unittest.TestCase):
         `UnixNano()` overflows int64; the SDK's zero `time` is the Unix epoch.
         The first six bytes -- two nil flags and a zero permit count -- are
         identical, the eight that follow are the only difference, and the last
-        byte is `ApprovalID`'s nil flag in both."""
+        byte is `RequestID`'s nil flag in both."""
         theirs = bytes.fromhex(GO_CONTRACT_ZERO_BINARY)
         mine = payload_bytes(Contract())
         self.assertEqual(len(theirs), len(mine))
@@ -499,7 +530,7 @@ class EmbedTest(unittest.TestCase):
         self.assertEqual(sorted(value), ["Contract", "IssuerSig", "SubjectSig"])
         self.assertEqual(
             sorted(value["Contract"]),
-            ["ApprovalID", "ExpiresAt", "Issuer", "Permits", "Subject"],
+            ["ExpiresAt", "Issuer", "Permits", "RequestID", "Subject"],
         )
 
     def test_the_embedded_contract_flattens_in_binary(self):
@@ -701,8 +732,8 @@ class ContractTest(unittest.TestCase):
         the whole string is asserted rather than a substring of it."""
         self.assertEqual(
             a_contract().signable_text(),
-            f"{FURRY_BOLT.text()} grants {OTHER.text()} permits (1) until "
-            "2030-01-01 00:00:00",
+            f"{FURRY_BOLT.text()} grants {OTHER.text()} auth.see_objects "
+            "depth 2 until 2030-01-01 00:00:00",
         )
 
     def test_signable_text_renders_an_absent_identity_as_sixty_six_zeros(self):
@@ -711,10 +742,72 @@ class ContractTest(unittest.TestCase):
         text = Contract().signable_text()
         self.assertEqual(text.count("0" * 66), 2)
         self.assertTrue(text.startswith(Identity.ANYONE.text()))
+        self.assertIn(" grants ", text)
+        self.assertIn(" none depth 0 until ", text)
 
     def test_signable_text_truncates_the_timestamp_to_the_second(self):
         contract = Contract(expires_at=Time.parse("2030-01-01T00:00:00.999999999Z"))
         self.assertTrue(contract.signable_text().endswith("2030-01-01 00:00:00"))
+
+    def test_signable_text_omits_the_request_id_and_the_hash_binds_it(self):
+        """The text shows no `request_id`; the commitment the signer prefixes
+        is the hash, so the link is bound there."""
+        contract = a_contract()
+        text, digest = contract.signable_text(), contract.signable_hash()
+        contract.request_id = ObjectID.parse(
+            "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx"
+        )
+        self.assertEqual(contract.signable_text(), text)
+        self.assertNotEqual(contract.signable_hash(), digest)
+
+    def test_signable_text_names_a_membership_by_its_tier(self):
+        for action, word in (
+            ("mod.user.member_action", "member"),
+            ("mod.user.trusted_action", "trusted"),
+            ("mod.user.privileged_member_action", "privileged_member"),
+        ):
+            with self.subTest(action=action):
+                text = Contract(permits=[Permit(action=action)]).signable_text()
+                self.assertIn(f" {word} depth 0 until ", text)
+
+    def test_signable_text_uses_a_registered_permit_word_when_it_is_valid(self):
+        with registered_test_actions():
+            worded = Contract(permits=[Permit(action=WordedAction.ASTRAL_TYPE)])
+            refused = Contract(permits=[Permit(action=RefusedWordAction.ASTRAL_TYPE)])
+            self.assertIn(" tested depth 0 until ", worded.signable_text())
+            self.assertIn(" authtest.bad_word depth 0 until ", refused.signable_text())
+
+    def test_signable_text_never_exceeds_the_coldcard_budget(self):
+        many = [
+            Permit(action=f"mod.module{i:02d}.long_action_name_action", delegation=255)
+            for i in range(300)
+        ]
+        contract = Contract(permits=many, expires_at=Time.parse("2030-01-01T00:00:00Z"))
+        text = contract.signable_text()
+        self.assertLessEqual(len(text), MAX_CONTRACT_TEXT_LEN)
+        self.assertEqual(MAX_CONTRACT_TEXT_LEN, 217)
+        self.assertTrue(text.isascii() and text.isprintable())
+        listed = text.split(" grants ")[1].split(" ", 1)[1].rsplit(" depth ", 1)[0]
+        *shown, left = listed.split(",")
+        self.assertTrue(left.startswith("+"))
+        self.assertEqual(len(shown) + int(left[1:]), 300)
+
+    def test_an_action_without_a_word_is_counted_and_never_forges_a_separator(self):
+        for action in (
+            "test.action",
+            "mod.Auth.sudo_action",
+            "mod.auth.action",
+            "mod.auth._action",
+            "mod..sudo_action",
+            "mod.a.b.c_action",
+            "mod.auth.sudo,x_action",
+            "mod.auth.sudo until_action",
+            "mod.auth.sudo",
+            "",
+        ):
+            with self.subTest(action=action):
+                text = Contract(permits=[Permit(action=action)]).signable_text()
+                self.assertIn(" +1 depth 0 until ", text)
 
 
 class SignedContractTest(unittest.TestCase):
@@ -749,22 +842,22 @@ class SignedContractTest(unittest.TestCase):
         self.assertEqual(payload_bytes(SignedContract(contract=None))[0], 0x00)
 
 
-class ApprovalIdGoVectorTest(unittest.TestCase):
+class RequestIdGoVectorTest(unittest.TestCase):
     """`mod.auth.contract` and `mod.auth.signed_contract` as astral-go
-    `12592999` writes them, with `ApprovalID` set and nil.
+    `45194bf3` writes them, with `RequestID` set and nil.
 
-    `vectors/contract_approval_id.json` is pure data: a program linked against
-    astral-go `12592999` wrote each value with `WriteTo` and `json.Marshal` and
+    `vectors/contract_request_id.json` is pure data: a program linked against
+    astral-go `45194bf3` wrote each value with `WriteTo` and `json.Marshal` and
     resolved its ObjectID; its `Source` names the values. Each payload must
     decode, re-encode to the same bytes and hash to Go's ID, and each JSON
     form must read back to the same payload.
     """
 
-    GO_REV = "12592999"
+    GO_REV = "45194bf3"
 
     @classmethod
     def setUpClass(cls) -> None:
-        path = pathlib.Path(__file__).parent / "vectors" / "contract_approval_id.json"
+        path = pathlib.Path(__file__).parent / "vectors" / "contract_request_id.json"
         cls.vectors = {v["Name"]: v for v in json.loads(path.read_text())["Vectors"]}
 
     def decoded(self, name: str):
@@ -780,9 +873,9 @@ class ApprovalIdGoVectorTest(unittest.TestCase):
         self.assertEqual(
             sorted(self.vectors),
             [
-                "contract_with_approval_id",
-                "contract_without_approval_id",
-                "signed_contract_with_approval_id",
+                "contract_with_request_id",
+                "contract_without_request_id",
+                "signed_contract_with_request_id",
             ],
         )
 
@@ -796,28 +889,28 @@ class ApprovalIdGoVectorTest(unittest.TestCase):
             with self.subTest(vector=name):
                 self.assertEqual(str(object_id(self.decoded(name))), vector["ID"])
 
-    def test_approval_id_is_read_where_it_is_set_and_none_where_it_is_nil(self):
-        approval = ObjectID.parse(
-            "data1bqpwj5o8ebr55dx5ouj5srtsh6oj4gqzimqzmq1nokazjeh7yakkg"
+    def test_request_id_is_read_where_it_is_set_and_none_where_it_is_nil(self):
+        request = ObjectID.parse(
+            "data1bpwjysb1yipk6onqaq4ua6recba3m4co71ke3oyzwaurwafspihmx"
         )
-        self.assertEqual(self.contract_of("contract_with_approval_id").approval_id, approval)
-        self.assertIsNone(self.contract_of("contract_without_approval_id").approval_id)
+        self.assertEqual(self.contract_of("contract_with_request_id").request_id, request)
+        self.assertIsNone(self.contract_of("contract_without_request_id").request_id)
         self.assertEqual(
-            self.contract_of("signed_contract_with_approval_id").approval_id, approval
+            self.contract_of("signed_contract_with_request_id").request_id, request
         )
 
     def test_the_nil_and_set_forms_differ_in_the_last_field_alone(self):
-        """A nil `ApprovalID` is one `0x00`; a set one is `0x01` and the
+        """A nil `RequestID` is one `0x00`; a set one is `0x01` and the
         40-byte ObjectID. Everything before it is the same bytes."""
-        with_id = bytes.fromhex(self.vectors["contract_with_approval_id"]["Payload"])
-        without = bytes.fromhex(self.vectors["contract_without_approval_id"]["Payload"])
+        with_id = bytes.fromhex(self.vectors["contract_with_request_id"]["Payload"])
+        without = bytes.fromhex(self.vectors["contract_without_request_id"]["Payload"])
         self.assertEqual(without[-1:], b"\x00")
         self.assertEqual(with_id[: len(without) - 1], without[:-1])
         self.assertEqual(len(with_id), len(without) + 40)
         self.assertEqual(with_id[len(without) - 1], 0x01)
 
     def test_the_signed_contract_carries_both_signatures(self):
-        signed = self.decoded("signed_contract_with_approval_id")
+        signed = self.decoded("signed_contract_with_request_id")
         self.assertTrue(signed.fully_signed)
 
     def test_the_go_json_reads_back_to_the_go_payload_and_marshals_to_itself(self):
@@ -827,17 +920,91 @@ class ApprovalIdGoVectorTest(unittest.TestCase):
                 self.assertEqual(payload_bytes(value).hex(), vector["Payload"])
                 self.assertEqual(jsoncodec.marshal(self.decoded(name)), vector["JSON"])
 
-    def test_astral_go_appends_approval_id_after_expires_at(self):
+    def test_astral_go_appends_request_id_after_expires_at(self):
         """The citation in `Contract`'s docstring, read at astral-go
-        `12592999` rather than at the pin, which predates the field."""
+        `45194bf3` rather than at the pin, which predates the field. The field
+        is the last of the struct, so a later one would move it off the end."""
         try:
             source = reference.read(reference.ASTRAL_GO, "api/auth/contract.go", self.GO_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         lines = source.splitlines()
-        self.assertIn("ApprovalID *astral.ObjectID", lines[30 - 1])
-        self.assertIn("ExpiresAt astral.Time", lines[18 - 1])
-        self.assertEqual(lines[31 - 1], "}")
+        field = next(i for i, line in enumerate(lines) if "RequestID *astral.ObjectID" in line)
+        expires = next(i for i, line in enumerate(lines) if "ExpiresAt astral.Time" in line)
+        self.assertLess(expires, field)
+        self.assertEqual(lines[field + 1], "}")
+        self.assertTrue(all(line.startswith("\t//") or not line.strip()
+                            for line in lines[expires + 1 : field]))
+
+
+class SignableTextGoVectorTest(unittest.TestCase):
+    """`Contract.signable_text` and `signable_hash` against astral-go `45194bf3`.
+
+    Each vector in `vectors/contract_request_id.json`'s `SignableText` section
+    is a contract a Go program built and asked for its `SignableText` and
+    `SignableHash`; `Line` is what a text signer signs, the commitment (the
+    first 15 bytes of the hash in base64) and the text. The contract is rebuilt
+    here from the vector's fields and must reproduce all three, and its binary
+    form must be the bytes Go wrote.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = pathlib.Path(__file__).parent / "vectors" / "contract_request_id.json"
+        section = json.loads(path.read_text())["SignableText"]
+        cls.max_len = section["MaxLen"]
+        cls.vectors = section["Vectors"]
+
+    def setUp(self) -> None:
+        # The two `mod.authtest.*` vectors name types the Go generator registers.
+        patch = registered_test_actions()
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @staticmethod
+    def contract_of(vector: dict) -> Contract:
+        return Contract(
+            issuer=Identity.parse(vector["Issuer"]),
+            subject=Identity.parse(vector["Subject"]),
+            permits=[
+                None
+                if p is None
+                else Permit(action=p["Action"], constraints=None, delegation=p["Delegation"])
+                for p in vector["Permits"] or []
+            ],
+            expires_at=Time.parse(vector["ExpiresAt"]),
+            request_id=ObjectID.parse(vector["RequestID"]) if vector["RequestID"] else None,
+        )
+
+    def test_the_vectors_cover_the_cases_the_text_has_rules_for(self):
+        self.assertGreaterEqual(len(self.vectors), 16)
+        self.assertEqual(self.max_len, MAX_CONTRACT_TEXT_LEN)
+
+    def test_the_text_is_go_s_for_every_vector(self):
+        for vector in self.vectors:
+            with self.subTest(vector=vector["Name"]):
+                self.assertEqual(self.contract_of(vector).signable_text(), vector["Text"])
+
+    def test_the_hash_and_the_signed_line_are_go_s_for_every_vector(self):
+        for vector in self.vectors:
+            with self.subTest(vector=vector["Name"]):
+                contract = self.contract_of(vector)
+                digest = contract.signable_hash()
+                self.assertEqual(digest.hex(), vector["Hash"])
+                line = "[" + base64.b64encode(digest[:15]).decode() + "] " + contract.signable_text()
+                self.assertEqual(line, vector["Line"])
+                self.assertLessEqual(len(line), 240)
+
+    def test_the_binary_form_is_go_s_for_every_vector(self):
+        for vector in self.vectors:
+            with self.subTest(vector=vector["Name"]):
+                self.assertEqual(payload_bytes(self.contract_of(vector)).hex(), vector["Payload"])
+
+    def test_no_text_is_longer_than_the_budget(self):
+        for vector in self.vectors:
+            with self.subTest(vector=vector["Name"]):
+                self.assertLessEqual(vector["TextLen"], self.max_len)
+                self.assertEqual(len(vector["Text"]), vector["TextLen"])
 
 
 class DivergenceTest(unittest.TestCase):

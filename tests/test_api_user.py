@@ -219,12 +219,12 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 # `2481dd7a`'s output for the Go struct literal the value mirrors, from a program
 # linked against it printing `hex.EncodeToString` of what `WriteTo` wrote,
 # `json.Marshal` of the value, the line `channel.TextSender` wrote, and
-# `astral.ResolveObjectID`. `info_claimed` is astral-go `12592999`'s output
+# `astral.ResolveObjectID`. `info_claimed` is astral-go `45194bf3`'s output
 # instead: the program read `furry-bolt`'s claimed `user.info` (as `2481dd7a`
 # wrote it) into `user.Info`, kept its aliases, issuer, subject and expiry,
 # replaced the permits with one neutral `mod.objects.read_object_action`,
 # dropped both signatures, set `ContractID` to the edited contract's ID, and
-# wrote the four forms, which carry the contract's nil `ApprovalID`. The
+# wrote the four forms, which carry the contract's nil `RequestID`. The
 # contract is unsigned, so it pins the codec, not an authorization; its manager
 # is the secp256k1 base point.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
@@ -255,10 +255,10 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
         "95ce870b07029bfcdb2dce28d959f2815b16f81798",
         '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
         'data1j8ux64bxuk8zajnxy3cuecbu83ozazkur85arkdyimsdb1sp1d1on","Contract":{'
-        '"Contract":{"ApprovalID":null,"ExpiresAt":"2027-07-26T19:41:11.017692532'
+        '"Contract":{"ExpiresAt":"2027-07-26T19:41:11.017692532'
         'Z","Issuer":"03a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad6528'
         '39f941d","Permits":[{"Action":"mod.objects.read_object_action","Constrai'
-        'nts":null,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
+        'nts":null,"Delegation":1}],"RequestID":null,"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
         'aa52cbf94b6b54a3978df81185bd7ae1"},"IssuerSig":null,"SubjectSig":null},"'
         'State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2d'
         'ce28d959f2815b16f81798"}',
@@ -360,10 +360,10 @@ def frames_of(body: bytes) -> list[tuple[str, bytes]]:
     return out
 
 
-def with_nil_approval_id(body: bytes, expires_at: str) -> bytes:
-    """One captured frame as astral-go `12592999` writes the same value.
+def with_nil_request_id(body: bytes, expires_at: str) -> bytes:
+    """One captured frame as astral-go `45194bf3` writes the same value.
 
-    The captures predate `ApprovalID`, which astral-go `12592999` appends to
+    The captures predate `RequestID`, which astral-go `45194bf3` appends to
     `auth.Contract` after `ExpiresAt` (`api/auth/contract.go:30` there), so
     they no longer decode. A nil pointer is one `0x00`, so the derived form is
     the capture with that byte after the contract's `ExpiresAt` and a frame
@@ -380,16 +380,16 @@ def with_nil_approval_id(body: bytes, expires_at: str) -> bytes:
     return bytes([len(name)]) + name + len(payload).to_bytes(4, "big") + payload
 
 
-INFO_CLAIMED_BODY = with_nil_approval_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
-"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `ApprovalID`."""
+INFO_CLAIMED_BODY = with_nil_request_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
+"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `RequestID`."""
 
-NEW_NODE_CONTRACT_BODY = with_nil_approval_id(
+NEW_NODE_CONTRACT_BODY = with_nil_request_id(
     LIVE_NEW_NODE_CONTRACT_BODY, "1945d65912793c2a"
 )
-"""`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `ApprovalID`."""
+"""`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `RequestID`."""
 
 PRIVILEGED_MEMBER_ACTION = "mod.user.privileged_member_action"
-"""The tier permit astral-go `12592999`'s `NewMembership` writes for
+"""The tier permit astral-go `45194bf3`'s `NewMembership` writes for
 `TierPrivilegedMember` (`api/user/membership.go` there, sourced)."""
 
 TIER_ACTIONS = (
@@ -397,7 +397,7 @@ TIER_ACTIONS = (
     "mod.user.trusted_action",
     PRIVILEGED_MEMBER_ACTION,
 )
-"""The three tier permits of astral-go `12592999` (`api/user/membership.go`)."""
+"""The three tier permits of astral-go `45194bf3` (`api/user/membership.go`)."""
 
 GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
     "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Issuer
@@ -405,9 +405,9 @@ GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
     "00000001"                                      # one permit
     "01216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000"
     "1945d65912793c2a"                              # ExpiresAt
-    "00"                                            # ApprovalID nil
+    "00"                                            # RequestID nil
 )
-"""`mod.auth.contract` payload that astral-go `12592999` wrote for
+"""`mod.auth.contract` payload that astral-go `45194bf3` wrote for
 `user.NewMembership(id, id, user.TierPrivilegedMember, nil, d)` with
 `ExpiresAt` set to `LIVE_NEW_NODE_CONTRACT_BODY`'s, the call astrald `9d90aaea`'s
 `user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`)."""
@@ -518,9 +518,9 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_node_s_contract_id_is_the_id_this_sdk_computes(self):
         """`ContractID` is `astral.ResolveObjectID(contract)` on the node, over
-        the contract as it wrote it, without `ApprovalID`. The SDK hashing the
+        the contract as it wrote it, without `RequestID`. The SDK hashing the
         same bytes gets the same 40, and the contract it encodes today, nil
-        `ApprovalID` included, has another ID: the field is in the hash."""
+        `RequestID` included, has another ID: the field is in the hash."""
         info, _ = self.info(INFO_CLAIMED_BODY)
         stamp = bytes.fromhex("19549323c0d33653")
         current = payload_bytes(info.contract)
@@ -533,7 +533,7 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_captured_contract_is_fully_signed(self):
         info, _ = self.info(INFO_CLAIMED_BODY)
-        self.assertIsNone(info.contract.contract.approval_id)
+        self.assertIsNone(info.contract.contract.request_id)
         self.assertTrue(info.contract.fully_signed)
 
     def test_the_manager_s_bootstrap_frame_decodes_to_the_derived_user(self):
@@ -547,8 +547,8 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertEqual(len(result.token), 32)
         self.assertEqual(payload_bytes(result), payload)
 
-    def test_the_pre_approval_id_contract_capture_is_refused(self):
-        """The capture stops where `ApprovalID`'s nil flag belongs."""
+    def test_the_pre_request_id_contract_capture_is_refused(self):
+        """The capture stops where `RequestID`'s nil flag belongs."""
         (_, payload), = frames_of(LIVE_NEW_NODE_CONTRACT_BODY)
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(payload))
@@ -562,13 +562,13 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_go_membership_is_one_privileged_member_permit(self):
         """The shape astrald `9d90aaea`'s `user.new_node_contract` answers:
-        one tier permit, not delegable, no `ApprovalID`."""
+        one tier permit, not delegable, no `RequestID`."""
         contract = Contract.read_payload(object_reader(GO_MEMBERSHIP_PAYLOAD))
         self.assertEqual(
             [(p.action, p.delegation) for p in contract.permits],
             [(PRIVILEGED_MEMBER_ACTION, 0)],
         )
-        self.assertIsNone(contract.approval_id)
+        self.assertIsNone(contract.request_id)
         self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
 
     def test_the_swarm_status_capture_is_one_member_then_an_eos(self):
@@ -678,7 +678,7 @@ class InfoGoVectorTest(unittest.TestCase):
         claimed = self.value("info_claimed")
         self.assertEqual((claimed.state, claimed.manager), (STATE_CLAIMED, manager))
         self.assertEqual(claimed.node_alias, FURRY_BOLT_ALIAS)
-        self.assertIsNone(claimed.contract.contract.approval_id)
+        self.assertIsNone(claimed.contract.contract.request_id)
 
     def test_state_and_manager_follow_the_four_older_fields(self):
         """Appended in Go field order: the claimed payload is the four older
@@ -1904,7 +1904,7 @@ class LiveUserTest(live_support.LiveCase):
             # locally proves the whole nested graph re-encoded byte-exactly.
             self.assertEqual(object_id(info.contract), info.contract_id)
             # A membership carries exactly one tier permit (astral-go
-            # `12592999`, `ContractTier`).
+            # `45194bf3`, `ContractTier`).
             permits = info.contract.contract.permits
             self.assertEqual(len(permits), 1)
             self.assertIn(permits[0].action, TIER_ACTIONS)
@@ -1938,7 +1938,7 @@ class LiveUserTest(live_support.LiveCase):
                 [(p.action, p.delegation) for p in contract.permits],
                 [(PRIVILEGED_MEMBER_ACTION, 0)],
             )
-            self.assertIsNone(contract.approval_id)
+            self.assertIsNone(contract.request_id)
             self.assertEqual(contract.issuer, client.host_id)
             self.assertFalse(contract.expired)
         await self.assert_no_open_sockets()

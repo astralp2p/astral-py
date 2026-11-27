@@ -22,11 +22,13 @@ to read one claim somewhere else. The pin governs every `path:line` in
 **One claim passes `rev`.** The SDK supports the node at the pins and no
 older one, so a claim about another revision has nowhere to live: every citation
 resolves at a pin or it is deleted. The exception is `mod.auth.contract`'s
-`ApprovalID`, which `test_api_auth.ApprovalIdGoVectorTest` reads at astral-go
-`12592999`: the field arrived there, after the pins, and changes every
-contract's bytes, so the SDK reads contracts as `12592999` writes them before
-the pins move. Moving the astral-go pin to `12592999` or later ends the
-exception. `rev` also stays because a claim named in prose
+`RequestID`, which `test_api_auth.RequestIdGoVectorTest` reads at astral-go
+`45194bf3`: the field arrived there (as `ApprovalID` at `12592999`, renamed and
+re-specified at `45194bf3`), after the pins, and changes every contract's
+bytes, so the SDK reads contracts as `45194bf3` writes them before the pins
+move. `test_api_auth.SignableTextGoVectorTest` reads the contract's new signable
+text from the same revision. Moving the astral-go pin to `45194bf3` or later
+ends the exception. `rev` also stays because a claim named in prose
 and never read is prose no test can check, which is how `api/apphost.py` once
 carried a security note that had stopped being true.
 
