@@ -142,7 +142,7 @@ src/astral/
     auth.py              Tier 1. auth.* ops, contract/permit/action types.
     objects.py           Tier 1, largest. 25 ops, the Writer protocol, the search grammar.
     services.py          Tier 1. services.advertise/discover, the v1 Services types.
-    user.py              Tier 2. 15 ops incl. the non-EOS sync_assets stream.
+    user.py              Tier 2. 12 ops.
     bip137sig.py         Tier 2. Four ops; local mnemonic/seed via bip39.py.
     ip.py                Tier 2. Three ops, mod.ip.ip_address.
     exonet.py            Tier 2. Endpoint ABC + endpoint type registry.
@@ -877,10 +877,6 @@ and closes with no `eos`; `dir.alias_map` sends one map and closes. A consumer m
 terminate on **`eos` or EOF**, and must be able to tell which happened —
 `Stream.terminated_by ∈ {"eos", "eof"}`. Never block waiting for `eos`.
 
-`user.sync_assets` is a third shape: zero or more `mod.user.op_update` objects, then a **bare
-`uint64`** (the next height) and **no `eos`**. Anything that calls `collect()` on it hangs
-forever. Its client method is hand-written and returns `(updates, next_height)`.
-
 ---
 
 # 4. The client façade and Stream
@@ -968,7 +964,7 @@ two module-client methods (`discover` / `discover_follow`) rather than a boolean
 silently changes the return type.
 
 `value()` is the RR helper: read one object, then read again and require EOF or `eos`.
-`collect()` is the ST helper. Neither is ever used on `user.sync_assets` (§3.10).
+`collect()` is the ST helper.
 
 ## 4.3 Inbound serving — register-handler is primary
 
@@ -1176,8 +1172,6 @@ Rules every module client obeys:
    string; `objects.read` hardcodes `zone=dvn`; `objects.register_blueprint` and
    `objects.store` never send the terminating `eos`; `tree.Node.Create` never reads its
    response, leaving an `ack` on the wire.
-8. **`mod.user.op_update` is defined only in astrald**, not in astral-go's `api/user`. The
-   SDK declares it itself.
 
 ## 5.2 Crypto and the folded secp256k1
 
@@ -1595,7 +1589,7 @@ subsystem in which five of the six occurrences of the cancelled-teardown defect 
 itself; this says so where the gate is claimed.
 | 11 | Remaining Tier 1: `crypto`, `auth`, `services`, `tree`, then `objects` (25 ops, largest). | Live read-only smoke per module |
 | 12 | `cli.py`. | Output-format golden tests; all six exit codes |
-| 13 | Tier 2: `user`, `bip137sig` + `bip39.py`, `ip`, `exonet` + `endpoints.py`. | `user.sync_assets`'s non-EOS shape is handled |
+| 13 | Tier 2: `user`, `bip137sig` + `bip39.py`, `ip`, `exonet` + `endpoints.py`. | `user` ops terminate on `eos` or EOF |
 | 14 | `channel/{jsonl,textchan,canonical}.py`, `transport/{websocket,http}.py`. | Format matrix against a live node: `bin`/`json`/`text`/`canonical` all decode to the same value |
 | 15 | Tier 3 gated: `nodes`, `nat` (minus the dropped ops of §4.5). | Import-gated behind an explicit opt-in flag |
 

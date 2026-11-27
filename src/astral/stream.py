@@ -551,10 +551,6 @@ class Stream:
         and returns the snapshot alone, dropping every live update **without
         saying so** -- a silent loss, which is worse than a hang. `follow()`,
         `snapshot()` and `live()` are the readers that op has.
-
-        Still never call this on `user.sync_assets`, which no declaration covers:
-        it ends with a bare `uint64` and no `eos` at all, so this hangs until the
-        responder closes (design section 3.10).
         """
         self._require_separator(False, "collect()")
         async with self._deadline(timeout, "the stream did not end"):
