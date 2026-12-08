@@ -49,7 +49,8 @@ this session through `objects.blueprints`.
 The field order below is the node's own, read from
 `objects.get_blueprint?type=mod.user.info` on `furry-bolt`. The same query answered for
 `mod.user.expulsion`, `mod.user.signed_expulsion` and `mod.users.swarm_member`,
-and every field order below is that answer; `mod.user.bootstrap_result`'s is the
+and every field order below is that answer, save the `RequestID` that
+`Expulsion` appends ahead of the pins; `mod.user.bootstrap_result`'s is the
 same query's answer on an isolated astrald built from `5f17900d`.
 The
 action types are **refused** by that op -- `BlueprintFromType …Action: type
@@ -146,7 +147,8 @@ live against `furry-bolt`: no argument expires 365 days out and `duration=48h`
 two days out. On astrald `9d90aaea` the answer is the node's privileged
 membership, astral-go's `NewMembership` at `TierPrivilegedMember`: one
 `mod.user.privileged_member_action` permit, not delegable, and a nil
-`ApprovalID` (`mod/user/src/op_new_node_contract.go` there, sourced).
+`ApprovalID` (`mod/user/src/op_new_node_contract.go` there, sourced), the last
+field astral-go `91639546` names `RequestID` and `Contract.request_id` reads.
 
 **`user` defaults to the node's user, and an unclaimed node has none.** The op
 substitutes the module's user identity for an absent `user` and answers
@@ -456,6 +458,18 @@ class Expulsion:
     `expelled_at` is the moment the ban was signed, not an expiry. A ban does
     not expire.
 
+    `request_id` names the expel request the ban answers: the entry ID
+    (`object_id`) of the stored signed request. It is `None` when the user
+    expels with no request. It is read at astral-go `a338ea87`, ahead of the
+    pins: `api/user/expulsion.go:31` there appends `RequestID
+    *astral.ObjectID` after `ExpelledAt` on the `astrald-interim` line, and
+    astral-go main has no such field. An expulsion encoded without it does not
+    decode here, and astral-go `a338ea87` refuses it the same way
+    (`TestExpulsionOldLayoutDoesNotDecode`). `signable_text` leaves it out;
+    `signable_hash` covers it, and so does a text signature, whose
+    commitment prefix is taken from that hash (astral-go's comment on the
+    field).
+
     `SignedExpulsion` is the wire, stored and propagated form. This body alone
     authorizes nothing.
     """
@@ -463,6 +477,7 @@ class Expulsion:
     issuer: Identity | None = wire("Issuer", Ptr("identity"))
     subject: Identity | None = wire("Subject", Ptr("identity"))
     expelled_at: Time = wire("ExpelledAt", Primitive("time"))
+    request_id: ObjectID | None = wire("RequestID", Ptr("object_id.sha256"))
 
     def signable_hash(self) -> bytes:
         """The 32 bytes a hash signature covers. astral-go's `SignableHash`.

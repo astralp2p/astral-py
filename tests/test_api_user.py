@@ -34,6 +34,7 @@ of every swarm read.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import re
@@ -79,7 +80,7 @@ from astral.api.user import (
 from astral.client import connect
 from astral.blueprint import of as blueprint_of
 from astral.blueprint import spec_of
-from astral.codec import decode, jsoncodec
+from astral.codec import decode, encode, jsoncodec
 from astral.codec.binary import object_reader, payload_bytes
 from astral.codec.text import decode as text_decode
 from astral.codec.text import encode as text_encode
@@ -98,7 +99,7 @@ from astral.primitives import Uint64
 from astral.querystring import parse
 from astral.registry import default_blueprints
 from astral.session import Session, flush_cancels
-from astral.types import Duration, Identity, Time, Zone
+from astral.types import Duration, Identity, ObjectID, Time, Zone
 from astral.wire import Reader
 
 import live_support
@@ -224,9 +225,11 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 # wrote it) into `user.Info`, kept its aliases, issuer, subject and expiry,
 # replaced the permits with one neutral `mod.objects.read_object_action`,
 # dropped both signatures, set `ContractID` to the edited contract's ID, and
-# wrote the four forms, which carry the contract's nil `ApprovalID`. The
-# contract is unsigned, so it pins the codec, not an authorization; its manager
-# is the secp256k1 base point.
+# wrote the four forms, which carry the contract's nil `ApprovalID`. astral-go
+# `91639546` read that payload back and wrote the same payload, text line and
+# ObjectID; its JSON, given here, names the field `RequestID`. The contract is
+# unsigned, so it pins the codec, not an authorization; its manager is the
+# secp256k1 base point.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     "info_fresh": (
         "0000000005667265736800",
@@ -255,10 +258,10 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
         "95ce870b07029bfcdb2dce28d959f2815b16f81798",
         '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
         'data1j8ux64bxuk8zajnxy3cuecbu83ozazkur85arkdyimsdb1sp1d1on","Contract":{'
-        '"Contract":{"ApprovalID":null,"ExpiresAt":"2027-07-26T19:41:11.017692532'
-        'Z","Issuer":"03a40290fa01b9127b06f3dd990219939274e2e61afab7445f608ad6528'
-        '39f941d","Permits":[{"Action":"mod.objects.read_object_action","Constrai'
-        'nts":null,"Delegation":1}],"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
+        '"Contract":{"ExpiresAt":"2027-07-26T19:41:11.017692532Z","Issuer":"03a4'
+        '0290fa01b9127b06f3dd990219939274e2e61afab7445f608ad652839f941d","Permits'
+        '":[{"Action":"mod.objects.read_object_action","Constraints":null,"Delega'
+        'tion":1}],"RequestID":null,"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
         'aa52cbf94b6b54a3978df81185bd7ae1"},"IssuerSig":null,"SubjectSig":null},"'
         'State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2d'
         'ce28d959f2815b16f81798"}',
@@ -360,11 +363,11 @@ def frames_of(body: bytes) -> list[tuple[str, bytes]]:
     return out
 
 
-def with_nil_approval_id(body: bytes, expires_at: str) -> bytes:
-    """One captured frame as astral-go `12592999` writes the same value.
+def with_nil_request_id(body: bytes, expires_at: str) -> bytes:
+    """One captured frame as astral-go `91639546` writes the same value.
 
-    The captures predate `ApprovalID`, which astral-go `12592999` appends to
-    `auth.Contract` after `ExpiresAt` (`api/auth/contract.go:30` there), so
+    The captures predate `RequestID`, which astral-go `91639546` appends to
+    `auth.Contract` after `ExpiresAt` (`api/auth/contract.go:35` there), so
     they no longer decode. A nil pointer is one `0x00`, so the derived form is
     the capture with that byte after the contract's `ExpiresAt` and a frame
     length one greater. It is derived, not captured: the signatures and the
@@ -380,13 +383,13 @@ def with_nil_approval_id(body: bytes, expires_at: str) -> bytes:
     return bytes([len(name)]) + name + len(payload).to_bytes(4, "big") + payload
 
 
-INFO_CLAIMED_BODY = with_nil_approval_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
-"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `ApprovalID`."""
+INFO_CLAIMED_BODY = with_nil_request_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
+"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `RequestID`."""
 
-NEW_NODE_CONTRACT_BODY = with_nil_approval_id(
+NEW_NODE_CONTRACT_BODY = with_nil_request_id(
     LIVE_NEW_NODE_CONTRACT_BODY, "1945d65912793c2a"
 )
-"""`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `ApprovalID`."""
+"""`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `RequestID`."""
 
 PRIVILEGED_MEMBER_ACTION = "mod.user.privileged_member_action"
 """The tier permit astral-go `12592999`'s `NewMembership` writes for
@@ -405,12 +408,14 @@ GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
     "00000001"                                      # one permit
     "01216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000"
     "1945d65912793c2a"                              # ExpiresAt
-    "00"                                            # ApprovalID nil
+    "00"                                            # RequestID nil
 )
 """`mod.auth.contract` payload that astral-go `12592999` wrote for
 `user.NewMembership(id, id, user.TierPrivilegedMember, nil, d)` with
 `ExpiresAt` set to `LIVE_NEW_NODE_CONTRACT_BODY`'s, the call astrald `9d90aaea`'s
-`user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`)."""
+`user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`).
+astral-go `91639546`'s `NewMembership` writes the same bytes for that call: its
+`requestID` takes the place of `ApprovalID`."""
 
 
 def frame_error(message: str) -> tuple[str, bytes]:
@@ -518,9 +523,9 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_node_s_contract_id_is_the_id_this_sdk_computes(self):
         """`ContractID` is `astral.ResolveObjectID(contract)` on the node, over
-        the contract as it wrote it, without `ApprovalID`. The SDK hashing the
+        the contract as it wrote it, without `RequestID`. The SDK hashing the
         same bytes gets the same 40, and the contract it encodes today, nil
-        `ApprovalID` included, has another ID: the field is in the hash."""
+        `RequestID` included, has another ID: the field is in the hash."""
         info, _ = self.info(INFO_CLAIMED_BODY)
         stamp = bytes.fromhex("19549323c0d33653")
         current = payload_bytes(info.contract)
@@ -533,7 +538,7 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_captured_contract_is_fully_signed(self):
         info, _ = self.info(INFO_CLAIMED_BODY)
-        self.assertIsNone(info.contract.contract.approval_id)
+        self.assertIsNone(info.contract.contract.request_id)
         self.assertTrue(info.contract.fully_signed)
 
     def test_the_manager_s_bootstrap_frame_decodes_to_the_derived_user(self):
@@ -547,8 +552,8 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertEqual(len(result.token), 32)
         self.assertEqual(payload_bytes(result), payload)
 
-    def test_the_pre_approval_id_contract_capture_is_refused(self):
-        """The capture stops where `ApprovalID`'s nil flag belongs."""
+    def test_the_pre_request_id_contract_capture_is_refused(self):
+        """The capture stops where `RequestID`'s nil flag belongs."""
         (_, payload), = frames_of(LIVE_NEW_NODE_CONTRACT_BODY)
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(payload))
@@ -562,13 +567,13 @@ class LiveCaptureTest(unittest.TestCase):
 
     def test_the_go_membership_is_one_privileged_member_permit(self):
         """The shape astrald `9d90aaea`'s `user.new_node_contract` answers:
-        one tier permit, not delegable, no `ApprovalID`."""
+        one tier permit, not delegable, no `RequestID`."""
         contract = Contract.read_payload(object_reader(GO_MEMBERSHIP_PAYLOAD))
         self.assertEqual(
             [(p.action, p.delegation) for p in contract.permits],
             [(PRIVILEGED_MEMBER_ACTION, 0)],
         )
-        self.assertIsNone(contract.approval_id)
+        self.assertIsNone(contract.request_id)
         self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
 
     def test_the_swarm_status_capture_is_one_member_then_an_eos(self):
@@ -599,6 +604,21 @@ class RoundTripTest(unittest.TestCase):
 
     def test_an_expulsion_round_trips(self):
         self.assert_round_trips(an_expulsion())
+
+    def test_expulsion_request_id_roundtrips(self):
+        """A set `request_id` reads back as itself, inside the signed form too,
+        and costs its flag and 40 bytes over the nil one."""
+        request = ExpulsionGoVectorTest.REQUEST_ID
+        expulsion = an_expulsion()
+        expulsion.request_id = request
+        self.assert_round_trips(expulsion)
+        signed = SignedExpulsion(expulsion=expulsion, issuer_sig=a_signature())
+        self.assert_round_trips(signed)
+        again = SignedExpulsion.read_payload(object_reader(payload_bytes(signed)))
+        self.assertEqual(again.expulsion.request_id, request)
+        self.assertEqual(
+            len(payload_bytes(expulsion)), len(payload_bytes(an_expulsion())) + 40
+        )
 
     def test_a_signed_expulsion_round_trips(self):
         self.assert_round_trips(
@@ -678,7 +698,7 @@ class InfoGoVectorTest(unittest.TestCase):
         claimed = self.value("info_claimed")
         self.assertEqual((claimed.state, claimed.manager), (STATE_CLAIMED, manager))
         self.assertEqual(claimed.node_alias, FURRY_BOLT_ALIAS)
-        self.assertIsNone(claimed.contract.contract.approval_id)
+        self.assertIsNone(claimed.contract.contract.request_id)
 
     def test_state_and_manager_follow_the_four_older_fields(self):
         """Appended in Go field order: the claimed payload is the four older
@@ -794,6 +814,26 @@ class BlueprintParityTest(unittest.TestCase):
         ],
     }
 
+    APPENDED = {
+        "mod.user.expulsion": [("RequestID", "ptr:object_id.sha256")],
+    }
+    """Fields astral-go appends after the node's own, read ahead of the pins:
+    `Expulsion.RequestID` at astral-go `a338ea87`, which `furry-bolt`
+    predates. `test_the_expulsion_declaration_equals_astral_go_s_blueprint`
+    reads the whole schema from Go's own blueprint."""
+
+    GO_EXPULSION_BLUEPRINT = (
+        "00126d6f642e757365722e657870756c73696f6e00000004010006497373756572"
+        "1961737472616c2e626c75657072696e742e7074725f7370656300086964656e74"
+        "6974790100075375626a6563741961737472616c2e626c75657072696e742e7074"
+        "725f7370656300086964656e7469747901000a457870656c6c656441741f617374"
+        "72616c2e626c75657072696e742e7072696d69746976655f73706563000474696d"
+        "650100095265717565737449441961737472616c2e626c75657072696e742e7074"
+        "725f7370656300106f626a6563745f69642e7368613235360000"
+    )
+    """The payload of `astral.BlueprintOf(&user.Expulsion{})` from a program
+    linked against astral-go `a338ea87`."""
+
     @staticmethod
     def rendered(spec: object) -> str:
         name = type(spec).__name__.replace("Spec", "").lower()
@@ -806,8 +846,17 @@ class BlueprintParityTest(unittest.TestCase):
                 kind = by_name[type_name]
                 self.assertEqual(
                     [(f.wire_name, self.rendered(f.spec)) for f in kind.FIELDS],
-                    expected,
+                    expected + self.APPENDED.get(type_name, []),
                 )
+
+    def test_the_expulsion_declaration_equals_astral_go_s_blueprint(self):
+        name = b"astral.blueprint"
+        go = decode(bytes([len(name)]) + name + bytes.fromhex(self.GO_EXPULSION_BLUEPRINT))
+        self.assertEqual(str(go.type), Expulsion.ASTRAL_TYPE)
+        self.assertEqual(
+            [(str(f.name), spec_of(f.spec)) for f in go.fields],
+            [(f.wire_name, f.spec) for f in Expulsion.FIELDS],
+        )
 
     def test_the_action_types_carry_the_embedded_fields_first(self):
         """Go promotes an embedded struct's fields, so `auth.Action`'s two come
@@ -939,6 +988,132 @@ class ExpulsionSignableTest(unittest.TestCase):
         self.assertEqual(signed.expulsion.issuer, USER_ID)
         with self.assertRaises(AttributeError):
             signed.issuer  # noqa: B018 -- the assertion is that it raises
+
+
+class ExpulsionGoVectorTest(unittest.TestCase):
+    """`mod.user.expulsion` and `mod.user.signed_expulsion` as astral-go
+    `a338ea87` writes them, with `RequestID` set and nil.
+
+    The expulsion vectors of `vectors/request_id.json` are pure data: a
+    program linked against astral-go `a338ea87` wrote `vectorExpulsion` of
+    `api/user/expulsion_test.go` there with `WriteTo`, `astral.EncodeBytes`
+    and `json.Marshal`, with its ObjectID and `SignableHash`; its `Source`
+    names the values. `Payload` and `SignableHash` are the ones
+    `TestExpulsionEncodingWithRequestIDGolden` asserts there.
+    """
+
+    GO_REV = "a338ea87"
+    REQUEST_ID = ObjectID(size=128, hash=hashlib.sha256(b"expel request").digest())
+    """`vectorRequestID` of `api/user/expulsion_test.go` at `a338ea87`."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        path = pathlib.Path(__file__).parent / "vectors" / "request_id.json"
+        cls.vectors = {
+            v["Name"]: v
+            for v in json.loads(path.read_text())["Vectors"]
+            if v["Type"].startswith("mod.user.")
+        }
+
+    def decoded(self, name: str):
+        vector = self.vectors[name]
+        cls = default_blueprints().find(vector["Type"])
+        return cls.read_payload(object_reader(bytes.fromhex(vector["Payload"])))
+
+    @staticmethod
+    def vector_expulsion(request_id: ObjectID | None) -> Expulsion:
+        """`vectorExpulsion`: the key of seed 1 expels the key of seed 2."""
+        return Expulsion(
+            issuer=Identity.parse(
+                "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+            ),
+            subject=Identity.parse(
+                "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+            ),
+            expelled_at=Time.parse("2023-11-14T22:13:20.123456789Z"),
+            request_id=request_id,
+        )
+
+    def test_the_three_vectors_are_present(self):
+        self.assertEqual(
+            sorted(self.vectors),
+            [
+                "expulsion_with_request_id",
+                "expulsion_without_request_id",
+                "signed_expulsion_with_request_id",
+            ],
+        )
+
+    def test_every_payload_decodes_and_re_encodes_byte_for_byte(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                self.assertEqual(payload_bytes(self.decoded(name)).hex(), vector["Payload"])
+                raw = bytes.fromhex(vector["Encoded"])
+                self.assertEqual(encode(decode(raw)), raw)
+
+    def test_every_object_id_is_go_s(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                self.assertEqual(str(object_id(self.decoded(name))), vector["ID"])
+
+    def test_the_expulsion_built_here_is_go_s_and_reads_back(self):
+        for name, request_id in (
+            ("expulsion_without_request_id", None),
+            ("expulsion_with_request_id", self.REQUEST_ID),
+        ):
+            with self.subTest(vector=name):
+                payload = payload_bytes(self.vector_expulsion(request_id))
+                self.assertEqual(payload.hex(), self.vectors[name]["Payload"])
+                again = Expulsion.read_payload(object_reader(payload))
+                self.assertEqual(again.request_id, request_id)
+
+    def test_the_signable_hash_is_go_s_and_covers_the_request(self):
+        """The hash a signature covers changes with `request_id`; the text a
+        signer reads does not."""
+        with_id = self.vector_expulsion(self.REQUEST_ID)
+        without = self.vector_expulsion(None)
+        self.assertEqual(
+            with_id.signable_hash().hex(),
+            self.vectors["expulsion_with_request_id"]["SignableHash"],
+        )
+        self.assertEqual(
+            without.signable_hash().hex(),
+            self.vectors["expulsion_without_request_id"]["SignableHash"],
+        )
+        self.assertEqual(with_id.signable_text(), without.signable_text())
+
+    def test_decode_refuses_an_expulsion_missing_the_trailing_flag(self):
+        """The layout before `RequestID` -- Go's nil vector without its last
+        byte -- runs out of input, as astral-go `a338ea87`'s
+        `TestExpulsionOldLayoutDoesNotDecode` does."""
+        old = bytes.fromhex(self.vectors["expulsion_without_request_id"]["Payload"])[:-1]
+        with self.assertRaises(ShortRead):
+            Expulsion.read_payload(object_reader(old))
+
+    def test_the_go_json_reads_back_to_the_go_payload_and_marshals_to_itself(self):
+        for name, vector in self.vectors.items():
+            with self.subTest(vector=name):
+                value = jsoncodec.unmarshal(vector["Type"], vector["JSON"])
+                self.assertEqual(payload_bytes(value).hex(), vector["Payload"])
+                self.assertEqual(jsoncodec.marshal(self.decoded(name)), vector["JSON"])
+
+    def test_the_signed_expulsion_carries_the_request(self):
+        signed = self.decoded("signed_expulsion_with_request_id")
+        self.assertEqual(signed.expulsion.request_id, self.REQUEST_ID)
+        self.assertIsNotNone(signed.issuer_sig)
+
+    def test_the_golden_hashes_are_astral_go_s_own(self):
+        """The two `SignableHash` values are the strings astral-go `a338ea87`
+        asserts in `TestExpulsionEncodingWithRequestIDGolden`."""
+        try:
+            source = reference.read(
+                reference.ASTRAL_GO, "api/user/expulsion_test.go", self.GO_REV
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        for name in ("expulsion_without_request_id", "expulsion_with_request_id"):
+            with self.subTest(vector=name):
+                self.assertIn(f'"{self.vectors[name]["SignableHash"]}"', source)
 
 
 class ContractValidityTest(unittest.TestCase):
@@ -1938,7 +2113,7 @@ class LiveUserTest(live_support.LiveCase):
                 [(p.action, p.delegation) for p in contract.permits],
                 [(PRIVILEGED_MEMBER_ACTION, 0)],
             )
-            self.assertIsNone(contract.approval_id)
+            self.assertIsNone(contract.request_id)
             self.assertEqual(contract.issuer, client.host_id)
             self.assertFalse(contract.expired)
         await self.assert_no_open_sockets()
@@ -2128,11 +2303,20 @@ class CitationTest(unittest.TestCase):
         ("api/user/info.go", 37): "}",
     }
 
-    def assert_lands(self, repo: str, anchors: dict) -> None:
+    AHEAD_REV = "a338ea87"
+    ASTRAL_GO_LINES_AHEAD = {
+        ("api/user/expulsion.go", 17): "ExpelledAt astral.Time",
+        ("api/user/expulsion.go", 31): "RequestID *astral.ObjectID",
+        ("api/user/expulsion.go", 32): "}",
+    }
+    """The lines `Expulsion` cites at astral-go `a338ea87`, ahead of the pin:
+    `RequestID` is the struct's last field, after `ExpelledAt`."""
+
+    def assert_lands(self, repo: str, anchors: dict, rev: str | None = None) -> None:
         for (path, number), expected in anchors.items():
             with self.subTest(file=path, line=number):
                 try:
-                    line = reference.cited_line(repo, path, number)
+                    line = reference.cited_line(repo, path, number, rev)
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(expected, line)
@@ -2143,13 +2327,18 @@ class CitationTest(unittest.TestCase):
     def test_every_astral_go_anchor_lands_on_its_claim(self):
         self.assert_lands(reference.ASTRAL_GO, self.ASTRAL_GO_LINES)
 
+    def test_every_astral_go_anchor_ahead_of_the_pin_lands_on_its_claim(self):
+        self.assert_lands(reference.ASTRAL_GO, self.ASTRAL_GO_LINES_AHEAD, self.AHEAD_REV)
+
     def test_the_module_cites_no_line_this_test_does_not_check(self):
         """A citation the suite does not read is a citation nobody re-reads."""
         source = pathlib.Path(user_module.__file__).read_text(encoding="utf-8")
         cited = set(re.findall(r"(mod/\w+/src/\w+\.go|api/user/\w+\.go):(\d+)", source))
         checked = {
             (path, str(number))
-            for path, number in list(self.ASTRALD_LINES) + list(self.ASTRAL_GO_LINES)
+            for path, number in [
+                *self.ASTRALD_LINES, *self.ASTRAL_GO_LINES, *self.ASTRAL_GO_LINES_AHEAD
+            ]
         }
         self.assertEqual(cited - checked, set())
 

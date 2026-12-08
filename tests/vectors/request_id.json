@@ -1,0 +1,125 @@
+{
+  "Source": {
+    "mod.auth.contract": "astral-go 916395461393a8eef2c4655861bf6be5d62f9309 (AG-RID, branch grzegorz/dev/ss-ag-rid, bound for astrald-interim): auth.Contract and auth.SignedContract written by WriteTo, astral.EncodeBytes, astral.ResolveObjectID and json.Marshal. The two contracts are goldenContracts of api/auth/contract_test.go there, and Encoded is its encoded hex: the claim membership of secp256k1 G to 2G, one mod.user.privileged_member_action permit, expiring 2027-12-08T00:00:00Z, RequestID nil and {Size 1234, Hash 0xab x 32}. The signed contract carries ecdsa.Sign (RFC 6979, DER) over SignableHash by private keys 1 (issuer) and 2 (subject).",
+    "mod.user.expulsion": "astral-go a338ea871199f1b4c7646cfb4356aafa93217b57 (AG-XRID, branch grzegorz/dev/ss-ag-xrid, bound for astrald-interim): user.Expulsion and user.SignedExpulsion written the same way, plus Expulsion.SignableHash. The values are vectorExpulsion of api/user/expulsion_test.go there: the key of seed 1 (32 bytes of 0x01) expels the key of seed 2 at 2023-11-14T22:13:20.123456789Z, RequestID nil and {Size 128, Hash sha256(\"expel request\")}; Payload and SignableHash are TestExpulsionEncodingWithRequestIDGolden's. The signed expulsion carries ecdsa.Sign (RFC 6979, DER) over SignableHash by the seed-1 key."
+  },
+  "Vectors": [
+    {
+      "Name": "contract_without_request_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d8000000",
+      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d8000000",
+      "ID": "data1ear73ftzzqitgrsneg4osijwkup9g6uiffotic6q64uw91xqhfu3g",
+      "JSON": {
+        "ExpiresAt": "2027-12-08T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.user.privileged_member_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "RequestID": null,
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "contract_with_request_id",
+      "Type": "mod.auth.contract",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
+      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
+      "ID": "data1mjttfaf9gwswock4i7zhgheosfx3fuegqpfx4c9k8papd8azw1igi",
+      "JSON": {
+        "ExpiresAt": "2027-12-08T00:00:00Z",
+        "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "Permits": [
+          {
+            "Action": "mod.user.privileged_member_action",
+            "Constraints": null,
+            "Delegation": 0
+          }
+        ],
+        "RequestID": "data1npfk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7m",
+        "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+      }
+    },
+    {
+      "Name": "signed_contract_with_request_id",
+      "Type": "mod.auth.signed_contract",
+      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100463044022025ebef5b05c600e3d4bf73ce10a80e6384eee4e07bb4976766846d528af1f26f0220686718ef3f23185d35fe15510e8767dc7c9a6b85d0745875ae2f44c182933892010461736e3100473045022100989b476d2275acd8b7772adcbef99960e4af1ebf7b481fd1f4a40dd8167c2f3c022018baa00079c32c26024a2ce911dfdac6dd7d48de243ee44a3f64278a27975c1e",
+      "Encoded": "186d6f642e617574682e7369676e65645f636f6e747261637401010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100463044022025ebef5b05c600e3d4bf73ce10a80e6384eee4e07bb4976766846d528af1f26f0220686718ef3f23185d35fe15510e8767dc7c9a6b85d0745875ae2f44c182933892010461736e3100473045022100989b476d2275acd8b7772adcbef99960e4af1ebf7b481fd1f4a40dd8167c2f3c022018baa00079c32c26024a2ce911dfdac6dd7d48de243ee44a3f64278a27975c1e",
+      "ID": "data1iuhqypfmy3ocdm16zr3oznbp79f91epkkmta6yw9148oez5xpajno",
+      "JSON": {
+        "Contract": {
+          "ExpiresAt": "2027-12-08T00:00:00Z",
+          "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "Permits": [
+            {
+              "Action": "mod.user.privileged_member_action",
+              "Constraints": null,
+              "Delegation": 0
+            }
+          ],
+          "RequestID": "data1npfk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7miqi4zk7m",
+          "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+        },
+        "IssuerSig": {
+          "Data": "MEQCICXr71sFxgDj1L9zzhCoDmOE7uTge7SXZ2aEbVKK8fJvAiBoZxjvPyMYXTX+FVEOh2fcfJprhdB0WHWuL0TBgpM4kg==",
+          "Scheme": "asn1"
+        },
+        "SubjectSig": {
+          "Data": "MEUCIQCYm0dtInWs2Ld3Kty++Zlg5K8ev3tIH9H0pA3YFnwvPAIgGLqgAHnDLCYCSizpEd/axt19SN4kPuRKP2QniieXXB4=",
+          "Scheme": "asn1"
+        }
+      }
+    },
+    {
+      "Name": "expulsion_without_request_id",
+      "Type": "mod.user.expulsion",
+      "Payload": "01031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd1500",
+      "Encoded": "126d6f642e757365722e657870756c73696f6e01031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd1500",
+      "ID": "data1gjhwao6fpgc8n7m6tj5gyjt86oxq8h46o9i4d9qseep1m6ebdoejj",
+      "JSON": {
+        "ExpelledAt": "2023-11-14T22:13:20.123456789Z",
+        "Issuer": "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+        "RequestID": null,
+        "Subject": "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      },
+      "SignableHash": "f298878ad330e2eafd14ecc04c4fe83dc7e6bd0fd743fbac84364bf202382129"
+    },
+    {
+      "Name": "expulsion_with_request_id",
+      "Type": "mod.user.expulsion",
+      "Payload": "01031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd15010000000000000080d33a2f5669e7deb08144d47bde97102bfff67b881b92dc4573124ca86fd06fd5",
+      "Encoded": "126d6f642e757365722e657870756c73696f6e01031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd15010000000000000080d33a2f5669e7deb08144d47bde97102bfff67b881b92dc4573124ca86fd06fd5",
+      "ID": "data1eadf49389f6b4pabdyt6m9j7zz7ma7z9ggy1qkew3zeomyjmbr33q",
+      "JSON": {
+        "ExpelledAt": "2023-11-14T22:13:20.123456789Z",
+        "Issuer": "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+        "RequestID": "data1ebw34f7mgu366snywjid554mtyk99637aogh15tnzgr1cibz7y56i",
+        "Subject": "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+      },
+      "SignableHash": "0cbafe4ff2f83a6e023047cbfa7b7bf578edfe63024e52299ba20b025612672e"
+    },
+    {
+      "Name": "signed_expulsion_with_request_id",
+      "Type": "mod.user.signed_expulsion",
+      "Payload": "0101031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd15010000000000000080d33a2f5669e7deb08144d47bde97102bfff67b881b92dc4573124ca86fd06fd5010461736e3100473045022100b5ee59ae99ce397a52f99361ebe63d10bf7ab212197e3a36b510119240eae61f02206683d8beb548ed777e80916ae824c7cd468a9d0d10e2fba0ce663ace4a0a7fbf",
+      "Encoded": "196d6f642e757365722e7369676e65645f657870756c73696f6e0101031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d076617979cfe3d85cd15010000000000000080d33a2f5669e7deb08144d47bde97102bfff67b881b92dc4573124ca86fd06fd5010461736e3100473045022100b5ee59ae99ce397a52f99361ebe63d10bf7ab212197e3a36b510119240eae61f02206683d8beb548ed777e80916ae824c7cd468a9d0d10e2fba0ce663ace4a0a7fbf",
+      "ID": "data1q8shwqujpm5gdc7cfj5yb1q63kus9mx1royjddirx7xiwjesepgom",
+      "JSON": {
+        "Expulsion": {
+          "ExpelledAt": "2023-11-14T22:13:20.123456789Z",
+          "Issuer": "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+          "RequestID": "data1ebw34f7mgu366snywjid554mtyk99637aogh15tnzgr1cibz7y56i",
+          "Subject": "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+        },
+        "IssuerSig": {
+          "Data": "MEUCIQC17lmumc45elL5k2Hr5j0Qv3qyEhl+Oja1EBGSQOrmHwIgZoPYvrVI7Xd+gJFq6CTHzUaKnQ0Q4vugzmY6zkoKf78=",
+          "Scheme": "asn1"
+        }
+      }
+    }
+  ]
+}
