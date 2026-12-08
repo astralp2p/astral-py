@@ -608,7 +608,7 @@ class RoundTripTest(unittest.TestCase):
     def test_expulsion_request_id_roundtrips(self):
         """A set `request_id` reads back as itself, inside the signed form too,
         and costs its flag and 40 bytes over the nil one."""
-        request = ExpulsionGoVectorTest.REQUEST_ID
+        request = ObjectID(size=128, hash=hashlib.sha256(b"expel request").digest())
         expulsion = an_expulsion()
         expulsion.request_id = request
         self.assert_round_trips(expulsion)
