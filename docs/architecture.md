@@ -1995,13 +1995,29 @@ there).
 
 **Amendment: the request is `Name`, `Vfs` and `Evaluator`, and `register` sends the nonce.**
 `Apphost.register` loses `grant_permits` and `contract_permits`, and each `Apphost` draws a
-128-bit nonce, as 32 hex digits, when it is made. The request is read ahead of the pins, as
-`CLAUDE.md` records for `RequestID`: `tests/test_api_apphost.py` pins six `register_request`
-vectors and the blueprint against astral-go `8bfa2352`'s own output and reads its citations
-there. A node at the astrald pin still reads the permit lists, so it cannot read the request;
-moving the pins onto an astrald and an astral-go without them ends that. `sys.register_manager`
-keeps both lists, as `mod.sys.register_manager_request` has them at the pin. astral-go
-`8bfa2352` drops `GrantPermits` from that request too (`api/sys/register_manager_request.go:40-44`
-there), and this amendment does not follow it.
+128-bit nonce, as 32 hex digits, when it is made and draws a new one once a call receives its
+token. A call that ends without a token keeps the nonce, so the next call re-attaches to the
+registration it filed while that registration is open; a call after a token files a
+registration of its own, so one module client registers several apps one after another, as
+astrald's E2E scripts do. astral-go's client keeps its nonce and registers one app per client;
+the SDK draws again because re-attaching after a token would hand the next app the first
+app's identity if the node matched a delivered registration on the nonce. Two calls in flight
+at once present one nonce, so registering apps at the same time takes an `Apphost(client)`
+each. The request is read ahead of the pins, as `CLAUDE.md` records for `RequestID`:
+`tests/test_api_apphost.py` pins six `register_request` vectors and the blueprint against
+astral-go `8bfa2352`'s own output and reads its citations there. A node at the astrald pin
+still reads the permit lists, so it cannot read the request; moving the pins onto an astrald
+and an astral-go without them ends that.
+
+**Amendment: the manager request drops `GrantPermits` too.** astral-go `8bfa2352` drops
+`GrantPermits` from `mod.sys.register_manager_request`, which becomes `Name`,
+`ContractPermits` and `Policies` (`api/sys/register_manager_request.go:40-44` there), and
+astrald moves onto that revision in the merge window that takes this amendment.
+`RegisterManagerRequest` follows it, and `Sys.register_manager` loses `grant_permits`, which
+falls through to the query keywords and is refused with `TypeError`. `tests/test_api_sys.py`
+pins the request's two vectors and its blueprint against the same revision's output and reads
+the two types there; the same program linked against `1ec701ca` reproduces the four-field
+vectors they replace. The request is read ahead of the pins on the same terms as the register
+request.
 
 This supersedes 11.14's statement that `RegisterRequest` keeps `GrantPermits`.

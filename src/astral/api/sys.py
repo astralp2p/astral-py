@@ -11,19 +11,23 @@ client below.
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
 pins, astrald `6974d9e7` and astral-go `1ec701ca`**, which carry `mod/sys`
-and `api/sys` (`tests/test_api_sys.py`, `CitationTest`). The protocol
-text is astral-docs `protocols/sys/`.
+and `api/sys` (`tests/test_api_sys.py`, `CitationTest`), **except the
+manager request's, which are read at astral-go `8bfa2352`** (see
+`RegisterManagerRequest`). The protocol text is astral-docs
+`protocols/sys/`.
 
 ## The appointment
 
 **`sys.register_manager` appoints the node's manager, once.** The op replaces
-`apphost.register_manager` with the same arguments, input, answer and errors;
-its types replace `mod.apphost.register_manager_request` and
-`mod.apphost.policy_binding` with the same fields
-(`api/sys/register_manager_request.go:36-41,64-68`, `api/sys/module.go:10`).
-It provisions a new App identity as `apphost.register` does, holding the
-permits the request asks for, writes the manager record last and answers the
-access token (`mod/sys/src/op_register_manager.go:38-63`, `OpRegisterManager`;
+`apphost.register_manager` with the same arguments, input, answer and errors,
+and its types replace `mod.apphost.register_manager_request` and
+`mod.apphost.policy_binding` (`api/sys/module.go:10`). astral-go `8bfa2352`
+then drops `GrantPermits` from the request, so the manager asks for its
+permits in `ContractPermits` alone
+(`api/sys/register_manager_request.go:31-44` there). The op provisions a new
+App identity as `apphost.register` does, holding the permits the request asks
+for, writes the manager record last and answers the access token
+(`mod/sys/src/op_register_manager.go:38-63`, `OpRegisterManager`;
 `appointManager`, `:67-88`). The request's `Policies` field stays on the wire,
 and this client always sends it empty. The op refuses a network origin
 (`mod/sys/src/op_register_manager.go:43-45`), then answers an invalid permit
@@ -62,9 +66,13 @@ session on the fresh node received the manager's token, and the claimed node
 answered `node is not fresh`. Neither frame names the op, and the handler
 moved to `mod/sys` with its answers unchanged, so the captures stand for
 `sys.register_manager` by inference from the astrald diff; no node running the
-sys module was queried. The `mod.sys.*` vectors were produced by a Go program
-linked against astral-go branch `intern0/dev/sys-api`, which merged as
-`4a3e111c`, which the pin `1ec701ca` carries; the test reads the two types' names and fields at that pin.
+sys module was queried. The `mod.sys.policy_binding` vectors were produced by
+a Go program linked against astral-go branch `intern0/dev/sys-api`, which
+merged as `4a3e111c`, which the pin `1ec701ca` carries. The
+`mod.sys.register_manager_request` vectors were produced by a Go program
+linked against astral-go `8bfa2352`; the same program linked against
+`1ec701ca` reproduces the four-field vectors they replace byte for byte. The
+test reads the two types' names and fields at `8bfa2352`.
 """
 
 from __future__ import annotations
@@ -103,7 +111,8 @@ under the default gate denies the query instead, which surfaces as `Denied`.
 @record("mod.sys.policy_binding")
 class PolicyBinding:
     """One element of `RegisterManagerRequest.policies`
-    (`api/sys/register_manager_request.go:64-68`, `PolicyBinding`).
+    (`api/sys/register_manager_request.go:67-71` at astral-go `8bfa2352`,
+    `PolicyBinding`; unchanged since the pin).
 
     Declared so the request's wire form stays complete. The node refuses a
     request that carries any binding, and `Sys.register_manager` sends none.
@@ -116,17 +125,30 @@ class PolicyBinding:
 
 @record("mod.sys.register_manager_request")
 class RegisterManagerRequest:
-    """What an app sends `sys.register_manager` to become the node's manager
-    (`api/sys/register_manager_request.go:36-41`, `RegisterManagerRequest`).
+    """What an app sends `sys.register_manager` to become the node's manager,
+    as astral-go `8bfa2352` declares it
+    (`api/sys/register_manager_request.go:40-44` there,
+    `RegisterManagerRequest`).
 
     `name` means what it means in `astral.api.apphost.RegisterRequest`.
-    `grant_permits` and `contract_permits` are the permits the manager asks
-    for, each with its constraints. `policies` is a wire field the node
-    refuses when it is not empty; this SDK always sends it empty.
+    `contract_permits` are the permits the manager asks to hold in a signed
+    node-to-manager contract, each with its constraints. They are the
+    request's one permit list, and astral-go records as open whether the
+    manager keeps them (`api/sys/register_manager_request.go:31-39` there).
+    `policies` is a wire field the node refuses when it is not empty; this
+    SDK always sends it empty.
+
+    **A node at the astrald pin cannot read this request.** astrald
+    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has
+    `GrantPermits` between `Name` and `ContractPermits`
+    (`api/sys/register_manager_request.go:36-41` at `1ec701ca`), so it reads
+    the contract permits as grant permits, the empty `Policies` as the
+    contract permits, and then finds no `Policies` left to read (inferred
+    from the two field lists). Moving the pins onto astral-go `8bfa2352` and
+    an astrald built on it ends that.
     """
 
     name: str = wire("Name", Primitive("string8"))
-    grant_permits: list[Permit | None] = wire("GrantPermits", Slice("mod.auth.permit"))
     contract_permits: list[Permit | None] = wire("ContractPermits", Slice("mod.auth.permit"))
     policies: list[PolicyBinding | None] = wire(
         "Policies", Slice("mod.sys.policy_binding")
@@ -147,7 +169,6 @@ class Sys(ModuleClient):
         self,
         *,
         name: str | None = None,
-        grant_permits: Iterable[Permit | str] | None = None,
         contract_permits: Iterable[Permit | str] | None = None,
         **kw: Any,
     ) -> AccessToken:
@@ -163,13 +184,15 @@ class Sys(ModuleClient):
         `user.bootstrap` or `user.join`.
 
         `name` is `Apphost.register`'s, with its coercion and refusal.
-        `grant_permits` and `contract_permits` are the permits the manager
-        asks for; each entry is a `Permit`, constraints and all, or an action
-        name, and an action name that is empty or over 255 UTF-8 bytes raises
-        `BadArgument` before a query leaves. All three are keyword-only. The
+        `contract_permits` are the permits the manager asks for; each entry is
+        a `Permit`, constraints and all, or an action name, and an action name
+        that is empty or over 255 UTF-8 bytes raises `BadArgument` before a
+        query leaves. Both are keyword-only. The removed `grant_permits` falls
+        through to the query keywords, which refuse it with `TypeError`. The
         query carries no argument and the request travels on the channel as
         one object, as astral-go's client sends it, here even when every field
-        is empty.
+        is empty. A node at the astrald pin cannot read the request (see
+        `RegisterManagerRequest`).
 
         The default gate admits the op on a fresh node, to a session with a
         token or without, and denies it on an unclaimed node, which surfaces
@@ -181,9 +204,6 @@ class Sys(ModuleClient):
         """
         req = RegisterManagerRequest(
             name=_app_name(name, OP_REGISTER_MANAGER) or "",
-            grant_permits=_permit_list(
-                grant_permits, "grant_permits", OP_REGISTER_MANAGER
-            ),
             contract_permits=_permit_list(
                 contract_permits, "contract_permits", OP_REGISTER_MANAGER
             ),

@@ -499,11 +499,12 @@ class Apphost(ModuleClient):
 
     def __init__(self, client: Client) -> None:
         super().__init__(client)
-        # The nonce every `register` of this module client presents. A call
+        # The nonce the next `register` of this module client presents. A call
         # after a dropped one re-attaches to the registration the dropped call
         # filed only when it presents the same nonce, and an app calls again
         # with the client it called with, as astral-go's client does
-        # (`api/apphost/client/client.go:18-23,38` at `8bfa2352`).
+        # (`api/apphost/client/client.go:18-23,38` at `8bfa2352`). `register`
+        # draws the next one once a token arrives.
         self._registrant = secrets.token_hex(16)
 
     # --- read-only ---
@@ -622,13 +623,19 @@ class Apphost(ModuleClient):
         and the node does not verify it.
 
         Every call presents this module client's registrant nonce as the
-        `nonce` argument: 128 random bits as 32 hex digits, drawn once when the
-        module client is made. A call after a dropped one therefore
-        re-attaches to the registration the dropped call filed and receives
-        its token, instead of filing another (`register.go:32-36` there). One
-        module client registers one app: `client.apphost` is one per `Client`,
-        and `Apphost(client)` draws a nonce of its own. The `nonce` query
-        keyword is the query's correlator, not this nonce. The nonce is a
+        `nonce` argument: 128 random bits as 32 hex digits. A call after a
+        dropped one therefore re-attaches to the registration the dropped call
+        filed and receives its token, instead of filing another
+        (`register.go:32-36` there). The nonce outlives a call that ends
+        without a token, dropped or refused, so the next call re-attaches to a
+        registration still open under it, whatever that call asks for. Once a
+        token arrives the module client draws a new nonce, so one module client
+        registers several apps one after another, each with a registration of
+        its own; astral-go's client keeps its nonce and registers one app per
+        client. Two calls in flight at once present one nonce and re-attach to
+        one registration, so registering apps at the same time takes an
+        `Apphost(client)` each, which draws a nonce of its own. The `nonce`
+        query keyword is the query's correlator, not this nonce. The nonce is a
         bearer credential while the registration is open, and astrald's query
         log redacts the `token` and `passphrase` arguments alone
         (`astrald/core/query_log.go:12`), so a node at the pin logs it.
@@ -662,7 +669,11 @@ class Apphost(ModuleClient):
             raise ProtocolError(
                 f"{OP_REGISTER}: the stream ended without answering the request"
             )
-        return self._expect(answers[0], AccessToken, OP_REGISTER)
+        token = self._expect(answers[0], AccessToken, OP_REGISTER)
+        # The registration this nonce filed has delivered its token, so the
+        # next call is another app and must not re-attach to it.
+        self._registrant = secrets.token_hex(16)
+        return token
 
     # --- object holds ---
 

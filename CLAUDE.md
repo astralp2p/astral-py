@@ -51,12 +51,16 @@ astral-go that carry both fields ends this exception.
 **`mod.apphost.register_request` is read ahead of the pins too.** On the same
 line, astral-go `8bfa2352` drops `GrantPermits` and `ContractPermits`, so the
 request is `Name`, `Vfs` and `Evaluator`, and `apphost.register` presents a
-registrant nonce as its `nonce` argument, one per module client. A node at the
-astrald pin still reads the permit lists and cannot read the request. The
-evidence is that revision's output (`REGISTER_GO_VECTORS` in
+registrant nonce as its `nonce` argument, one per module client until a call
+receives its token. A node at the astrald pin still reads the permit lists and
+cannot read the request. The evidence is that revision's output
+(`REGISTER_GO_VECTORS` in
 `tests/test_api_apphost.py`, which holds astral-go's own golden hex), and the
-request's citations are read there (design 11.15). Moving the pins to an
-astrald and an astral-go without the permit lists ends this exception.
+request's citations are read there (design 11.15). The same revision drops
+`GrantPermits` from `mod.sys.register_manager_request`, which the SDK reads
+there as well (`MANAGER_GO_VECTORS` in `tests/test_api_sys.py`). Moving the
+pins to an astrald and an astral-go without the permit lists ends this
+exception.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.

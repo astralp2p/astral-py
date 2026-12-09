@@ -86,7 +86,7 @@ from astral.object import Ack, Bundle
 from astral.objectid import object_id
 from astral.registry import default_blueprints
 from astral.session import Session, flush_cancels
-from astral.spec import Primitive, Ptr, Slice
+from astral.spec import Primitive, Ptr
 from astral.transport import Transport
 from astral.types import Duration, Identity, Nonce, ObjectID, Time, Zone
 from astral.wire import Reader, Writer
@@ -343,21 +343,17 @@ class RegisterRequestTypesTest(unittest.TestCase):
                 self.assertEqual(str(object_id(value)), oid)
 
     def test_every_field_declaration_matches_the_go_blueprint(self):
-        for cls in (RegisterRequest,):
-            with self.subTest(type=cls.ASTRAL_TYPE):
-                expected = REGISTER_BLUEPRINTS[cls.ASTRAL_TYPE]
-                self.assertEqual([(f.wire_name, f.spec) for f in cls.FIELDS], expected)
-                got = blueprint_of(cls)
-                self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
-                name = b"astral.blueprint"
-                go = decode(
-                    bytes([len(name)]) + name
-                    + bytes.fromhex(REGISTER_BLUEPRINT_PAYLOADS[cls.ASTRAL_TYPE])
-                )
-                self.assertEqual(str(go.type), cls.ASTRAL_TYPE)
-                self.assertEqual(
-                    [(str(f.name), spec_of(f.spec)) for f in go.fields], expected
-                )
+        expected = REGISTER_BLUEPRINTS[RegisterRequest.ASTRAL_TYPE]
+        self.assertEqual([(f.wire_name, f.spec) for f in RegisterRequest.FIELDS], expected)
+        got = blueprint_of(RegisterRequest)
+        self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
+        name = b"astral.blueprint"
+        go = decode(
+            bytes([len(name)]) + name
+            + bytes.fromhex(REGISTER_BLUEPRINT_PAYLOADS[RegisterRequest.ASTRAL_TYPE])
+        )
+        self.assertEqual(str(go.type), RegisterRequest.ASTRAL_TYPE)
+        self.assertEqual([(str(f.name), spec_of(f.spec)) for f in go.fields], expected)
 
     def test_register_request_has_no_permit_fields(self):
         """Registration asks for no permits, so the request is the name and
@@ -717,6 +713,17 @@ def read_one_then(*replies: tuple[str, bytes]):  # type: ignore[no-untyped-def]
     return handler
 
 
+def in_turn(*handlers):  # type: ignore[no-untyped-def]
+    """One handler per query, in the order the queries arrive, for a test
+    that makes several calls of one op."""
+    pending = iter(handlers)
+
+    async def handler(conn, query) -> None:  # type: ignore[no-untyped-def]
+        await next(pending)(conn, query)
+
+    return handler
+
+
 def go_payload(name: str) -> bytes:
     """A `REGISTER_GO_VECTORS` payload: astral-go's bytes, not the SDK's."""
     return bytes.fromhex(REGISTER_GO_VECTORS[name][1])
@@ -922,32 +929,62 @@ class RegisterTest(ApphostCase):
 
     @bounded()
     async def test_register_sends_a_fresh_nonce_per_client_and_resends_it_on_reattach(self):
-        """A call after a dropped one re-attaches only when it presents the
-        nonce the dropped call presented, so every call of one module client
-        presents one nonce, and another client never presents it. The first
-        call here is dropped: the host reads the request and closes."""
-        calls = 0
-        dropped, answered = read_one_then(), read_one_then(TOKEN_FRAME)
-
-        async def route(conn, query) -> None:  # type: ignore[no-untyped-def]
-            nonlocal calls
-            calls += 1
-            await (dropped if calls == 1 else answered)(conn, query)
-
+        """A call after a dropped or refused one re-attaches only when it
+        presents the nonce that call presented, so one module client presents
+        one nonce until a token arrives, and no other module client presents
+        it. The first call is dropped: the host reads the request and closes.
+        A second module client of the same `Client` registers in between, and
+        the third call is refused before the fourth is answered."""
+        route = in_turn(
+            read_one_then(),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(error_frame("registration declined")),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+        )
         async with MockApphost(routes={OP_REGISTER: route}) as mock:
             client = await self.client(mock)
             with self.assertRaises(ProtocolError):
                 await client.apphost.register(name="app")
+            await Apphost(client).register(name="other")
+            with self.assertRaises(RemoteError):
+                await client.apphost.register(name="app")
             token = await client.apphost.register(name="app")
             self.assertEqual(token.token, TOKEN)
-            first, again = (self.registrant_nonce(q.query) for q in mock.queries)
-            self.assertEqual(again, first)
+            await (await self.client(mock)).apphost.register(name="app")
+            dropped, own, refused, answered, elsewhere = (
+                self.registrant_nonce(q.query) for q in mock.queries
+            )
+        self.assertEqual(refused, dropped)
+        self.assertEqual(answered, dropped)
+        self.assertEqual(len({dropped, own, elsewhere}), 3)
 
-            other = await self.client(mock)
-            await other.apphost.register(name="app")
-            self.assertNotEqual(self.registrant_nonce(mock.queries[-1].query), first)
-            await Apphost(client).register(name="app")
-            self.assertNotEqual(self.registrant_nonce(mock.queries[-1].query), first)
+    @bounded()
+    async def test_register_draws_a_new_nonce_once_a_token_arrives(self):
+        """Apps registered one after another on one module client are a
+        registration each: a token ends its nonce, so the next call files its
+        own registration rather than re-attaching to the one that delivered,
+        as astrald's E2E scripts `hold-isolation` and `indexer-cursor`
+        register theirs. A dropped call keeps the nonce it drew for its
+        retry."""
+        route = in_turn(
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+        )
+        async with MockApphost(routes={OP_REGISTER: route}) as mock:
+            api = (await self.client(mock)).apphost
+            await api.register(name="a")
+            await api.register(name="b")
+            with self.assertRaises(ProtocolError):
+                await api.register(name="c")
+            await api.register(name="c")
+            await api.register(name="d")
+            a, b, c, c_again, d = (self.registrant_nonce(q.query) for q in mock.queries)
+        self.assertEqual(c_again, c)
+        self.assertEqual(len({a, b, c, d}), 4)
 
     @bounded()
     async def test_a_refused_registration_is_a_remote_error(self):
