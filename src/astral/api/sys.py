@@ -119,8 +119,9 @@ class RegisterManagerRequest:
     """What an app sends `sys.register_manager` to become the node's manager
     (`api/sys/register_manager_request.go:36-41`, `RegisterManagerRequest`).
 
-    `name`, `grant_permits` and `contract_permits` mean what they mean in
-    `astral.api.apphost.RegisterRequest`. `policies` is a wire field the node
+    `name` means what it means in `astral.api.apphost.RegisterRequest`.
+    `grant_permits` and `contract_permits` are the permits the manager asks
+    for, each with its constraints. `policies` is a wire field the node
     refuses when it is not empty; this SDK always sends it empty.
     """
 
@@ -161,11 +162,14 @@ class Sys(ModuleClient):
         `user.info` names the manager, and the manager may claim the node with
         `user.bootstrap` or `user.join`.
 
-        `name`, `grant_permits` and `contract_permits` are
-        `Apphost.register`'s, with its coercions and refusals. All three are
-        keyword-only. The query carries no argument and the request
-        travels on the channel as one object, as astral-go's client sends it,
-        here even when every field is empty.
+        `name` is `Apphost.register`'s, with its coercion and refusal.
+        `grant_permits` and `contract_permits` are the permits the manager
+        asks for; each entry is a `Permit`, constraints and all, or an action
+        name, and an action name that is empty or over 255 UTF-8 bytes raises
+        `BadArgument` before a query leaves. All three are keyword-only. The
+        query carries no argument and the request travels on the channel as
+        one object, as astral-go's client sends it, here even when every field
+        is empty.
 
         The default gate admits the op on a fresh node, to a session with a
         token or without, and denies it on an unclaimed node, which surfaces

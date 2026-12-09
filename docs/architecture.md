@@ -1982,3 +1982,26 @@ This supersedes 11.13 whole, 11.9's and 11.10's statements about the policy sett
 delegates and the `POLICY_*` names, and 11.12's register-policy and grant-request facts. The
 module docstrings describe the ops that remain; the citations they keep still resolve at the
 pins.
+
+## 11.15 Section 11.14 — the register request asks for no permits (AMENDED, implemented)
+
+astral-go `8bfa2352`, on the astrald-interim line, drops `GrantPermits` and `ContractPermits`
+from `mod.apphost.register_request` (`api/apphost/register_request.go:9-27` there):
+registration gives the app its `RelayFor` contract to the host alone, and an app asks for any
+other permit with `apphost.request_contract`. Its client presents one registrant nonce per
+client as the `nonce` argument of every `apphost.register`, so a call after a dropped one
+re-attaches to the registration the dropped call filed (`api/apphost/client/register.go:32-36`
+there).
+
+**Amendment: the request is `Name`, `Vfs` and `Evaluator`, and `register` sends the nonce.**
+`Apphost.register` loses `grant_permits` and `contract_permits`, and each `Apphost` draws a
+128-bit nonce, as 32 hex digits, when it is made. The request is read ahead of the pins, as
+`CLAUDE.md` records for `RequestID`: `tests/test_api_apphost.py` pins six `register_request`
+vectors and the blueprint against astral-go `8bfa2352`'s own output and reads its citations
+there. A node at the astrald pin still reads the permit lists, so it cannot read the request;
+moving the pins onto an astrald and an astral-go without them ends that. `sys.register_manager`
+keeps both lists, as `mod.sys.register_manager_request` has them at the pin. astral-go
+`8bfa2352` drops `GrantPermits` from that request too (`api/sys/register_manager_request.go:40-44`
+there), and this amendment does not follow it.
+
+This supersedes 11.14's statement that `RegisterRequest` keeps `GrantPermits`.

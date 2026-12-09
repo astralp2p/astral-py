@@ -27,8 +27,10 @@ field of `mod.auth.contract` and of `mod.user.expulsion`, which
 `test_api_user.CitationTest` at `a338ea87`: the fields arrived there, after the
 pins, and change every contract's and expulsion's bytes, so the SDK reads them
 as those revisions write them before the pins move. Moving the astral-go pin to
-a revision that carries both ends the exception. `rev` also stays because a
-claim named in prose
+a revision that carries both ends the exception. `mod.apphost.register_request`
+is the other exception: `test_api_apphost` reads it at astral-go `8bfa2352`,
+which drops its permit lists, and moving the pins past that revision ends it.
+`rev` also stays because a claim named in prose
 and never read is prose no test can check, which is how `api/apphost.py` once
 carried a security note that had stopped being true.
 

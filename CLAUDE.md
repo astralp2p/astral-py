@@ -48,6 +48,15 @@ revisions. The captures of contracts from earlier nodes stay verbatim; the
 tests decode them with the nil flag inserted
 (`test_api_user.with_nil_request_id`). Moving the pins to an astrald and an
 astral-go that carry both fields ends this exception.
+**`mod.apphost.register_request` is read ahead of the pins too.** On the same
+line, astral-go `8bfa2352` drops `GrantPermits` and `ContractPermits`, so the
+request is `Name`, `Vfs` and `Evaluator`, and `apphost.register` presents a
+registrant nonce as its `nonce` argument, one per module client. A node at the
+astrald pin still reads the permit lists and cannot read the request. The
+evidence is that revision's output (`REGISTER_GO_VECTORS` in
+`tests/test_api_apphost.py`, which holds astral-go's own golden hex), and the
+request's citations are read there (design 11.15). Moving the pins to an
+astrald and an astral-go without the permit lists ends this exception.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.
