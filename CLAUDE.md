@@ -33,13 +33,16 @@ a text signature over a contract is not one the tip checks until it is ported.
 delegates, `user.adopt` and the membership ops with SwarmState. The pins still
 carry those ops; this SDK declares none of their ops, types or setters, and
 `sys.register_manager` always sends `Policies` empty. The same holds for the
-three user ops the chain deleted after that: `user.introduce` (astrald
-`9935b757`), `user.accept_contract` and `user.new_node_contract` (`089386f2`).
+two user ops the chain deleted after that: `user.accept_contract` and
+`user.new_node_contract` (astrald `089386f2`).
 `User.join` takes the `tier` the tip's op reads and answers after the user has.
-`user.adopt` is the one exception, since decision D124 (2026-12-10): `User.adopt`
-is the inviting side of the join, sent as `join` is (`node`, `tier`) to the member
-that carries it. No revision the tests read carries that op: the pin's `user.adopt`
-took `identity=` and pushed a contract, which this SDK does not drive.
+`user.adopt` and `user.introduce` are the two exceptions, since decisions D124 and
+D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join` is
+(`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
+this node link to `node` and sync SwarmState with it in both directions; it
+pushes no contract. No revision the tests read carries either op as it is now: the
+pin's `user.adopt` took `identity=` and pushed a contract, and the pin's
+`user.introduce` pushed the active contract, which this SDK does not drive.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald

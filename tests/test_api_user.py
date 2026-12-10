@@ -1,4 +1,4 @@
-"""The `user` module client: ten ops, eight types.
+"""The `user` module client: eleven ops, eight types.
 
 Three tiers in one file, because the same claim is made at each and the three
 must agree:
@@ -15,12 +15,12 @@ must agree:
   with the default gate: `user.info` in each of the three node states, and
   `user.bootstrap` called by the manager. `mod.user.info` is also pinned
   against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
-- **Tier B** pins the ten ops against `MockApphost`: the query string each
+- **Tier B** pins the eleven ops against `MockApphost`: the query string each
   one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
   reaching a node that would read it as `anyone`.
 - **Tier C** runs the read-only ops against a real node. Nothing here mutates:
-  `expel`, `bootstrap`, `join` and `adopt` are exercised against the mock alone,
+  `expel`, `introduce`, `bootstrap`, `join` and `adopt` are exercised against the mock alone,
   and so is `derive_identity`.
 
 A node under the live tier is fresh, unclaimed or claimed, and which one is not
@@ -49,6 +49,7 @@ from astral.api.user import (
     DEFAULT_CONTRACT_VALIDITY,
     DeriveIdentityResult,
     ERR_ALREADY_CLAIMED,
+    ERR_INTRODUCE_SELF,
     ERR_JOIN_SELF,
     ERR_NO_ACTIVE_CONTRACT,
     Expulsion,
@@ -60,6 +61,7 @@ from astral.api.user import (
     OP_DERIVE_IDENTITY,
     OP_EXPEL,
     OP_INFO,
+    OP_INTRODUCE,
     OP_JOIN,
     OP_LIST_EXPELLED,
     OP_LIST_SIBLINGS,
@@ -921,13 +923,14 @@ class TypeRegistrationTest(unittest.TestCase):
     def test_the_op_names_are_eight_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
         `5f17900d` answered each of these eight `user.*` names.
-        `user.contract` and `user.adopt` arrived after that node; `user.adopt`
-        is guarded by the method census and the shape table below."""
+        `user.contract`, `user.introduce` and `user.adopt` arrived after that
+        node; `user.introduce` and `user.adopt` are guarded by the method census
+        and the shape table below."""
         names = sorted(
             value
             for name, value in vars(user_module).items()
             if name.startswith("OP_") and isinstance(value, str)
-            and value not in ("user.contract", "user.adopt")
+            and value not in ("user.contract", "user.introduce", "user.adopt")
         )
         self.assertEqual(len(names), 8)
         self.assertEqual(
@@ -1122,15 +1125,13 @@ class ContractValidityTest(unittest.TestCase):
 
 # Texts astral-go still declares in `api/user/errors.go` that this SDK does not
 # bind, because no op answers them at the chain's tip. Two are dropped by
-# astral-go's own legacy sweep; two (`request declined`, `cannot introduce to
-# self`) are still declared at `cb72c2ce`, and the astral-go half of their
-# removal belongs to another row.
+# astral-go's own legacy sweep; `request declined` is still declared at
+# `cb72c2ce`, and the astral-go half of its removal belongs to another row.
 TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS: Final = frozenset(
     {
         "invitation declined",
         "contract declined",
         "request declined",
-        "cannot introduce to self",
     }
 )
 
@@ -1152,6 +1153,7 @@ class ErrorTextTest(unittest.TestCase):
             user_module.ERR_NO_ACTIVE_CONTRACT,
             user_module.ERR_EXPELLED,
             user_module.ERR_ALREADY_CLAIMED,
+            user_module.ERR_INTRODUCE_SELF,
             user_module.ERR_JOIN_SELF,
         ):
             with self.subTest(text=text):
@@ -1168,11 +1170,10 @@ class ErrorTextTest(unittest.TestCase):
             for name, value in vars(user_module).items()
             if name.startswith("ERR_") and isinstance(value, str)
         }
-        # The pin still declares four texts no op answers at the chain's tip:
+        # The pin still declares three texts no op answers at the chain's tip:
         # the swarm invite and contract accept refusals astral-go's legacy
-        # sweep drops, the decline of a join request, which no op answers (a
-        # decline does not end a join), and `user.introduce`'s refusal, whose
-        # op is deleted.
+        # sweep drops, and the decline of a join request, which no op answers
+        # (a decline does not end a join).
         self.assertEqual(upstream - TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS, declared)
 
 
@@ -1824,6 +1825,59 @@ class JoinOpTest(UserCase):
                 self.assertEqual(caught.exception.message, message)
 
 
+class IntroduceOpTest(UserCase):
+    """`user.introduce`: RR, the node to meet as `identity=`, one `ack`."""
+
+    @bounded()
+    async def test_the_node_travels_as_identity_and_the_ack_ends_the_call(self):
+        query = f"{OP_INTRODUCE}?identity={FURRY_BOLT_ALIAS}"
+        api = await self.serving({query: Accept(objects=[ACK_FRAME])})
+        self.assertIsNone(await api.introduce(FURRY_BOLT_ALIAS))
+        self.assertEqual(self.sent(), query)
+
+    @bounded()
+    async def test_an_identity_travels_as_its_hex(self):
+        """`node=` is the Python name, `identity` the wire key."""
+        api = await self.serving({OP_INTRODUCE: Accept(objects=[ACK_FRAME])})
+        await api.introduce(node=OTHER)
+        self.assertEqual(self.params(), (OP_INTRODUCE, {"identity": OTHER.text()}))
+
+    @bounded()
+    async def test_the_routing_target_is_the_node_that_links(self):
+        """`target=` keeps meaning the node the query is routed to, and the
+        argument stays the node it is to meet."""
+        api = await self.serving({OP_INTRODUCE: Accept(objects=[ACK_FRAME])})
+        await api.introduce(OTHER, target=FURRY_BOLT)
+        query = self.mock.queries[0]
+        self.assertEqual(query.target, FURRY_BOLT)
+        self.assertEqual(parse(query.query)[1], {"identity": OTHER.text()})
+
+    @bounded()
+    async def test_an_empty_name_never_reaches_the_node(self):
+        api = await self.serving({OP_INTRODUCE: Accept()})
+        with self.assertRaises(BadArgument):
+            await api.introduce("")
+        self.assertEqual(self.mock.queries, [])
+
+    @bounded()
+    async def test_each_refusal_is_a_remote_error(self):
+        for message in (ERR_INTRODUCE_SELF, ERR_NO_ACTIVE_CONTRACT, "not permitted"):
+            with self.subTest(message=message):
+                api = await self.serving(
+                    {OP_INTRODUCE: Accept(objects=[frame_error(message)])}
+                )
+                with self.assertRaises(RemoteError) as caught:
+                    await api.introduce("somebody")
+                self.assertEqual(caught.exception.message, message)
+
+    @bounded()
+    async def test_a_wrong_answer_type_is_a_protocol_error(self):
+        frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
+        api = await self.serving({OP_INTRODUCE: Accept(objects=[frame])})
+        with self.assertRaises(ProtocolError):
+            await api.introduce("somebody")
+
+
 class AdoptOpTest(UserCase):
     """`user.adopt`: `join`'s query from the inviting side, one
     `mod.auth.signed_contract`, the node brought in as `node=`."""
@@ -1933,7 +1987,7 @@ async def _send_error_msg(conn: MockConn) -> None:
 class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
-    Four of the ten ops are safe to run: `list_siblings`,
+    Four of the eleven ops are safe to run: `list_siblings`,
     `list_expelled`, `swarm_status` and `info`. The other six change who a
     node belongs to or who decides, or derive from secret words, or need a
     second node, and are exercised against the mock alone.
@@ -2234,14 +2288,14 @@ class ShapeDeclarationTest(unittest.TestCase):
 
     def test_the_module_declares_a_shape_for_every_op_in_its_table(self):
         """The docstring table is the module's declaration of op shape, which
-        design section 4.7 makes a per-op contract. Ten rows,
-        ten ops."""
+        design section 4.7 makes a per-op contract. Eleven rows,
+        eleven ops."""
         table = [
             line
             for line in (user_module.__doc__ or "").splitlines()
             if line.startswith("| `user.")
         ]
-        self.assertEqual(len(table), 10)
+        self.assertEqual(len(table), 11)
         named = {line.split("`")[1] for line in table}
         declared = {
             value

@@ -2047,3 +2047,19 @@ which `Apphost.register` says.
 This supersedes 11.11's amendment that `astral.api.user` declares `user.introduce`. The
 authorities in `CLAUDE.md` are the tip and astral-go `cb72c2ce`; the test pins stay where
 `tests/reference.py` has them until the package is read again at the tip.
+
+## 11.17 Section 11.16 — `user.introduce` returns as a SwarmState sync (AMENDED, implemented)
+
+Decision D125 (operator, 2026-12-10) keeps `user.introduce`, and `user.adopt` returns by D124.
+`user.introduce?identity=<node>` no longer pushes the active contract: it finds a route to the
+node, links to it and runs one SwarmState sync with it in both directions, so each node admits
+the other's membership by signature and anchor, and the answer is an `ack`.
+
+**Amendment: `astral.api.user` declares `user.introduce` again.** `User.introduce(node)`
+sends `node` as `string8` under the wire key `identity`, as `expel` does, refuses an empty
+name before a query leaves, and returns on the `ack`. `OP_INTRODUCE` and `ERR_INTRODUCE_SELF`
+return with it, and the module declares eleven ops. No revision the tests read carries the new
+op: the pin's `user.introduce` pushed a contract, and the docstring is sourced from the decision.
+
+This supersedes 11.16's statement that `User.introduce` is deleted. 11.16's other amendments
+stand.
