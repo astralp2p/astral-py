@@ -2065,10 +2065,12 @@ return with it. The module declares eleven ops: the nine of 11.16, plus `adopt` 
 `introduce` (D125). `ERR_NODE_ALREADY_MEMBER` is astrald's refusal of an `adopt` whose node is
 a member already; astral-go declares no such error. The docstrings of `join`, `adopt` and
 `introduce` are read from `op_join.go`, `op_adopt.go` and `op_introduce.go` at astrald
-`2a42b5ab`; the pin's `user.introduce` pushed a contract, and the pin's `user.adopt` took
-`identity=`. `test_adopt_and_introduce_arguments_astrald_declares` reads the two ops'
-argument structs and `ERR_NODE_ALREADY_MEMBER` at that revision, and `ERR_INTRODUCE_SELF` at
-astral-go `36f6ebef`, which it requires.
+`84d76155`; the invitation rule of `join`, a query over a link from the carrier, is there
+from `c767c007` on, and `2a42b5ab` admits an invitation of any origin. The pin's
+`user.introduce` pushed a contract, and the pin's `user.adopt` took `identity=`.
+`test_adopt_and_introduce_arguments_astrald_declares` reads the two ops' argument structs and
+`ERR_NODE_ALREADY_MEMBER` at astrald `2a42b5ab`, and `ERR_INTRODUCE_SELF` at astral-go
+`36f6ebef`, which it requires.
 
 This supersedes 11.16's statement that `User.introduce` is deleted. 11.16's other amendments
 stand.

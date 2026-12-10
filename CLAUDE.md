@@ -41,7 +41,7 @@ D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join`
 (`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
 this node present its membership to `node` in one read of `node`'s SwarmState
 and answers once this node counts `node` as a member; it pushes no contract.
-Both are read from astrald `2a42b5ab` (`mod/user/src/op_adopt.go` and
+Both are read from astrald `84d76155` (`mod/user/src/op_adopt.go` and
 `op_introduce.go`). The pin's `user.adopt` took `identity=` and pushed a
 contract, and the pin's `user.introduce` pushed the active contract, which this
 SDK does not drive.

@@ -7,12 +7,13 @@ isolated astrald built from `5f17900d`, each verified there, and the argument na
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
 takes a `tier` and waits for the user. `user.adopt` and `user.introduce` returned
 after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. The three are
-read from astrald `2a42b5ab`, a later revision of the SwarmState chain:
+read from astrald `84d76155`, a later revision of the SwarmState chain:
 `mod/user/src/op_join.go`, `mod/user/src/op_adopt.go` and
-`mod/user/src/op_introduce.go` there.
+`mod/user/src/op_introduce.go` there. The invitation rule of `join` is from
+`c767c007` on; `2a42b5ab` admits an invitation of any origin.
 `test_adopt_and_introduce_arguments_astrald_declares` reads the arguments of
 `adopt` and `introduce` and the texts `ERR_NODE_ALREADY_MEMBER` and
-`ERR_INTRODUCE_SELF` at that revision and at the astral-go it requires.
+`ERR_INTRODUCE_SELF` at astrald `2a42b5ab` and at the astral-go it requires.
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
@@ -809,7 +810,7 @@ class User(ModuleClient):
         `wait for the membership of` error above. Each is a `RemoteError`
         whose message is the node's text.
 
-        Sourced from astrald `2a42b5ab`: `mod/user/src/op_introduce.go`
+        Sourced from astrald `84d76155`: `mod/user/src/op_introduce.go`
         (`OpIntroduce`, `introduce`, `awaitMember`) and `presentMembership` in
         `mod/user/src/swarm_sync.go`.
 
@@ -1018,17 +1019,23 @@ class User(ModuleClient):
 
         **The invitation.** The op also serves the other side of `adopt`: an
         invitation is a query over a link from the carrier it names, which
-        `user.adopt` on that carrier sends as itself. The node checks it before
-        the caller rule and admits it while it holds no active contract (`node
-        already claimed` otherwise) and is not in nearby mode Silent (`not
-        permitted` otherwise). This method never sends one.
+        `user.adopt` on that carrier sends as itself. It has the network origin
+        and the carrier as its caller, and this node holds a link to the
+        carrier. The node checks it before the caller rule and admits it while
+        it holds no active contract (`node already claimed` otherwise) and is
+        not in nearby mode Silent (`not permitted` otherwise). Any other query,
+        a local session that names its own identity or a network caller with
+        no link among them, is not an invitation and meets the refusals above.
+        The link is from astrald `c767c007`: `2a42b5ab` admits an invitation of
+        any origin whose caller is the node it names. This method never sends
+        one.
 
         `user.join` is on the gate's default list for an unclaimed node and
         not on the default tokenless list, so the manager reaches it with its
         App token while the node is unclaimed and a token-less session does
         not. The caller rule is `user.bootstrap`'s.
 
-        Sourced from astrald `2a42b5ab`: `mod/user/src/op_join.go`
+        Sourced from astrald `84d76155`: `mod/user/src/op_join.go`
         (`OpJoin`, `admitJoin`, `admitInvitation`), `mod/user/src/join_verify.go`
         and `mod/user/errors.go`. `test_the_tier_is_an_argument_astrald_declares`
         reads the argument and the tier refusal at `411e9fce`, where they
@@ -1093,7 +1100,7 @@ class User(ModuleClient):
         node has filed the request and the proposal, which stay in SwarmState.
         Each is a `RemoteError` whose message is the node's text.
 
-        Sourced from astrald `2a42b5ab`: `mod/user/src/op_adopt.go`
+        Sourced from astrald `84d76155`: `mod/user/src/op_adopt.go`
         (`OpAdopt`, `admitAdopt`, `adopt`, `approveJoin`), `admitInvitation` in
         `mod/user/src/op_join.go`, `mod/user/src/join_verify.go` and
         `mod/user/errors.go`.
