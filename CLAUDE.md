@@ -36,6 +36,10 @@ carry those ops; this SDK declares none of their ops, types or setters, and
 three user ops the chain deleted after that: `user.introduce` (astrald
 `9935b757`), `user.accept_contract` and `user.new_node_contract` (`089386f2`).
 `User.join` takes the `tier` the tip's op reads and answers after the user has.
+`user.adopt` is the one exception, since decision D124 (2026-12-10): `User.adopt`
+is the inviting side of the join, sent as `join` is (`node`, `tier`) to the member
+that carries it. No revision the tests read carries that op: the pin's `user.adopt`
+took `identity=` and pushed a contract, which this SDK does not drive.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald
