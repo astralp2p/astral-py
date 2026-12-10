@@ -32,9 +32,9 @@ per-op contract and is **not** discoverable from the wire):
 | `user.join` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 | `user.adopt` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 
-**Three ops end at `eos` and six end at a bare EOF.**
+**Three ops end at `eos` and seven end at a bare EOF.**
 `list_expelled`, `list_siblings` and `swarm_status` each close with
-`ch.Send(&astral.EOS{})`; the four RR ops and the two write-and-answer ops
+`ch.Send(&astral.EOS{})`; the five RR ops and the two write-and-answer ops
 each send their objects and return. Confirmed live for `list_siblings` and
 `list_expelled` (`terminated_by == "eos"`, both empty on this node). Nothing
 here waits for `eos` unconditionally.
@@ -320,7 +320,7 @@ ERR_ALREADY_CLAIMED: Final = "node already claimed"
 claiming a node is a one-time transition."""
 
 ERR_JOIN_SELF: Final = "cannot join self"
-"""`join` and `adopt`: the node named is this node itself."""
+"""`join`: the swarm node named is this node itself."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -609,16 +609,16 @@ class SeeSwarmAction(Action):
 
 
 class User(ModuleClient):
-    """The `user` module's nine ops, over one `Client`.
+    """The `user` module's ten ops, over one `Client`.
 
     Reached as `client.user`, a cached property built on first use;
     `User(client)` constructs the same object directly. The scaffolding and the
     `**kw` contract are `ModuleClient`'s.
 
-    Six of the nine are read-only: `info`, `contract`, `list_siblings`,
-    `list_expelled`, `swarm_status` and `derive_identity`. The other three,
-    `expel`, `bootstrap` and `join`, change who a node belongs to, and `expel`
-    is irreversible.
+    Six of the ten are read-only: `info`, `contract`, `list_siblings`,
+    `list_expelled`, `swarm_status` and `derive_identity`. The other four,
+    `expel`, `bootstrap`, `join` and `adopt`, change who a node belongs to, and
+    `expel` is irreversible.
     """
 
     __slots__ = ()
@@ -960,9 +960,8 @@ class User(ModuleClient):
         as itself, to join the swarm through this node; `node` signs the
         proposal of its membership, and this node files the join request and
         carries it as `join` does. The user approves it, and the answer is the
-        membership. `node` must be unclaimed, and the carrier hands its refusal
-        on: `node already claimed` when a user holds it, and a refusal when it
-        holds its own expulsion.
+        membership. `node` must be unclaimed, and not expelled; the refusals of
+        those gates are listed below.
 
         **Who approves.** When the caller is the User and this node holds the
         user's key, the call is the approval: the node answers the request at
@@ -974,19 +973,20 @@ class User(ModuleClient):
         `node` travels under the wire key `node`, resolved by this node's
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here, because the resolver reads it as the zero
-        identity. `tier` is the tier asked for, `member` when it is `None`,
-        `trusted` or `privileged_member`; it travels as the `string8` argument
-        `tier` and the node refuses a misspelling (`invalid tier: want member,
-        trusted or privileged_member`).
+        identity. `tier` is the tier asked for; it travels as the `string8`
+        argument `tier` as `join`'s does, and is left out when it is `None`, so
+        the node's default applies. The node checks the value, so a misspelling
+        reaches it and is refused there.
 
-        The node refuses a query of a network origin (`origin not allowed:
-        <origin>`), answers `no active contract` without an active contract,
-        `unknown identity` and `zero identity` for an unusable `node`,
-        `cannot join self` (`ERR_JOIN_SELF`) when `node` is this node, and
+        Decision D124 states these refusals: a query of a network origin, and
         `not permitted` when the caller holds no `mod.user.admin_swarm_action`
-        permit over `node`; the user always holds it. It refuses a `node` that
-        is a member already. Each is a `RemoteError`, and the node's own text
-        is its message.
+        permit over `node` (the user always holds it). The carrier hands on the
+        refusals of the target's gates: `node` claimed, the caller not the
+        carrier it names, `node` expelled. Each is a `RemoteError` and the node's
+        own text is its message. The texts are not read from a node. They are
+        expected to be `join`'s (`origin not allowed: <origin>`, `node already
+        claimed`, `identity expelled from swarm`, `ERR_JOIN_SELF`), and a
+        refusal outside that list is the node's to word.
 
         Sourced from decision D124 (operator, 2026-12-10) and the join design
         ticket, not read from a node: astrald's pin carries the earlier

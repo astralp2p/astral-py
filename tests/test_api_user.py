@@ -918,22 +918,21 @@ class TypeRegistrationTest(unittest.TestCase):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 self.assertTrue(kind.ASTRAL_TYPE.startswith(("mod.user.", "mod.users.")))
 
-    def test_the_op_names_are_eight_the_registry_reports_and_adopt(self):
+    def test_the_op_names_are_eight_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
-        `5f17900d` answered each of these eight `user.*` names, and `user.adopt`
-        with them. `user.contract` arrived after that node; the census in
-        `CitationTest` reads it at the pin, where `user.adopt` is carried too."""
+        `5f17900d` answered each of these eight `user.*` names.
+        `user.contract` and `user.adopt` arrived after that node; `user.adopt`
+        is guarded by the method census and the shape table below."""
         names = sorted(
             value
             for name, value in vars(user_module).items()
             if name.startswith("OP_") and isinstance(value, str)
-            and value != "user.contract"
+            and value not in ("user.contract", "user.adopt")
         )
-        self.assertEqual(len(names), 9)
+        self.assertEqual(len(names), 8)
         self.assertEqual(
             names,
             [
-                "user.adopt",
                 "user.bootstrap",
                 "user.derive_identity",
                 "user.expel",
@@ -1848,7 +1847,10 @@ class AdoptOpTest(UserCase):
 
     @bounded()
     async def test_adopt_raises_the_refusal(self):
-        for message in ("not permitted", ERR_NO_ACTIVE_CONTRACT, ERR_JOIN_SELF):
+        """The mapping of an error frame to `RemoteError` with the node's own
+        text, and nothing about which texts `adopt` emits: the mock supplies
+        them."""
+        for message in ("not permitted", "refused for this test"):
             with self.subTest(message=message):
                 api = await self.serving({OP_ADOPT: Accept(objects=[frame_error(message)])})
                 with self.assertRaises(RemoteError) as caught:
@@ -1931,8 +1933,8 @@ async def _send_error_msg(conn: MockConn) -> None:
 class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
-    Four of the nine ops are safe to run: `list_siblings`,
-    `list_expelled`, `swarm_status` and `info`. The other five change who a
+    Four of the ten ops are safe to run: `list_siblings`,
+    `list_expelled`, `swarm_status` and `info`. The other six change who a
     node belongs to or who decides, or derive from secret words, or need a
     second node, and are exercised against the mock alone.
 
