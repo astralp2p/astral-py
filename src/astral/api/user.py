@@ -1,14 +1,14 @@
 """`user.*` -- the swarm a node belongs to: membership, siblings, bans.
 
-Tier 2 and the largest module of it: ten ops and eight wire types. The ops other than
-`user.contract` and `user.adopt` are on the `shell.spec` registry of an
+Tier 2 and the largest module of it: eleven ops and eight wire types. The ops other than
+`user.contract`, `user.introduce` and `user.adopt` are on the `shell.spec` registry of an
 isolated astrald built from `5f17900d`, each verified there, and the argument names and types were read out of
 `routing.op_spec`. `user.contract` arrived later and is read from the sources at the pin
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
 takes a `tier` and waits for the user, and `User.join` is read from astral-docs and
-astrald `411e9fce`, the tip of the SwarmState chain. `user.adopt` returned after that
-tip as the inviting side of the join (decision D124) and is read from the decision
-alone, see `User.adopt`.
+astrald `411e9fce`, the tip of the SwarmState chain. `user.adopt` and `user.introduce`
+returned after that tip (decisions D124 and D125) and are read from the decisions
+alone, see `User.adopt` and `User.introduce`.
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
@@ -24,6 +24,7 @@ per-op contract and is **not** discoverable from the wire):
 | `user.bootstrap` | WA | `mod.user.bootstrap_result` \\| `error_message` | **mutates** |
 | `user.expel` | RR | `mod.user.signed_expulsion` \\| `error_message` | **irreversible** |
 | `user.info` | RR | `mod.user.info` | read-only |
+| `user.introduce` | RR | `ack` \\| `error_message` | **mutates** |
 | `user.contract` | RR | `mod.auth.signed_contract` \\| `error_message` | read-only |
 | `user.list_expelled` | ST | `mod.user.signed_expulsion` x n ++ `eos` | read-only |
 | `user.list_siblings` | ST | `identity` x n ++ `eos` | read-only |
@@ -32,9 +33,9 @@ per-op contract and is **not** discoverable from the wire):
 | `user.join` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 | `user.adopt` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 
-**Three ops end at `eos` and seven end at a bare EOF.**
+**Three ops end at `eos` and eight end at a bare EOF.**
 `list_expelled`, `list_siblings` and `swarm_status` each close with
-`ch.Send(&astral.EOS{})`; the five RR ops and the two write-and-answer ops
+`ch.Send(&astral.EOS{})`; the six RR ops and the two write-and-answer ops
 each send their objects and return. Confirmed live for `list_siblings` and
 `list_expelled` (`terminated_by == "eos"`, both empty on this node). Nothing
 here waits for `eos` unconditionally.
@@ -101,14 +102,14 @@ rejects a query; each surfaces as `RemoteError` with the node's text.
 `list_expelled` and `swarm_status` on a node no user owns, and
 `node already claimed` (`ERR_ALREADY_CLAIMED`) answers `bootstrap` and `join`
 on a node one does. `unknown identity` and
-`zero identity` answer an unusable target on `expel`.
+`zero identity` answer an unusable target on `expel` and `introduce`.
 `not permitted` answers an unauthorized caller on every op that authorizes, and
 on `bootstrap` and `join` a caller that is neither the node itself nor the
 manager. 
 **Every read authorizes `mod.user.see_swarm_action` and every write
 `mod.user.admin_swarm_action`.** `info`,
 `list_siblings`, `list_expelled` and `swarm_status` ask the first, and
-`expel` and `adopt` ask the second.
+`expel`, `introduce` and `adopt` ask the second.
 The user and the swarm's members pass, and anyone else needs the permit.
 `bootstrap`, `join` and `derive_identity` authorize
 neither. Both authorizers refuse when
@@ -205,6 +206,7 @@ from typing import Any, Final, Sequence
 
 from .. import bip39, querystring
 from ..errors import BadArgument, BadArgumentType, ProtocolError
+from ..object import Ack
 from ..objectid import object_id
 from ..primitives import String16
 from ..record import record, wire
@@ -223,6 +225,7 @@ __all__ = [
     "DeriveIdentityResult",
     "ERR_ALREADY_CLAIMED",
     "ERR_EXPELLED",
+    "ERR_INTRODUCE_SELF",
     "ERR_JOIN_SELF",
     "ERR_NO_ACTIVE_CONTRACT",
     "Expulsion",
@@ -234,6 +237,7 @@ __all__ = [
     "OP_DERIVE_IDENTITY",
     "OP_EXPEL",
     "OP_INFO",
+    "OP_INTRODUCE",
     "OP_JOIN",
     "OP_LIST_EXPELLED",
     "OP_LIST_SIBLINGS",
@@ -256,6 +260,7 @@ OP_CONTRACT: Final = "user.contract"
 OP_DERIVE_IDENTITY: Final = "user.derive_identity"
 OP_EXPEL: Final = "user.expel"
 OP_INFO: Final = "user.info"
+OP_INTRODUCE: Final = "user.introduce"
 OP_JOIN: Final = "user.join"
 OP_LIST_EXPELLED: Final = "user.list_expelled"
 OP_LIST_SIBLINGS: Final = "user.list_siblings"
@@ -321,6 +326,9 @@ claiming a node is a one-time transition."""
 
 ERR_JOIN_SELF: Final = "cannot join self"
 """`join`: the swarm node named is this node itself."""
+
+ERR_INTRODUCE_SELF: Final = "cannot introduce to self"
+"""`introduce`: the node named is this node or its user."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -565,11 +573,12 @@ class DeriveIdentityResult:
 class AdminSwarmAction(Action):
     """Permission for the actor to change what the swarm is.
 
-    One action for the write in this module that names a node, `expel`.
-    `subject` names that node, and `object_id` is carried unused: it named the asset
-    `add_asset` and `remove_asset` added or removed, and the node evaluates
-    neither field yet (`api/user/admin_swarm_action.go` at astral-go
-    `1ec701ca`, the pin this field is read at).
+    One action for the writes in this module that name a node: `expel`,
+    `introduce` and `adopt`. `subject` names that node, and `object_id` is
+    carried unused: it named the asset `add_asset` and `remove_asset` added or
+    removed, and the node evaluates neither field yet
+    (`api/user/admin_swarm_action.go` at astral-go `1ec701ca`, the pin this
+    field is read at).
 
     The zero payload is eleven
     bytes, a nonce and three nil flags, verified against
@@ -609,16 +618,16 @@ class SeeSwarmAction(Action):
 
 
 class User(ModuleClient):
-    """The `user` module's ten ops, over one `Client`.
+    """The `user` module's eleven ops, over one `Client`.
 
     Reached as `client.user`, a cached property built on first use;
     `User(client)` constructs the same object directly. The scaffolding and the
     `**kw` contract are `ModuleClient`'s.
 
-    Six of the ten are read-only: `info`, `contract`, `list_siblings`,
-    `list_expelled`, `swarm_status` and `derive_identity`. The other four,
-    `expel`, `bootstrap`, `join` and `adopt`, change who a node belongs to, and
-    `expel` is irreversible.
+    Six of the eleven are read-only: `info`, `contract`, `list_siblings`,
+    `list_expelled`, `swarm_status` and `derive_identity`. The other five,
+    `expel`, `introduce`, `bootstrap`, `join` and `adopt`, change who a node
+    belongs to or which members know each other, and `expel` is irreversible.
     """
 
     __slots__ = ()
@@ -742,6 +751,55 @@ class User(ModuleClient):
             await self._c.call_one(_targeted(OP_EXPEL, node), **kw),
             SignedExpulsion,
             OP_EXPEL,
+        )
+
+    async def introduce(self, identity: Identity | str, **kw: Any) -> None:
+        """Make this node and `identity` meet: link to it and sync SwarmState
+        with it in both directions. RR, one `ack`. **Mutates.**
+
+        For two members of one swarm that no member links yet, such as two nodes
+        that share no peer. This node finds a route to `identity`, links to it
+        and runs one SwarmState sync in both directions at once. Each node
+        admits the other's membership through SwarmState, by its signatures and
+        the user's anchor, so their rosters list each other. **No contract is
+        pushed** (decision D125) and `identity` accepts none: every entry it
+        admits arrives through a read it makes itself.
+
+        The op adds no node to the swarm. A node without an active contract,
+        also one restored from the user's words, enters through `join` or
+        `adopt`.
+
+        The `ack` arrives once the sync has delivered the entries of both nodes,
+        and `timeout` bounds the whole call (`Client.call_one`).
+
+        Decision D125 states these refusals: a query of a network origin
+        (`origin not allowed: network`), a node with no active contract
+        (`ERR_NO_ACTIVE_CONTRACT`), `identity` naming this node or its user
+        (`ERR_INTRODUCE_SELF`), `not permitted` when the caller holds no
+        `mod.user.admin_swarm_action` permit over `identity` (the user always
+        holds it) or the user has expelled the caller, and an expelled
+        `identity` (`ERR_EXPELLED`). A name that does not resolve and the zero
+        identity are refused as `expel` refuses them. Each is a `RemoteError`
+        and the node's own text is its message. The texts are the earlier op's
+        and astral-go's, not read from a node that runs this one; a node that
+        cannot route to, link to or sync with `identity` words its own refusal.
+
+        Sourced from decision D125 (operator, 2026-12-10), not read from a node:
+        astrald's pin carries the earlier `user.introduce`, which pushed the
+        active contract, and the op that replaces it is rewritten in
+        `mod/user/src/op_introduce.go`. The argument is the earlier op's, and
+        the tests read what this method sends, not what a node does with it.
+
+        **`identity`, not `target`.** `identity` is a directory name or an
+        identity, sent under the wire key `identity` for the node to resolve,
+        as `expel` sends it; an empty one is refused here. `target` in `**kw`
+        keeps meaning the node this query is routed to, which is the node that
+        links and syncs.
+        """
+        self._expect(
+            await self._c.call_one(_targeted(OP_INTRODUCE, identity), **kw),
+            Ack,
+            OP_INTRODUCE,
         )
 
     async def contract(self, **kw: Any) -> SignedContract:
@@ -1063,7 +1121,7 @@ def _mnemonic(words: str | Sequence[str], op: str) -> String16:
 
 
 def _targeted(op: str, node: Identity | str) -> str:
-    """`<op>?identity=<name>`, the query string `expel` sends."""
+    """`<op>?identity=<name>`, the query string `expel` and `introduce` share."""
     return querystring.build(
         op, {"identity": _param(_STRING8, _name(node, op, "identity"))}
     )
