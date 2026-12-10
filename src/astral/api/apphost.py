@@ -55,8 +55,10 @@ a property of astrald rather than an omission here:
 ## Authorization
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
-pins, astrald `6974d9e7` and astral-go `1ec701ca`.** An identity argument travels
-under the key `identity` and `apphost.cancel`'s nonce under `query_id`.
+pins, astrald `6974d9e7` and astral-go `1ec701ca`, except the register
+request's, which are read at astral-go `8bfa2352` (see `RegisterRequest`).** An
+identity argument travels under the key `identity` and `apphost.cancel`'s nonce
+under `query_id`.
 
 **Every op accepts the query before it refuses one.** A refused caller reads an
 `error_message` inside the accepted stream, which surfaces as `RemoteError`, and
@@ -137,21 +139,19 @@ and `node is not fresh` moves with them; `astral.api.sys` declares them all
 and cites its sources.
 
 **`apphost.register` reads one object off the channel after it accepts.** The
-query carries no argument, and `mod.apphost.register_request`
-(`api/apphost/register_request.go:10-30`) carries everything the op needs,
-each permit a whole `mod.auth.permit` with its constraints. astral-go's client
-sends the object even when it is empty (`api/apphost/client/register.go:49-50`).
-An unknown action, missing required constraints, or constraints the action's
-validator refuses are refused with `invalid permit: <action>: <detail>` before
-anything is written (`api/auth/errors.go:16-19`).
+query carries one argument, the registrant `nonce`, and
+`mod.apphost.register_request` carries the app's name and its VFS switches
+and no permit. astral-go `8bfa2352` sends both: its client presents one nonce
+per client and sends the object even when it is empty
+(`api/apphost/client/register.go:32-36,48-49,56` there). A node at the astrald
+pin cannot read that request (see `RegisterRequest`).
 
 **The node reads the object and refuses the removed query arguments.** It
 reads its object and fails on EOF (`op_register.go:255-258`), and refuses a
 query that still names `name`, `grant_permits` or `contract_permits`
 (`op_register.go:251`) with an `error_message`, so a caller sending the old
 form is answered rather than left waiting for an object
-(`validate_permits.go:25-31`). Every permit is validated before anything is
-written (`validate_permits.go:10-16`). The op answers a network origin with
+(`validate_permits.go:25-31`). The op answers a network origin with
 `origin not allowed: network` (`op_register.go:56-59`).
 
 **A session holding a token that names the node passes every action check.**
@@ -177,9 +177,11 @@ from __future__ import annotations
 
 import asyncio
 import datetime as _dt
+import secrets
 from typing import Any, Final, Iterable, Sequence
 
 from .. import querystring
+from ..client import Client
 from ..errors import BadArgument, BadArgumentType, ProtocolError
 from ..object import Ack
 from ..record import record, wire
@@ -204,7 +206,7 @@ from ..session import (
     RejectIncomingMsg,
     RouteQueryMsg,
 )
-from ..spec import Primitive, Ptr, Slice, Spec
+from ..spec import Primitive, Ptr, Spec
 from ..stream import Stream
 from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
 from .auth import Permit
@@ -290,6 +292,7 @@ _CANCEL: Final[dict[str, Spec]] = {
     "query_id": Primitive("nonce64"),
     "cause": Primitive("string8"),
 }
+_REGISTRANT: Final[dict[str, Spec]] = {"nonce": Primitive("string8")}
 
 _STRING8_MAX: Final = 255
 """The longest `string8` astral-go writes (`astral/string_types.go:25-27`)."""
@@ -331,32 +334,41 @@ class AccessToken:
 
 # --- the register request -------------------------------------------------
 #
-# The object `apphost.register` reads off the channel. It is astral-go's
-# `api/apphost` type at `1ec701ca`, whose field order is the wire order, and
-# its field list is `astral.BlueprintOf`'s answer there, which is what the
-# node's `objects.get_blueprint` sends (`mod/objects/src/module.go:238-256` at
+# The object `apphost.register` reads off the channel. It is read ahead of the
+# pins: it is astral-go's `api/apphost` type at `8bfa2352`, on the
+# astrald-interim line, whose field order is the wire order, and its field
+# list is `astral.BlueprintOf`'s answer there, which is what a node's
+# `objects.get_blueprint` sends (`mod/objects/src/module.go:238-256` at
 # astrald `6974d9e7`).
 
 
 @record("mod.apphost.register_request")
 class RegisterRequest:
-    """What an app sends `apphost.register`
-    (`api/apphost/register_request.go:10-30`).
+    """What an app sends `apphost.register`, as astral-go `8bfa2352` declares
+    it (`api/apphost/register_request.go:9-27` there).
 
-    `name` is the app's own claim and the node does not verify it.
-    `grant_permits` and `contract_permits` are the permits the app asks for,
-    each with its constraints.
+    `name` is the app's own claim and the node does not verify it. The request
+    asks for no permits: registration gives the app its `RelayFor` contract to
+    the host alone, and the app asks for other permits with
+    `apphost.request_contract` (`register_request.go:13-16`).
 
     `vfs` asks the node to create a VFS for the app, and `evaluator` asks it to
     name the app the evaluator of that VFS. Each is a `Ptr(bool)`: `None` is
     nil, `0x00` on the wire, and the node reads nil as true; a set value is
     `0x01` then the `bool` byte. `evaluator` has no effect when `vfs` is false
-    (`api/apphost/register_request.go:19-23,28-29,32-40`).
+    (`register_request.go:18-22,25-26,30-37`).
+
+    **A node at the astrald pin cannot read this request.** astrald
+    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has
+    `GrantPermits` and `ContractPermits` between `Name` and `Vfs`
+    (`api/apphost/register_request.go:24-30` at `1ec701ca`), so it reads the
+    bytes after `Name` as the length of a permit list and cannot decode the
+    request (inferred from the two field lists; design 11.12 records the same
+    break with the field counts the other way round). Moving the pins onto
+    astral-go `8bfa2352` and an astrald built on it ends that.
     """
 
     name: str = wire("Name", Primitive("string8"))
-    grant_permits: list[Permit | None] = wire("GrantPermits", Slice("mod.auth.permit"))
-    contract_permits: list[Permit | None] = wire("ContractPermits", Slice("mod.auth.permit"))
     vfs: bool | None = wire("Vfs", Ptr("bool"))
     evaluator: bool | None = wire("Evaluator", Ptr("bool"))
 
@@ -483,7 +495,17 @@ class Apphost(ModuleClient):
     make a bounded call unbounded.
     """
 
-    __slots__ = ()
+    __slots__ = ("_registrant",)
+
+    def __init__(self, client: Client) -> None:
+        super().__init__(client)
+        # The nonce the next `register` of this module client presents. A call
+        # after a dropped one re-attaches to the registration the dropped call
+        # filed only when it presents the same nonce, and an app calls again
+        # with the client it called with, as astral-go's client does
+        # (`api/apphost/client/client.go:18-23,38` at `8bfa2352`). `register`
+        # draws the next one once a token arrives.
+        self._registrant = secrets.token_hex(16)
 
     # --- read-only ---
 
@@ -581,8 +603,6 @@ class Apphost(ModuleClient):
         self,
         *,
         name: str | None = None,
-        grant_permits: Iterable[Permit | str] | None = None,
-        contract_permits: Iterable[Permit | str] | None = None,
         vfs: bool | None = None,
         evaluator: bool | None = None,
         **kw: Any,
@@ -591,49 +611,69 @@ class Apphost(ModuleClient):
         `mod.apphost.register_request` in, one `apphost.access_token` out, then
         EOF. **Mutates.**
 
-        The node generates a key pair, signs an app contract for it and answers
+        Once the registration is approved, the node generates a key pair,
+        signs the new identity's `RelayFor` contract to the node and answers
         with the token, so this is the bootstrap an app with no credentials
-        starts from (`api/apphost/client/register.go:22-26`). The token and
-        every permit written expire after ten years
-        (`op_register.go:20,202,141`). The default gate admits it on an
-        unclaimed or claimed node, to a session with a token or without, and
-        denies it on a fresh one, where `sys.register_manager` is the first
-        app (`mod/apphost/src/config.go:85-111`).
+        starts from. The request asks for no permits; an app asks for them
+        with `apphost.request_contract` (`api/apphost/client/register.go:22-29`
+        at astral-go `8bfa2352`). The default gate admits it on an unclaimed
+        or claimed node, to a session with a token or without, and denies it
+        on a fresh one, where `sys.register_manager` is the first app
+        (`mod/apphost/src/config.go:85-111`). `name` is the app's own claim
+        and the node does not verify it.
 
-        `grant_permits` and `contract_permits` are the permits the app asks
-        for; each entry is a `Permit`, constraints and all, or an action name.
-        `name` is the app's own claim and the node does not verify it. Asking
-        is not receiving: the answer carries the token alone.
+        Every call presents this module client's registrant nonce as the
+        `nonce` argument: 128 random bits as 32 hex digits. A call after a
+        dropped one therefore re-attaches to the registration the dropped call
+        filed and receives its token, instead of filing another
+        (`register.go:32-36` there). The nonce outlives a call that ends
+        without a token, dropped or refused, so the next call re-attaches to a
+        registration still open under it, whatever that call asks for. Once a
+        token arrives the module client draws a new nonce, so one module client
+        registers several apps one after another, each with a registration of
+        its own; astral-go's client keeps its nonce and registers one app per
+        client. Two calls in flight at once present one nonce and re-attach to
+        one registration, so registering apps at the same time takes an
+        `Apphost(client)` each, which draws a nonce of its own. The `nonce`
+        query keyword is the query's correlator, not this nonce. The nonce is a
+        bearer credential while the registration is open, and astrald's query
+        log redacts the `token` and `passphrase` arguments alone
+        (`astrald/core/query_log.go:12`), so a node at the pin logs it.
 
         `vfs` asks the node to create a VFS for the new identity, and
         `evaluator` asks it to name the app the evaluator of that VFS at
         `astral://<app identity>:vfs.authorize`. `None` sends the field nil,
         which the node reads as true, so a request that names neither gets a
         VFS the app evaluates; `evaluator` has no effect when `vfs` is false
-        (`api/apphost/register_request.go:19-23,32-40`). The node acts on them
-        after it provisions the identity (`op_register.go:90-92,280-304`).
+        (`api/apphost/register_request.go:18-22,30-37` at `8bfa2352`). The
+        node acts on them after it provisions the identity
+        (`op_register.go:90-92,280-304`).
 
-        All five are keyword-only, and the request travels as one object even
-        when every field is empty (`register.go:49-50`). An action name that is
-        empty or over 255 UTF-8 bytes, or a `name` over 255 bytes, raises
-        `BadArgument` before a query leaves; a `vfs` or `evaluator` that is
-        neither a `bool` nor `None` raises `BadArgumentType`.
+        All three are keyword-only, and the request travels as one object even
+        when every field is empty (`register.go:48-49` there). A `name` over 255
+        UTF-8 bytes raises `BadArgument` before a query leaves; a `vfs` or
+        `evaluator` that is neither a `bool` nor `None` raises
+        `BadArgumentType`. The removed `grant_permits` and `contract_permits`
+        fall through to the query keywords, which refuse them with `TypeError`.
         """
         req = RegisterRequest(
             name=_app_name(name) or "",
-            grant_permits=_permit_list(grant_permits, "grant_permits", OP_REGISTER),
-            contract_permits=_permit_list(
-                contract_permits, "contract_permits", OP_REGISTER
-            ),
             vfs=_switch(vfs, "vfs"),
             evaluator=_switch(evaluator, "evaluator"),
         )
-        answers = await self._c.call_with(OP_REGISTER, req, expect=1, **kw)
+        qs = querystring.build(
+            OP_REGISTER, _encode(_REGISTRANT, {"nonce": self._registrant})
+        )
+        answers = await self._c.call_with(qs, req, expect=1, **kw)
         if not answers:
             raise ProtocolError(
                 f"{OP_REGISTER}: the stream ended without answering the request"
             )
-        return self._expect(answers[0], AccessToken, OP_REGISTER)
+        token = self._expect(answers[0], AccessToken, OP_REGISTER)
+        # The registration this nonce filed has delivered its token, so the
+        # next call is another app and must not re-attach to it.
+        self._registrant = secrets.token_hex(16)
+        return token
 
     # --- object holds ---
 

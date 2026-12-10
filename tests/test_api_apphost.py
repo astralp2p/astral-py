@@ -7,11 +7,13 @@ same ten ops:
   `mod.` prefix that would make every token frame undecodable, and the registry
   contents -- including the one type that must *not* be there.
   `mod.apphost.register_request` is pinned against **astral-go's own output**:
-  its five vectors in `REGISTER_GO_VECTORS` and its blueprint were produced by a
-  Go program linked against astral-go `1ec701ca`, the merge of astral-go #180,
-  which adds `Vfs` and `Evaluator`, printing `hex.EncodeToString` of what
+  its six vectors in `REGISTER_GO_VECTORS` and its blueprint were produced by a
+  Go program linked against astral-go `8bfa2352` (branch
+  `grzegorz/dev/ss-ag-appreg-drop`, bound for astrald-interim), which drops
+  `GrantPermits` and `ContractPermits`, printing `hex.EncodeToString` of what
   `WriteTo` wrote, `json.Marshal` of the value, the line `channel.TextSender`
-  wrote, and `astral.ResolveObjectID`.
+  wrote, and `astral.ResolveObjectID`. The same program linked against
+  `1ec701ca` reproduces the five-field vectors these replace byte for byte.
   The manager types left with the manager appointment:
   `tests/test_api_sys.py` pins `mod.sys.*` and `sys.register_manager`.
 - **Tier B** pins the query strings and the shapes against `MockApphost`. A
@@ -37,10 +39,12 @@ import asyncio
 import datetime as dt
 import json
 import pathlib
+import re
 import sys
 import unittest
 
 import astral
+from astral import querystring
 from astral.api import apphost as apphost_module
 from astral.api.apphost import (
     OP_BIND,
@@ -82,7 +86,7 @@ from astral.object import Ack, Bundle
 from astral.objectid import object_id
 from astral.registry import default_blueprints
 from astral.session import Session, flush_cancels
-from astral.spec import Primitive, Ptr, Slice
+from astral.spec import Primitive, Ptr
 from astral.transport import Transport
 from astral.types import Duration, Identity, Nonce, ObjectID, Time, Zone
 from astral.wire import Reader, Writer
@@ -139,101 +143,88 @@ def access_token_payload(
 
 TOKEN_FRAME = ("apphost.access_token", access_token_payload())
 
-READ_PERMIT = Permit(action="mod.objects.read_object_action")
+# The permits `tests/test_api_sys.py` asks for in its manager request.
 CONTRACT_PERMIT = Permit(action="mod.auth.see_objects_action", delegation=1)
 DISCOVERY_PERMIT = Permit(
     action=ServiceDiscoveryAction.ASTRAL_TYPE,
     constraints=Bundle([DiscoveryScope(rules=[DiscoveryRule(services=["inference"])])]),
 )
 
+# The astral-go revision the register request is read at, ahead of the pins.
+REGISTER_GO_REV = "8bfa2352"
+
 # Name -> (value, payload hex, JSON, text line, ObjectID), each string astral-go
-# `1ec701ca`'s output for the Go struct literal the value mirrors. Each `Vfs` and
+# `8bfa2352`'s output for the Go struct literal the value mirrors. Each `Vfs` and
 # `Evaluator` pair is nil, both set, both false or one of each, so the nil
 # flag `00` and the set form `01 <bool>` are pinned on both fields.
+# `register_request_golden` is the second value of astral-go's own
+# `TestRegisterRequestEncodingGolden`, and `register_request_zero` its first.
 REGISTER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
-    "register_request_full": (
-        RegisterRequest(
-            name="smithd",
-            grant_permits=[DISCOVERY_PERMIT],
-            contract_permits=[CONTRACT_PERMIT],
-        ),
-        "06736d697468640000000101256d6f642e73657276696365732e736572766963655f6469"
-        "73636f766572795f616374696f6e0100000001000000351c6d6f642e7365727669636573"
-        "2e646973636f766572795f73636f70650000000101000000010109696e666572656e6365"
-        "000000000000000001011b6d6f642e617574682e7365655f6f626a656374735f61637469"
-        "6f6e00010000",
-        '{"ContractPermits":[{"Action":"mod.auth.see_objects_action","Constraints":nul'
-        'l,"Delegation":1}],"Evaluator":null,"GrantPermits":[{"Action":"mod.services.s'
-        'ervice_discovery_action","Constraints":[{"Type":"mod.services.discovery_scope'
-        '","Object":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation":0'
-        '}],"Name":"smithd","Vfs":null}',
-        '#[mod.apphost.register_request]:BnNtaXRoZAAAAAEBJW1vZC5zZXJ2aWNlcy5zZXJ2aWNlX'
-        '2Rpc2NvdmVyeV9hY3Rpb24BAAAAAQAAADUcbW9kLnNlcnZpY2VzLmRpc2NvdmVyeV9zY29wZQAAAA'
-        'EBAAAAAQEJaW5mZXJlbmNlAAAAAAAAAAABARttb2QuYXV0aC5zZWVfb2JqZWN0c19hY3Rpb24AAQA'
-        'A',
-        "data1mqb1i78m3fbtd6duknnj58tmnsst7xeptk7bh384eeaymus5ga6tr",
-    ),
     "register_request_zero": (
         RegisterRequest(),
-        "0000000000000000000000",
-        '{"ContractPermits":[],"Evaluator":null,"GrantPermits":[],"Name":"","Vfs":null'
-        '}',
-        '#[mod.apphost.register_request]:AAAAAAAAAAAAAAA=',
-        "data1n3t8eewi7t9uu19pahtgwe1pg58x97s7y1psceyt7y8o6prpk3cph",
+        "000000",
+        '{"Evaluator":null,"Name":"","Vfs":null}',
+        "#[mod.apphost.register_request]:AAAA",
+        "data1nenm1xue3g94drut66jjtp4y6txwf359rnho99cebthdd9z5zjo34",
+    ),
+    "register_request_named": (
+        RegisterRequest(name="smithd"),
+        "06736d697468640000",
+        '{"Evaluator":null,"Name":"smithd","Vfs":null}',
+        "#[mod.apphost.register_request]:BnNtaXRoZAAA",
+        "data1niwgqxwejr3xk5qw8z7gtwz9f86hqpmep3149gy9d96ttozrfnniq",
     ),
     "register_request_switches_off": (
         RegisterRequest(name="smithd", vfs=False, evaluator=False),
-        "06736d69746864000000000000000001000100",
-        '{"ContractPermits":[],"Evaluator":false,"GrantPermits":[],"Name":"smithd","Vf'
-        's":false}',
-        '#[mod.apphost.register_request]:BnNtaXRoZAAAAAAAAAAAAQABAA==',
-        "data1deqmhg3zwbh4dzgt7nrebfgyk156n79gaow3q68x6hn1dksgdsh9r",
+        "06736d6974686401000100",
+        '{"Evaluator":false,"Name":"smithd","Vfs":false}',
+        "#[mod.apphost.register_request]:BnNtaXRoZAEAAQA=",
+        "data1n3hxwe9xtz5s6zqfg5doxq3pd1bpyu5adxexc9k1xedwzrzgct8mb",
     ),
     "register_request_switches_on": (
         RegisterRequest(vfs=True, evaluator=True),
-        "00000000000000000001010101",
-        '{"ContractPermits":[],"Evaluator":true,"GrantPermits":[],"Name":"","Vfs":true'
-        '}',
-        '#[mod.apphost.register_request]:AAAAAAAAAAAAAQEBAQ==',
-        "data1nhm9xmo1wbubww8th5coxfozfo4iwd9c985ruu5ry7dqzf4yakt97",
+        "0001010101",
+        '{"Evaluator":true,"Name":"","Vfs":true}',
+        "#[mod.apphost.register_request]:AAEBAQE=",
+        "data1nc9crnw7gktugkx8mhsfw9w77qx6sfn743znexq3ehzbyq7su4rrh",
     ),
     "register_request_vfs_without_evaluator": (
         RegisterRequest(vfs=True, evaluator=False),
-        "00000000000000000001010100",
-        '{"ContractPermits":[],"Evaluator":false,"GrantPermits":[],"Name":"","Vfs":tru'
-        'e}',
-        '#[mod.apphost.register_request]:AAAAAAAAAAAAAQEBAA==',
-        "data1nhngbayzhrwwqnao7h3qbhgpuschmr75gprig5bq6nfaucpx4xd5z",
+        "0001010100",
+        '{"Evaluator":false,"Name":"","Vfs":true}',
+        "#[mod.apphost.register_request]:AAEBAQA=",
+        "data1npiw5joyjyg84bbzzfxz6rie99szdmiizkgg15aw5y67go957e559",
+    ),
+    "register_request_golden": (
+        RegisterRequest(name="notes", vfs=True, evaluator=False),
+        "056e6f74657301010100",
+        '{"Evaluator":false,"Name":"notes","Vfs":true}',
+        "#[mod.apphost.register_request]:BW5vdGVzAQEBAA==",
+        "data1ns8sjq99uzc8rtc1n6k7qdq9pxyiijp6z98sudda4p9diwqrmjf1g",
     ),
 }
 
-# `astral.BlueprintOf` at astral-go `1ec701ca`, the function the node's
+# `astral.BlueprintOf` at astral-go `8bfa2352`, the function a node's
 # `objects.get_blueprint` answers with (`mod/objects/src/module.go:238-256` at
 # astrald `6974d9e7`), decoded.
 REGISTER_BLUEPRINTS = {
     "mod.apphost.register_request": [
         ("Name", Primitive("string8")),
-        ("GrantPermits", Slice("mod.auth.permit")),
-        ("ContractPermits", Slice("mod.auth.permit")),
         ("Vfs", Ptr("bool")),
         ("Evaluator", Ptr("bool")),
     ],
 }
 
-# `mod.apphost.register_request` as astral-go `1ec701ca` writes it, an
+# `mod.apphost.register_request` as astral-go `8bfa2352` writes it, an
 # `astral.blueprint` payload in hex, for decoding rather than for trusting the
 # table above.
 REGISTER_BLUEPRINT_PAYLOADS = {
     "mod.apphost.register_request": (
-        "001c6d6f642e617070686f73742e72656769737465725f72657175657374000000050100"
+        "001c6d6f642e617070686f73742e72656769737465725f72657175657374000000030100"
         "044e616d651f61737472616c2e626c75657072696e742e7072696d69746976655f737065"
-        "630007737472696e673801000c4772616e745065726d6974731b61737472616c2e626c75"
-        "657072696e742e736c6963655f73706563000f6d6f642e617574682e7065726d69740100"
-        "0f436f6e74726163745065726d6974731b61737472616c2e626c75657072696e742e736c"
-        "6963655f73706563000f6d6f642e617574682e7065726d69740100035666731961737472"
-        "616c2e626c75657072696e742e7074725f737065630004626f6f6c0100094576616c7561"
-        "746f721961737472616c2e626c75657072696e742e7074725f737065630004626f6f6c00"
-        "00"
+        "630007737472696e67380100035666731961737472616c2e626c75657072696e742e7074"
+        "725f737065630004626f6f6c0100094576616c7561746f721961737472616c2e626c7565"
+        "7072696e742e7074725f737065630004626f6f6c0000"
     ),
 }
 
@@ -314,7 +305,7 @@ class AccessTokenTest(unittest.TestCase):
 
 
 class RegisterRequestTypesTest(unittest.TestCase):
-    """`mod.apphost.register_request` against astral-go `1ec701ca`."""
+    """`mod.apphost.register_request` against astral-go `8bfa2352`."""
 
     def test_every_value_encodes_to_the_go_bytes(self):
         for name, (value, payload, _, _, _) in REGISTER_GO_VECTORS.items():
@@ -333,29 +324,12 @@ class RegisterRequestTypesTest(unittest.TestCase):
                 got = jsoncodec.unmarshal(value.ASTRAL_TYPE, json.loads(go_json))
                 self.assertEqual(got, value)
 
-    def test_every_value_survives_its_own_json(self):
-        """The SDK's JSON differs from Go's only where
-        `test_an_empty_list_marshals_to_null_where_go_sends_an_array` pins it,
-        an empty list as `null`, so the round trip is the check for the
-        vectors that hold one."""
-        for name, (value, _, _, _, _) in REGISTER_GO_VECTORS.items():
+    def test_every_value_marshals_to_the_go_json(self):
+        """With the permit lists gone the request holds no list, so the SDK's
+        JSON is Go's key for key: no empty list marshals to `null` here."""
+        for name, (value, _, go_json, _, _) in REGISTER_GO_VECTORS.items():
             with self.subTest(vector=name):
-                mine = jsoncodec.marshal(value)
-                self.assertEqual(jsoncodec.unmarshal(value.ASTRAL_TYPE, mine), value)
-
-    def test_an_empty_list_marshals_to_null_where_go_sends_an_array(self):
-        for name in ("register_request_zero",):
-            value, _, go_json, _, _ = REGISTER_GO_VECTORS[name]
-            with self.subTest(vector=name):
-                theirs = json.loads(go_json)
-                mine = jsoncodec.marshal(value)
-                lists = {key for key, item in theirs.items() if item == []}
-                self.assertTrue(lists)
-                self.assertEqual({key: mine[key] for key in lists}, dict.fromkeys(lists))
-                self.assertEqual(
-                    {k: v for k, v in mine.items() if k not in lists},
-                    {k: v for k, v in theirs.items() if k not in lists},
-                )
+                self.assertEqual(jsoncodec.marshal(value), json.loads(go_json))
 
     def test_the_text_line_is_the_go_line_both_ways(self):
         for name, (value, _, _, line, _) in REGISTER_GO_VECTORS.items():
@@ -369,71 +343,118 @@ class RegisterRequestTypesTest(unittest.TestCase):
                 self.assertEqual(str(object_id(value)), oid)
 
     def test_every_field_declaration_matches_the_go_blueprint(self):
-        for cls in (RegisterRequest,):
-            with self.subTest(type=cls.ASTRAL_TYPE):
-                expected = REGISTER_BLUEPRINTS[cls.ASTRAL_TYPE]
-                self.assertEqual([(f.wire_name, f.spec) for f in cls.FIELDS], expected)
-                got = blueprint_of(cls)
-                self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
-                name = b"astral.blueprint"
-                go = decode(
-                    bytes([len(name)]) + name
-                    + bytes.fromhex(REGISTER_BLUEPRINT_PAYLOADS[cls.ASTRAL_TYPE])
-                )
-                self.assertEqual(str(go.type), cls.ASTRAL_TYPE)
-                self.assertEqual(
-                    [(str(f.name), spec_of(f.spec)) for f in go.fields], expected
-                )
+        expected = REGISTER_BLUEPRINTS[RegisterRequest.ASTRAL_TYPE]
+        self.assertEqual([(f.wire_name, f.spec) for f in RegisterRequest.FIELDS], expected)
+        got = blueprint_of(RegisterRequest)
+        self.assertEqual([(f.name, spec_of(f.spec)) for f in got.fields], expected)
+        name = b"astral.blueprint"
+        go = decode(
+            bytes([len(name)]) + name
+            + bytes.fromhex(REGISTER_BLUEPRINT_PAYLOADS[RegisterRequest.ASTRAL_TYPE])
+        )
+        self.assertEqual(str(go.type), RegisterRequest.ASTRAL_TYPE)
+        self.assertEqual([(str(f.name), spec_of(f.spec)) for f in go.fields], expected)
+
+    def test_register_request_has_no_permit_fields(self):
+        """Registration asks for no permits, so the request is the name and
+        the two switches, as astral-go `8bfa2352`'s
+        `TestRegisterRequestHasNoPermitFields` pins it, and a permit list is a
+        `TypeError` at construction rather than a field that travels."""
+        self.assertEqual(
+            [f.wire_name for f in RegisterRequest.FIELDS], ["Name", "Vfs", "Evaluator"]
+        )
+        for key in ("grant_permits", "contract_permits"):
+            with self.subTest(key=key):
+                with self.assertRaises(TypeError):
+                    RegisterRequest(**{key: []})  # type: ignore[call-arg]
+        self.assertNotIn("Permits", json.dumps(jsoncodec.marshal(RegisterRequest())))
+
+    def test_register_request_matches_go_golden_hex(self):
+        """astral-go `8bfa2352`'s `TestRegisterRequestEncodingGolden` pins two
+        payloads, which this SDK encodes and decodes too: the empty request and
+        a named one with a VFS the app does not evaluate."""
+        goldens = {
+            "register_request_zero": "00" "00" "00",
+            "register_request_golden": "05" "6e6f746573" "0101" "0100",
+        }
+        for name, golden in goldens.items():
+            with self.subTest(vector=name):
+                value = REGISTER_GO_VECTORS[name][0]
+                self.assertEqual(payload_bytes(value).hex(), golden)
+                got = RegisterRequest.read_payload(object_reader(bytes.fromhex(golden)))
+                self.assertEqual(got, value)
+        try:
+            source = reference.read(
+                reference.ASTRAL_GO, "api/apphost/register_request_test.go", REGISTER_GO_REV
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        # Go spells each golden as a sum of quoted pieces after `hex:`.
+        go = [
+            "".join(re.findall(r'"([0-9a-f]*)"', line))
+            for line in source.splitlines()
+            if line.strip().startswith("hex:")
+        ]
+        self.assertEqual(go, list(goldens.values()))
 
     def test_every_anchor_lands_on_its_claim(self):
-        """The `path:line` citations of the register request and its prose."""
+        """The `path:line` citations of the register request and its prose:
+        the request's at astral-go `8bfa2352`, the rest at the pins."""
+        go = REGISTER_GO_REV
         cites = (
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 10,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 9,
              "RegisterRequest is the registration an app sends"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 30, "}"),
-            (reference.ASTRAL_GO, "api/auth/errors.go", 16, "ErrInvalidPermit refuses a permit"),
-            (reference.ASTRAL_GO, "api/auth/errors.go", 18,
-             'A refusal reads "invalid permit: <action>: <detail>"'),
-            (reference.ASTRAL_GO, "api/auth/errors.go", 19, 'NewError("invalid permit")'),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 22,
-             "Register provisions a fresh guest identity end to end"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 26,
-             "being asked for is the one the caller does not have yet"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 30,
-             "Asking is not receiving"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 32,
-             "caller learns what it holds by using it"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 38,
-             "apphost.ErrRegistrationDeclined"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 49,
-             "The query carries no arguments; req travels"),
-            (reference.ASTRAL_GO, "api/apphost/client/register.go", 50,
-             "on the channel as one object, even when it is empty"),
-            (reference.ASTRALD, "mod/objects/src/module.go", 238,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 13,
+             "Name is the name the app gives itself"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 14,
+             "request asks for no permits"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 16,
+             "apphost.request_contract"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 23,
+             "type RegisterRequest struct {"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 24,
+             "Name      astral.String8"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 27, "}"),
+            (reference.ASTRAL_GO, None, "api/apphost/register_request.go", 24,
+             "type RegisterRequest struct {"),
+            (reference.ASTRAL_GO, None, "api/apphost/register_request.go", 26,
+             "GrantPermits    []*auth.Permit"),
+            (reference.ASTRAL_GO, None, "api/apphost/register_request.go", 27,
+             "ContractPermits []*auth.Permit"),
+            (reference.ASTRAL_GO, None, "api/apphost/register_request.go", 30, "}"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 32,
+             "presents the client's registrant nonce as the"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 36,
+             "takes a client each."),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 48,
+             "The query carries the nonce argument alone; req travels on the"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 49,
+             "channel as one object, even when it is empty"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 56,
+             'query.Args{"nonce": client.registrant}'),
+            (reference.ASTRALD, None, "mod/objects/src/module.go", 238,
              "func (mod *Module) GetBlueprint(typeName string)"),
-            (reference.ASTRALD, "mod/objects/src/module.go", 255, "astral.BlueprintOf(proto)"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 251,
+            (reference.ASTRALD, None, "mod/objects/src/module.go", 255,
+             "astral.BlueprintOf(proto)"),
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 251,
              'refuseRemovedArgs(queryString, "name", "grant_permits", "contract_permits")'),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 255,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 255,
              "var req *apphostapi.RegisterRequest"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 258, "}"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 56,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 258, "}"),
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 56,
              "identities minted over a link"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 58, "NewErrOriginNotAllowed"),
-            (reference.ASTRALD, "mod/apphost/src/op_register.go", 59, "}"),
-            (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 10,
-             "validatePermits runs auth.ValidatePermit on every permit"),
-            (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 16,
-             "func validatePermits"),
-            (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 25,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 58,
+             "NewErrOriginNotAllowed"),
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 59, "}"),
+            (reference.ASTRALD, None, "mod/apphost/src/validate_permits.go", 25,
              "refuseRemovedArgs returns an error"),
-            (reference.ASTRALD, "mod/apphost/src/validate_permits.go", 31,
+            (reference.ASTRALD, None, "mod/apphost/src/validate_permits.go", 31,
              "func refuseRemovedArgs"),
         )
-        for repo, path, number, fragment in cites:
-            with self.subTest(citation=f"{path}:{number}"):
+        for repo, rev, path, number, fragment in cites:
+            with self.subTest(citation=f"{path}:{number}@{rev or 'pin'}"):
                 try:
-                    line = reference.cited_line(repo, path, number)
+                    line = reference.cited_line(repo, path, number, rev)
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
@@ -692,6 +713,17 @@ def read_one_then(*replies: tuple[str, bytes]):  # type: ignore[no-untyped-def]
     return handler
 
 
+def in_turn(*handlers):  # type: ignore[no-untyped-def]
+    """One handler per query, in the order the queries arrive, for a test
+    that makes several calls of one op."""
+    pending = iter(handlers)
+
+    async def handler(conn, query) -> None:  # type: ignore[no-untyped-def]
+        await next(pending)(conn, query)
+
+    return handler
+
+
 def go_payload(name: str) -> bytes:
     """A `REGISTER_GO_VECTORS` payload: astral-go's bytes, not the SDK's."""
     return bytes.fromhex(REGISTER_GO_VECTORS[name][1])
@@ -779,7 +811,7 @@ class TokenAndContractTest(ApphostCase):
 class RegisterTest(ApphostCase):
     """`apphost.register`: WA, one `mod.apphost.register_request` in, one
     `apphost.access_token` out, and a refusal that is an `error_message`
-    rather than a reject."""
+    rather than a reject. The query carries the registrant nonce alone."""
 
     async def register(self, **kw: object) -> tuple[AccessToken, MockApphost]:
         async with MockApphost(
@@ -789,30 +821,39 @@ class RegisterTest(ApphostCase):
             token = await api.register(**kw)
         return token, mock
 
+    def registrant_nonce(self, query: str) -> str:
+        """The query is `apphost.register` with the `nonce` argument alone, as
+        astral-go `8bfa2352`'s client sends it, and the nonce is 128 bits."""
+        op, params = querystring.parse(query)
+        self.assertEqual(op, OP_REGISTER)
+        self.assertEqual(list(params), ["nonce"])
+        self.assertRegex(params["nonce"], r"\A[0-9a-f]{32}\Z")
+        return params["nonce"]
+
     @bounded()
     async def test_no_arguments_send_one_zero_request_and_answer_a_token(self):
         """The bootstrap an app with no credentials starts from. The object
         travels even when empty, as astral-go's client sends it."""
         token, mock = await self.register()
         self.assertEqual(token.token, TOKEN)
-        self.assertEqual(mock.queries[-1].query, OP_REGISTER)
+        self.registrant_nonce(mock.queries[-1].query)
         self.assertEqual(
             body(mock), [("mod.apphost.register_request", go_payload("register_request_zero"))]
         )
 
     @bounded()
-    async def test_the_name_and_both_lists_travel_in_the_object(self):
-        """Byte for byte astral-go's request: the discovery permit keeps its
-        scope and the contract permit its delegation."""
-        _, mock = await self.register(
-            name="smithd",
-            grant_permits=[DISCOVERY_PERMIT],
-            contract_permits=(p for p in [CONTRACT_PERMIT]),
-        )
-        self.assertEqual(mock.queries[-1].query, OP_REGISTER)
-        self.assertEqual(
-            body(mock), [("mod.apphost.register_request", go_payload("register_request_full"))]
-        )
+    async def test_the_name_travels_in_the_object(self):
+        """Byte for byte astral-go's request."""
+        for name, kw in (
+            ("register_request_named", {"name": "smithd"}),
+            ("register_request_golden", {"name": "notes", "vfs": True, "evaluator": False}),
+        ):
+            with self.subTest(vector=name):
+                _, mock = await self.register(**kw)
+                self.registrant_nonce(mock.queries[-1].query)
+                self.assertEqual(
+                    body(mock), [("mod.apphost.register_request", go_payload(name))]
+                )
 
     @bounded()
     async def test_the_vfs_switches_travel_in_the_object(self):
@@ -852,61 +893,110 @@ class RegisterTest(ApphostCase):
             self.assertEqual(mock.queries, [])
 
     @bounded()
-    async def test_an_action_name_becomes_an_unconstrained_permit(self):
-        _, mock = await self.register(grant_permits=["mod.user.see_swarm_action"])
+    async def test_the_longest_name_is_sent_and_one_byte_more_is_not(self):
+        name = "é" * 127 + "x"  # 255 UTF-8 bytes
+        _, mock = await self.register(name=name)
         request = RegisterRequest.read_payload(object_reader(body(mock)[0][1]))
-        self.assertEqual(request.grant_permits, [Permit(action="mod.user.see_swarm_action")])
-        self.assertEqual(request.contract_permits, [])
-        self.assertEqual(request.name, "")
-
-    @bounded()
-    async def test_the_longest_names_are_sent_and_one_byte_more_is_not(self):
-        action = "é" * 127 + "x"  # 255 UTF-8 bytes
-        _, mock = await self.register(name="n" * 255, grant_permits=[action])
-        request = RegisterRequest.read_payload(object_reader(body(mock)[0][1]))
-        self.assertEqual(request.name, "n" * 255)
-        self.assertEqual(request.grant_permits, [Permit(action=action)])
+        self.assertEqual(request.name, name)
         with self.assertRaises(BadArgument):
             await self.register(name="n" * 256)
-        with self.assertRaises(BadArgument):
-            await self.register(contract_permits=["é" * 128])
 
     @bounded()
     async def test_a_malformed_argument_never_reaches_the_node(self):
-        """A bare `str` would iterate its characters into single-letter
-        actions; the lists are keyword-only, so positional ones are refused."""
+        """The arguments are keyword-only, so a positional one is refused."""
         async with MockApphost(routes={OP_REGISTER: read_one_then()}) as mock:
             api = await self.apphost(mock)
-            for key in ("grant_permits", "contract_permits"):
-                for value, error in (
-                    ("mod.user.see_swarm_action", BadArgumentType),
-                    (b"x", BadArgumentType),
-                    (READ_PERMIT, BadArgumentType),
-                    ([1], BadArgumentType),
-                    ([None], BadArgumentType),
-                    ([""], BadArgument),
-                ):
-                    with self.subTest(key=key, value=value):
-                        with self.assertRaises(error) as caught:
-                            await api.register(**{key: value})
-                        self.assertIn(key, str(caught.exception))
             with self.assertRaises(BadArgumentType):
                 await api.register(name=b"chat")  # type: ignore[arg-type]
             with self.assertRaises(TypeError):
-                await api.register(["mod.user.see_swarm_action"])  # type: ignore[misc]
+                await api.register("chat")  # type: ignore[misc]
             self.assertEqual(mock.queries, [])
+
+    @bounded()
+    async def test_register_refuses_removed_arguments(self):
+        """`grant_permits` and `contract_permits` left with the permit lists.
+        Either falls through to the query keywords, which refuse it, so a
+        caller still passing one learns it before a query leaves rather than
+        losing the permits it asked for unseen."""
+        async with MockApphost(routes={OP_REGISTER: read_one_then(TOKEN_FRAME)}) as mock:
+            api = await self.apphost(mock)
+            for key in ("grant_permits", "contract_permits"):
+                with self.subTest(key=key):
+                    with self.assertRaises(TypeError) as caught:
+                        await api.register(**{key: ["mod.user.see_swarm_action"]})
+                    self.assertIn(key, str(caught.exception))
+            self.assertEqual(mock.queries, [])
+
+    @bounded()
+    async def test_register_sends_a_fresh_nonce_per_client_and_resends_it_on_reattach(self):
+        """A call after a dropped or refused one re-attaches only when it
+        presents the nonce that call presented, so one module client presents
+        one nonce until a token arrives, and no other module client presents
+        it. The first call is dropped: the host reads the request and closes.
+        A second module client of the same `Client` registers in between, and
+        the third call is refused before the fourth is answered."""
+        route = in_turn(
+            read_one_then(),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(error_frame("registration declined")),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+        )
+        async with MockApphost(routes={OP_REGISTER: route}) as mock:
+            client = await self.client(mock)
+            with self.assertRaises(ProtocolError):
+                await client.apphost.register(name="app")
+            await Apphost(client).register(name="other")
+            with self.assertRaises(RemoteError):
+                await client.apphost.register(name="app")
+            token = await client.apphost.register(name="app")
+            self.assertEqual(token.token, TOKEN)
+            await (await self.client(mock)).apphost.register(name="app")
+            dropped, own, refused, answered, elsewhere = (
+                self.registrant_nonce(q.query) for q in mock.queries
+            )
+        self.assertEqual(refused, dropped)
+        self.assertEqual(answered, dropped)
+        self.assertEqual(len({dropped, own, elsewhere}), 3)
+
+    @bounded()
+    async def test_register_draws_a_new_nonce_once_a_token_arrives(self):
+        """Apps registered one after another on one module client are a
+        registration each: a token ends its nonce, so the next call files its
+        own registration rather than re-attaching to the one that delivered,
+        as astrald's E2E scripts `hold-isolation` and `indexer-cursor`
+        register theirs. A dropped call keeps the nonce it drew for its
+        retry."""
+        route = in_turn(
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(),
+            read_one_then(TOKEN_FRAME),
+            read_one_then(TOKEN_FRAME),
+        )
+        async with MockApphost(routes={OP_REGISTER: route}) as mock:
+            api = (await self.client(mock)).apphost
+            await api.register(name="a")
+            await api.register(name="b")
+            with self.assertRaises(ProtocolError):
+                await api.register(name="c")
+            await api.register(name="c")
+            await api.register(name="d")
+            a, b, c, c_again, d = (self.registrant_nonce(q.query) for q in mock.queries)
+        self.assertEqual(c_again, c)
+        self.assertEqual(len({a, b, c, d}), 4)
 
     @bounded()
     async def test_a_refused_registration_is_a_remote_error(self):
         """The node accepts before it refuses, so a refusal is an
         `error_message` in the stream, not `query_rejected_msg`."""
         async with MockApphost(
-            routes={OP_REGISTER: read_one_then(error_frame("invalid permit"))}
+            routes={OP_REGISTER: read_one_then(error_frame("registration declined"))}
         ) as mock:
             api = await self.apphost(mock)
             with self.assertRaises(RemoteError) as caught:
-                await api.register(grant_permits=["mod.user.see_swarm_action"])
-        self.assertEqual(caught.exception.message, "invalid permit")
+                await api.register(name="app")
+        self.assertEqual(caught.exception.message, "registration declined")
 
     @bounded()
     async def test_an_answer_of_the_wrong_type_or_none_is_a_protocol_error(self):
@@ -1585,44 +1675,63 @@ class SecurityNoteTest(unittest.TestCase):
 
 
 class RegisterCitationTest(unittest.TestCase):
-    """Every `path:line` the register prose cites, read at the pins."""
+    """Every `path:line` the register prose cites: astral-go's at `8bfa2352`,
+    where the register request is read, and astrald's at the pin."""
 
     SRC = "mod/apphost/src"
 
     def test_every_anchor_lands_on_its_claim(self):
+        go = REGISTER_GO_REV
         cites = (
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 20, "RegisterDuration = 10 * 365"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 202, "Add(RegisterDuration)"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 141, "CreateAccessToken(guestID"),
-            (reference.ASTRAL_GO, "astral/string_types.go", 25, "if len(s) > 1<<8-1"),
+            (reference.ASTRAL_GO, None, "astral/string_types.go", 25, "if len(s) > 1<<8-1"),
+            # What a registration gives the app, and the nonce it presents.
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 22,
+             "Register provisions a fresh guest identity end to end: once the"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 24,
+             "identity's RelayFor contract to the node"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 29,
+             "Register asks for no permits; an app asks for them with RequestContract."),
+            (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 33,
+             "nonce argument, so a call after a dropped one re-attaches to the"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/client.go", 18,
+             "registrant is the nonce every Register and RegisterWith of this client"),
+            (reference.ASTRAL_GO, go, "api/apphost/client/client.go", 23,
+             "nonce, and an app calls again with the client it called with."),
+            (reference.ASTRAL_GO, go, "api/apphost/client/client.go", 38,
+             "registrant: rand.Text()"),
+            (reference.ASTRALD, None, "core/query_log.go", 12,
+             'var secretArgs = map[string]bool{"token": true, "passphrase": true}'),
             # The VFS switches: astral-go's declaration and what astrald does with them.
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 19,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 18,
              "Vfs asks the node to create a VFS for the app"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 21,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 20,
              "A nil field means true"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 23, "when Vfs is false."),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 28, "Vfs             *astral.Bool"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 29, "Evaluator       *astral.Bool"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 33,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 22, "when Vfs is false."),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 25,
+             "Vfs       *astral.Bool"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 26,
+             "Evaluator *astral.Bool"),
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 30,
              "return r.Vfs == nil || bool(*r.Vfs)"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 39,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 36,
              "r.RequestsVFS() && (r.Evaluator == nil || bool(*r.Evaluator))"),
-            (reference.ASTRAL_GO, "api/apphost/register_request.go", 40, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 90,
+            (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 37, "}"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 90,
              "mod.provisionAppVFS(req, token.Identity)"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 92, "}"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 280,
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 92, "}"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 280,
              "provisionAppVFS creates the VFS of a new app"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 293, "if !req.RequestsVFS()"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 299, "if !req.RequestsEvaluator()"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 303,
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 293, "if !req.RequestsVFS()"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 299,
+             "if !req.RequestsEvaluator()"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 303,
              "mod.VFS.SetEvaluator(app, appEvaluatorEndpoint(app))"),
-            (reference.ASTRALD, f"{self.SRC}/op_register.go", 304, "}"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 304, "}"),
         )
-        for repo, path, number, fragment in cites:
-            with self.subTest(citation=f"{path}:{number}"):
+        for repo, rev, path, number, fragment in cites:
+            with self.subTest(citation=f"{path}:{number}@{rev or 'pin'}"):
                 try:
-                    line = reference.cited_line(repo, path, number)
+                    line = reference.cited_line(repo, path, number, rev)
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
@@ -1701,6 +1810,7 @@ class ModulePatternTest(ApphostCase):
         self.assertEqual(mod._IDENTITY["identity"], Primitive("string8"))
         self.assertEqual(mod._OBJECT_ID["id"], Primitive("object_id.sha256"))
         self.assertEqual(mod._CANCEL["query_id"], Primitive("nonce64"))
+        self.assertEqual(mod._REGISTRANT["nonce"], Primitive("string8"))
         # The comma-list encoding is gone.
         for name in ("_REGISTER", "_permits"):
             self.assertFalse(hasattr(mod, name), name)
