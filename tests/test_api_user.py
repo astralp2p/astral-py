@@ -1837,8 +1837,9 @@ class IntroduceOpTest(UserCase):
 
     @bounded()
     async def test_an_identity_travels_as_its_hex(self):
+        """`node=` is the Python name, `identity` the wire key."""
         api = await self.serving({OP_INTRODUCE: Accept(objects=[ACK_FRAME])})
-        await api.introduce(OTHER)
+        await api.introduce(node=OTHER)
         self.assertEqual(self.params(), (OP_INTRODUCE, {"identity": OTHER.text()}))
 
     @bounded()

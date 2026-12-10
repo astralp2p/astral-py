@@ -2055,8 +2055,8 @@ Decision D125 (operator, 2026-12-10) keeps `user.introduce`, and `user.adopt` re
 node, links to it and runs one SwarmState sync with it in both directions, so each node admits
 the other's membership by signature and anchor, and the answer is an `ack`.
 
-**Amendment: `astral.api.user` declares `user.introduce` again.** `User.introduce(identity)`
-sends `identity` as `string8` under the wire key `identity`, as `expel` does, refuses an empty
+**Amendment: `astral.api.user` declares `user.introduce` again.** `User.introduce(node)`
+sends `node` as `string8` under the wire key `identity`, as `expel` does, refuses an empty
 name before a query leaves, and returns on the `ack`. `OP_INTRODUCE` and `ERR_INTRODUCE_SELF`
 return with it, and the module declares eleven ops. No revision the tests read carries the new
 op: the pin's `user.introduce` pushed a contract, and the docstring is sourced from the decision.

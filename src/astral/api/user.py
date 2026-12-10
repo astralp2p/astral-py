@@ -753,16 +753,16 @@ class User(ModuleClient):
             OP_EXPEL,
         )
 
-    async def introduce(self, identity: Identity | str, **kw: Any) -> None:
-        """Make this node and `identity` meet: link to it and sync SwarmState
+    async def introduce(self, node: Identity | str, **kw: Any) -> None:
+        """Make this node and `node` meet: link to it and sync SwarmState
         with it in both directions. RR, one `ack`. **Mutates.**
 
         For two members of one swarm that no member links yet, such as two nodes
-        that share no peer. This node finds a route to `identity`, links to it
+        that share no peer. This node finds a route to `node`, links to it
         and runs one SwarmState sync in both directions at once. Each node
         admits the other's membership through SwarmState, by its signatures and
         the user's anchor, so their rosters list each other. **No contract is
-        pushed** (decision D125) and `identity` accepts none: every entry it
+        pushed** (decision D125) and `node` accepts none: every entry it
         admits arrives through a read it makes itself.
 
         The op adds no node to the swarm. A node without an active contract,
@@ -774,15 +774,15 @@ class User(ModuleClient):
 
         Decision D125 states these refusals: a query of a network origin
         (`origin not allowed: network`), a node with no active contract
-        (`ERR_NO_ACTIVE_CONTRACT`), `identity` naming this node or its user
+        (`ERR_NO_ACTIVE_CONTRACT`), `node` naming this node or its user
         (`ERR_INTRODUCE_SELF`), `not permitted` when the caller holds no
-        `mod.user.admin_swarm_action` permit over `identity` (the user always
+        `mod.user.admin_swarm_action` permit over `node` (the user always
         holds it) or the user has expelled the caller, and an expelled
-        `identity` (`ERR_EXPELLED`). A name that does not resolve and the zero
+        `node` (`ERR_EXPELLED`). A name that does not resolve and the zero
         identity are refused as `expel` refuses them. Each is a `RemoteError`
         and the node's own text is its message. The texts are the earlier op's
         and astral-go's, not read from a node that runs this one; a node that
-        cannot route to, link to or sync with `identity` words its own refusal.
+        cannot route to, link to or sync with `node` words its own refusal.
 
         Sourced from decision D125 (operator, 2026-12-10), not read from a node:
         astrald's pin carries the earlier `user.introduce`, which pushed the
@@ -790,14 +790,14 @@ class User(ModuleClient):
         `mod/user/src/op_introduce.go`. The argument is the earlier op's, and
         the tests read what this method sends, not what a node does with it.
 
-        **`identity`, not `target`.** `identity` is a directory name or an
-        identity, sent under the wire key `identity` for the node to resolve,
-        as `expel` sends it; an empty one is refused here. `target` in `**kw`
-        keeps meaning the node this query is routed to, which is the node that
-        links and syncs.
+        **`node`, not `target`.** `node` is a directory name or an identity,
+        sent under the wire key `identity` for the node to resolve, as `expel`
+        sends it; an empty one is refused here. `target` in `**kw` keeps meaning
+        the node this query is routed to, which is the node that links and
+        syncs.
         """
         self._expect(
-            await self._c.call_one(_targeted(OP_INTRODUCE, identity), **kw),
+            await self._c.call_one(_targeted(OP_INTRODUCE, node), **kw),
             Ack,
             OP_INTRODUCE,
         )

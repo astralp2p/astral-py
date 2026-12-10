@@ -38,8 +38,8 @@ two user ops the chain deleted after that: `user.accept_contract` and
 `User.join` takes the `tier` the tip's op reads and answers after the user has.
 `user.adopt` and `user.introduce` are the two exceptions, since decisions D124 and
 D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join` is
-(`node`, `tier`) to the member that carries it. `User.introduce(identity)` makes
-this node link to `identity` and sync SwarmState with it in both directions; it
+(`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
+this node link to `node` and sync SwarmState with it in both directions; it
 pushes no contract. No revision the tests read carries either op as it is now: the
 pin's `user.adopt` took `identity=` and pushed a contract, and the pin's
 `user.introduce` pushed the active contract, which this SDK does not drive.
