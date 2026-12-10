@@ -10,6 +10,9 @@ after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. The three 
 read from astrald `2a42b5ab`, a later revision of the SwarmState chain:
 `mod/user/src/op_join.go`, `mod/user/src/op_adopt.go` and
 `mod/user/src/op_introduce.go` there.
+`test_adopt_and_introduce_arguments_astrald_declares` reads the arguments of
+`adopt` and `introduce` and the texts `ERR_NODE_ALREADY_MEMBER` and
+`ERR_INTRODUCE_SELF` at that revision and at the astral-go it requires.
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is

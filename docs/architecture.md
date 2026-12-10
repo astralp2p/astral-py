@@ -2066,7 +2066,9 @@ return with it. The module declares eleven ops: the nine of 11.16, plus `adopt` 
 a member already; astral-go declares no such error. The docstrings of `join`, `adopt` and
 `introduce` are read from `op_join.go`, `op_adopt.go` and `op_introduce.go` at astrald
 `2a42b5ab`; the pin's `user.introduce` pushed a contract, and the pin's `user.adopt` took
-`identity=`.
+`identity=`. `test_adopt_and_introduce_arguments_astrald_declares` reads the two ops'
+argument structs and `ERR_NODE_ALREADY_MEMBER` at that revision, and `ERR_INTRODUCE_SELF` at
+astral-go `36f6ebef`, which it requires.
 
 This supersedes 11.16's statement that `User.introduce` is deleted. 11.16's other amendments
 stand.

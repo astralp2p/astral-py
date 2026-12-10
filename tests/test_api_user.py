@@ -1137,6 +1137,8 @@ TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS: Final = frozenset(
 
 # Texts this SDK binds that astrald declares in `mod/user/errors.go` and
 # astral-go does not, so the astral-go census leaves them out.
+# `test_adopt_and_introduce_arguments_astrald_declares` reads
+# `ERR_NODE_ALREADY_MEMBER` in astrald.
 TEXTS_ONLY_ASTRALD_DECLARES: Final = frozenset({user_module.ERR_NODE_ALREADY_MEMBER})
 
 
@@ -2258,6 +2260,45 @@ class CitationTest(unittest.TestCase):
         self.assertIsNotNone(found)
         self.assertIn("Tier string", re.sub(r"[ \t]+", " ", found.group(1)))
         self.assertIn("invalid tier: want member, trusted or privileged_member", errors)
+
+    ADOPT_REV = "2a42b5ab"
+    """The astrald revision whose `user.adopt` and `user.introduce` are the
+    SwarmState ops `User.adopt` and `User.introduce` drive. The pin carries
+    earlier ops of those names, with other arguments."""
+
+    ADOPT_GO_REV = "36f6ebef"
+    """The astral-go revision astrald `ADOPT_REV` requires (`go.mod:7` there)."""
+
+    def test_adopt_and_introduce_arguments_astrald_declares(self):
+        """`User.adopt` sends `node` and `tier`, and `User.introduce` sends
+        `identity`, because the ops' argument structs declare those fields, and
+        the refusal texts this module names for the two ops are the ones
+        astrald and astral-go declare."""
+        try:
+            adopt = reference.read(
+                reference.ASTRALD, "mod/user/src/op_adopt.go", self.ADOPT_REV
+            )
+            introduce = reference.read(
+                reference.ASTRALD, "mod/user/src/op_introduce.go", self.ADOPT_REV
+            )
+            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.ADOPT_REV)
+            go_errors = reference.read(
+                reference.ASTRAL_GO, "api/user/errors.go", self.ADOPT_GO_REV
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+
+        def fields(source: str, struct: str) -> str:
+            found = re.search(rf"type {struct} struct \{{(.*?)\n\}}", source, re.S)
+            self.assertIsNotNone(found, struct)
+            return re.sub(r"[ \t]+", " ", found.group(1))
+
+        adopt_args = fields(adopt, "opAdoptArgs")
+        self.assertIn("Node string", adopt_args)
+        self.assertIn("Tier string", adopt_args)
+        self.assertIn("Identity string", fields(introduce, "opIntroduceArgs"))
+        self.assertIn(f'errors.New("{user_module.ERR_NODE_ALREADY_MEMBER}")', errors)
+        self.assertIn(f'astral.NewError("{user_module.ERR_INTRODUCE_SELF}")', go_errors)
 
     def test_every_op_constant_here_is_an_op_astrald_carries(self):
         """A census rather than a list: an op constant the pin does not
