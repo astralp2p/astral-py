@@ -636,9 +636,10 @@ class Apphost(ModuleClient):
         one registration, so registering apps at the same time takes an
         `Apphost(client)` each, which draws a nonce of its own. The `nonce`
         query keyword is the query's correlator, not this nonce. The nonce is a
-        bearer credential while the registration is open, and astrald's query
-        log redacts the `token` and `passphrase` arguments alone
-        (`astrald/core/query_log.go:12`), so a node at the pin logs it.
+        bearer credential while the registration is open. astrald redacts the
+        `nonce` argument in its query log, as it redacts `token` and
+        `passphrase` (`core/query_log.go:14` at astrald `411e9fce`); a node
+        at the pin redacts the other two alone (`:12`) and logs the nonce.
 
         `vfs` asks the node to create a VFS for the new identity, and
         `evaluator` asks it to name the app the evaluator of that VFS at
