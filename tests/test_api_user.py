@@ -1135,6 +1135,10 @@ TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS: Final = frozenset(
     }
 )
 
+# Texts this SDK binds that astrald declares in `mod/user/errors.go` and
+# astral-go does not, so the astral-go census leaves them out.
+TEXTS_ONLY_ASTRALD_DECLARES: Final = frozenset({user_module.ERR_NODE_ALREADY_MEMBER})
+
 
 class ErrorTextTest(unittest.TestCase):
     """The error texts, read back out of astral-go at the pin.
@@ -1174,7 +1178,10 @@ class ErrorTextTest(unittest.TestCase):
         # the swarm invite and contract accept refusals astral-go's legacy
         # sweep drops, and the decline of a join request, which no op answers
         # (a decline does not end a join).
-        self.assertEqual(upstream - TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS, declared)
+        self.assertEqual(
+            upstream - TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS,
+            declared - TEXTS_ONLY_ASTRALD_DECLARES,
+        )
 
 
 class ActionConstraintTest(unittest.TestCase):
@@ -1988,7 +1995,7 @@ class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
     Four of the eleven ops are safe to run: `list_siblings`,
-    `list_expelled`, `swarm_status` and `info`. The other six change who a
+    `list_expelled`, `swarm_status` and `info`. The other seven change who a
     node belongs to or who decides, or derive from secret words, or need a
     second node, and are exercised against the mock alone.
 

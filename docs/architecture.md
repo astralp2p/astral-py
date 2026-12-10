@@ -2051,15 +2051,22 @@ authorities in `CLAUDE.md` are the tip and astral-go `cb72c2ce`; the test pins s
 ## 11.17 Section 11.16 — `user.introduce` returns as a SwarmState sync (AMENDED, implemented)
 
 Decision D125 (operator, 2026-12-10) keeps `user.introduce`, and `user.adopt` returns by D124.
-`user.introduce?identity=<node>` no longer pushes the active contract: it finds a route to the
-node, links to it and runs one SwarmState sync with it in both directions, so each node admits
-the other's membership by signature and anchor, and the answer is an `ack`.
+`user.introduce?identity=<node>` no longer pushes the active contract. At astrald `2a42b5ab`
+(`mod/user/src/op_introduce.go`) it finds a route to the node and makes one presenting read:
+it reads the node's SwarmState and sends its own membership first in that read, and the node
+admits it by signature and anchor. The answer is an `ack` once this node counts the node as a
+member; the node, which holds this node's membership by then, follows this node in turn. The
+route, the read and the wait share one bound of 30 seconds.
 
 **Amendment: `astral.api.user` declares `user.introduce` again.** `User.introduce(node)`
 sends `node` as `string8` under the wire key `identity`, as `expel` does, refuses an empty
 name before a query leaves, and returns on the `ack`. `OP_INTRODUCE` and `ERR_INTRODUCE_SELF`
-return with it, and the module declares eleven ops. No revision the tests read carries the new
-op: the pin's `user.introduce` pushed a contract, and the docstring is sourced from the decision.
+return with it. The module declares eleven ops: the nine of 11.16, plus `adopt` (D124) and
+`introduce` (D125). `ERR_NODE_ALREADY_MEMBER` is astrald's refusal of an `adopt` whose node is
+a member already; astral-go declares no such error. The docstrings of `join`, `adopt` and
+`introduce` are read from `op_join.go`, `op_adopt.go` and `op_introduce.go` at astrald
+`2a42b5ab`; the pin's `user.introduce` pushed a contract, and the pin's `user.adopt` took
+`identity=`.
 
 This supersedes 11.16's statement that `User.introduce` is deleted. 11.16's other amendments
 stand.
