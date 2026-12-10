@@ -1,4 +1,4 @@
-"""The `user` module client: nine ops, eight types.
+"""The `user` module client: ten ops, eight types.
 
 Three tiers in one file, because the same claim is made at each and the three
 must agree:
@@ -15,13 +15,13 @@ must agree:
   with the default gate: `user.info` in each of the three node states, and
   `user.bootstrap` called by the manager. `mod.user.info` is also pinned
   against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
-- **Tier B** pins the nine ops against `MockApphost`: the query string each
+- **Tier B** pins the ten ops against `MockApphost`: the query string each
   one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
   reaching a node that would read it as `anyone`.
 - **Tier C** runs the read-only ops against a real node. Nothing here mutates:
-  `expel`, `bootstrap` and `join` are exercised against the mock alone, and so
-  is `derive_identity`.
+  `expel`, `bootstrap`, `join` and `adopt` are exercised against the mock alone,
+  and so is `derive_identity`.
 
 A node under the live tier is fresh, unclaimed or claimed, and which one is not
 this SDK's to choose, so the live tier reads `Info.state` from `user.info`,
@@ -54,6 +54,7 @@ from astral.api.user import (
     Expulsion,
     Info,
     MINIMAL_CONTRACT_LENGTH,
+    OP_ADOPT,
     OP_BOOTSTRAP,
     OP_CONTRACT,
     OP_DERIVE_IDENTITY,
@@ -920,13 +921,13 @@ class TypeRegistrationTest(unittest.TestCase):
     def test_the_op_names_are_eight_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
         `5f17900d` answered each of these eight `user.*` names.
-        `user.contract` arrived after that node; the census in `CitationTest`
-        reads it at the pin."""
+        `user.contract` and `user.adopt` arrived after that node; `user.adopt`
+        is guarded by the method census and the shape table below."""
         names = sorted(
             value
             for name, value in vars(user_module).items()
             if name.startswith("OP_") and isinstance(value, str)
-            and value != "user.contract"
+            and value not in ("user.contract", "user.adopt")
         )
         self.assertEqual(len(names), 8)
         self.assertEqual(
@@ -1823,6 +1824,60 @@ class JoinOpTest(UserCase):
                 self.assertEqual(caught.exception.message, message)
 
 
+class AdoptOpTest(UserCase):
+    """`user.adopt`: `join`'s query from the inviting side, one
+    `mod.auth.signed_contract`, the node brought in as `node=`."""
+
+    @bounded()
+    async def test_adopt_sends_node_and_tier(self):
+        """`tier` is the `string8` argument beside `node`, sorted by key."""
+        query = f"{OP_ADOPT}?node={FURRY_BOLT_ALIAS}&tier=trusted"
+        frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
+        api = await self.serving({query: Accept(objects=[frame])})
+        signed = await api.adopt(FURRY_BOLT_ALIAS, tier="trusted")
+        self.assertEqual(self.sent(), query)
+        self.assertEqual(signed, a_signed_contract())
+
+    @bounded()
+    async def test_an_identity_travels_as_its_hex_and_no_tier_unasked(self):
+        frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
+        api = await self.serving({OP_ADOPT: Accept(objects=[frame])})
+        await api.adopt(FURRY_BOLT)
+        self.assertEqual(self.params(), (OP_ADOPT, {"node": FURRY_BOLT.text()}))
+
+    @bounded()
+    async def test_adopt_raises_the_refusal(self):
+        """The mapping of an error frame to `RemoteError` with the node's own
+        text, and nothing about which texts `adopt` emits: the mock supplies
+        them."""
+        for message in ("not permitted", "refused for this test"):
+            with self.subTest(message=message):
+                api = await self.serving({OP_ADOPT: Accept(objects=[frame_error(message)])})
+                with self.assertRaises(RemoteError) as caught:
+                    await api.adopt("somebody")
+                self.assertEqual(caught.exception.message, message)
+
+    @bounded()
+    async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
+        text = "invalid tier: want member, trusted or privileged_member"
+        api = await self.serving({OP_ADOPT: Accept(objects=[frame_error(text)])})
+        with self.assertRaises(RemoteError) as caught:
+            await api.adopt("somebody", tier="admin")
+        self.assertEqual(caught.exception.message, text)
+        self.assertEqual(self.params()[1]["tier"], "admin")
+
+    @bounded()
+    async def test_a_bad_argument_never_reaches_the_node(self):
+        api = await self.serving({OP_ADOPT: Accept()})
+        with self.assertRaises(BadArgument):
+            await api.adopt("")
+        with self.assertRaises(TypeError):
+            await api.adopt("somebody", "trusted")  # type: ignore[misc]
+        with self.assertRaises(astral.errors.SchemaError):
+            await api.adopt("somebody", tier=3)  # type: ignore[arg-type]
+        self.assertEqual(self.mock.queries, [])
+
+
 class UserPlumbingTest(UserCase):
     """What every op shares: the keyword set, routing, and closing the stream."""
 
@@ -1878,8 +1933,8 @@ async def _send_error_msg(conn: MockConn) -> None:
 class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
-    Four of the nine ops are safe to run: `list_siblings`,
-    `list_expelled`, `swarm_status` and `info`. The other five change who a
+    Four of the ten ops are safe to run: `list_siblings`,
+    `list_expelled`, `swarm_status` and `info`. The other six change who a
     node belongs to or who decides, or derive from secret words, or need a
     second node, and are exercised against the mock alone.
 
@@ -2179,14 +2234,14 @@ class ShapeDeclarationTest(unittest.TestCase):
 
     def test_the_module_declares_a_shape_for_every_op_in_its_table(self):
         """The docstring table is the module's declaration of op shape, which
-        design section 4.7 makes a per-op contract. Nine rows,
-        nine ops."""
+        design section 4.7 makes a per-op contract. Ten rows,
+        ten ops."""
         table = [
             line
             for line in (user_module.__doc__ or "").splitlines()
             if line.startswith("| `user.")
         ]
-        self.assertEqual(len(table), 9)
+        self.assertEqual(len(table), 10)
         named = {line.split("`")[1] for line in table}
         declared = {
             value

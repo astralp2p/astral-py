@@ -1,12 +1,14 @@
 """`user.*` -- the swarm a node belongs to: membership, siblings, bans.
 
-Tier 2 and the largest module of it: nine ops and eight wire types. The ops other than
-`user.contract` are on the `shell.spec` registry of an
+Tier 2 and the largest module of it: ten ops and eight wire types. The ops other than
+`user.contract` and `user.adopt` are on the `shell.spec` registry of an
 isolated astrald built from `5f17900d`, each verified there, and the argument names and types were read out of
 `routing.op_spec`. `user.contract` arrived later and is read from the sources at the pin
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
 takes a `tier` and waits for the user, and `User.join` is read from astral-docs and
-astrald `411e9fce`, the tip of the SwarmState chain.
+astrald `411e9fce`, the tip of the SwarmState chain. `user.adopt` returned after that
+tip as the inviting side of the join (decision D124) and is read from the decision
+alone, see `User.adopt`.
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
@@ -28,10 +30,11 @@ per-op contract and is **not** discoverable from the wire):
 | `user.swarm_status` | ST | `mod.users.swarm_member` x n ++ `eos` | read-only |
 | `user.derive_identity` | WA | `mod.user.derive_identity_result` \\| `error_message` | read-only |
 | `user.join` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
+| `user.adopt` | RR | `mod.auth.signed_contract` \\| `error_message` | **mutates** |
 
-**Three ops end at `eos` and six end at a bare EOF.**
+**Three ops end at `eos` and seven end at a bare EOF.**
 `list_expelled`, `list_siblings` and `swarm_status` each close with
-`ch.Send(&astral.EOS{})`; the four RR ops and the two write-and-answer ops
+`ch.Send(&astral.EOS{})`; the five RR ops and the two write-and-answer ops
 each send their objects and return. Confirmed live for `list_siblings` and
 `list_expelled` (`terminated_by == "eos"`, both empty on this node). Nothing
 here waits for `eos` unconditionally.
@@ -105,7 +108,7 @@ manager.
 **Every read authorizes `mod.user.see_swarm_action` and every write
 `mod.user.admin_swarm_action`.** `info`,
 `list_siblings`, `list_expelled` and `swarm_status` ask the first, and
-`expel` asks the second.
+`expel` and `adopt` ask the second.
 The user and the swarm's members pass, and anyone else needs the permit.
 `bootstrap`, `join` and `derive_identity` authorize
 neither. Both authorizers refuse when
@@ -225,6 +228,7 @@ __all__ = [
     "Expulsion",
     "Info",
     "MINIMAL_CONTRACT_LENGTH",
+    "OP_ADOPT",
     "OP_BOOTSTRAP",
     "OP_CONTRACT",
     "OP_DERIVE_IDENTITY",
@@ -246,6 +250,7 @@ __all__ = [
 
 # --- op names ------------------------------------------------------------
 
+OP_ADOPT: Final = "user.adopt"
 OP_BOOTSTRAP: Final = "user.bootstrap"
 OP_CONTRACT: Final = "user.contract"
 OP_DERIVE_IDENTITY: Final = "user.derive_identity"
@@ -604,16 +609,16 @@ class SeeSwarmAction(Action):
 
 
 class User(ModuleClient):
-    """The `user` module's nine ops, over one `Client`.
+    """The `user` module's ten ops, over one `Client`.
 
     Reached as `client.user`, a cached property built on first use;
     `User(client)` constructs the same object directly. The scaffolding and the
     `**kw` contract are `ModuleClient`'s.
 
-    Six of the nine are read-only: `info`, `contract`, `list_siblings`,
-    `list_expelled`, `swarm_status` and `derive_identity`. The other three,
-    `expel`, `bootstrap` and `join`, change who a node belongs to, and `expel`
-    is irreversible.
+    Six of the ten are read-only: `info`, `contract`, `list_siblings`,
+    `list_expelled`, `swarm_status` and `derive_identity`. The other four,
+    `expel`, `bootstrap`, `join` and `adopt`, change who a node belongs to, and
+    `expel` is irreversible.
     """
 
     __slots__ = ()
@@ -941,13 +946,60 @@ class User(ModuleClient):
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that joins.
         """
-        params: dict[str, Any] = {"node": _name(node, OP_JOIN, "node")}
-        if tier is not None:
-            params["tier"] = tier
-        qs = querystring.build(
-            OP_JOIN, self._encode({"node": _STRING8, "tier": _STRING8}, params)
-        )
+        qs = _node_and_tier(OP_JOIN, node, tier)
         return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_JOIN)
+
+    async def adopt(
+        self, node: Identity | str, *, tier: str | None = None, **kw: Any
+    ) -> SignedContract:
+        """Bring `node` into the swarm from this node, a member of it. RR, one
+        object. **Mutates.**
+
+        The inviting side of `join`, called on the member that carries the join
+        (route it with `target=`). The node finds a route to `node` and asks it,
+        as itself, to join the swarm through this node; `node` signs the
+        proposal of its membership, and this node files the join request and
+        carries it as `join` does. The user approves it, and the answer is the
+        membership. `node` must be unclaimed, and not expelled; the refusals of
+        those gates are listed below.
+
+        **Who approves.** When the caller is the User and this node holds the
+        user's key, the call is the approval: the node answers the request at
+        once and the answer returns without waiting. For any other caller, or a
+        node without the key, the request stays open until the user answers it
+        with `user.answer_request` on a node that does, so a caller that waits
+        for that passes a `timeout` as long as it will wait, as for `join`.
+
+        `node` travels under the wire key `node`, resolved by this node's
+        directory: an alias, `localnode` or 66 hex characters all reach it. An
+        empty name is refused here, because the resolver reads it as the zero
+        identity. `tier` is the tier asked for; it travels as the `string8`
+        argument `tier` as `join`'s does, and is left out when it is `None`, so
+        the node's default applies. The node checks the value, so a misspelling
+        reaches it and is refused there.
+
+        Decision D124 states these refusals: a query of a network origin, and
+        `not permitted` when the caller holds no `mod.user.admin_swarm_action`
+        permit over `node` (the user always holds it). The carrier hands on the
+        refusals of the target's gates: `node` claimed, the caller not the
+        carrier it names, `node` expelled. Each is a `RemoteError` and the node's
+        own text is its message. The texts are not read from a node. They are
+        expected to be `join`'s (`origin not allowed: <origin>`, `node already
+        claimed`, `identity expelled from swarm`, `ERR_JOIN_SELF`), and a
+        refusal outside that list is the node's to word.
+
+        Sourced from decision D124 (operator, 2026-12-10) and the join design
+        ticket, not read from a node: astrald's pin carries the earlier
+        `user.adopt`, which took `identity=` and pushed a contract, and no
+        revision this module cites carries the SwarmState op that replaces it.
+        The argument names are `join`'s, and the tests read what this method
+        sends, not what a node does with it.
+
+        **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
+        query is routed to, which is the node that carries the join.
+        """
+        qs = _node_and_tier(OP_ADOPT, node, tier)
+        return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_ADOPT)
 
 
 # --- argument and answer discipline --------------------------------------
@@ -973,6 +1025,16 @@ def _name(value: Identity | str, op: str, key: str) -> str:
             "identity"
         )
     return value
+
+
+def _node_and_tier(op: str, node: Identity | str, tier: str | None) -> str:
+    """The query of `join` and `adopt`: `node` and, when asked for, `tier`."""
+    params: dict[str, Any] = {"node": _name(node, op, "node")}
+    if tier is not None:
+        params["tier"] = tier
+    return querystring.build(
+        op, ModuleClient._encode({"node": _STRING8, "tier": _STRING8}, params)
+    )
 
 
 def _mnemonic(words: str | Sequence[str], op: str) -> String16:
