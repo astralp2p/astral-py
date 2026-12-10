@@ -1119,7 +1119,12 @@ class ContractValidityTest(unittest.TestCase):
         self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
 
 
-LEFT_WITH_ASTRAL_GO_SWEEP: Final = frozenset(
+# Texts astral-go still declares in `api/user/errors.go` that this SDK does not
+# bind, because no op answers them at the chain's tip. Two are dropped by
+# astral-go's own legacy sweep; two (`request declined`, `cannot introduce to
+# self`) are still declared at `cb72c2ce`, and the astral-go half of their
+# removal belongs to another row.
+TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS: Final = frozenset(
     {
         "invitation declined",
         "contract declined",
@@ -1167,7 +1172,7 @@ class ErrorTextTest(unittest.TestCase):
         # sweep drops, the decline of a join request, which no op answers (a
         # decline does not end a join), and `user.introduce`'s refusal, whose
         # op is deleted.
-        self.assertEqual(upstream - LEFT_WITH_ASTRAL_GO_SWEEP, declared)
+        self.assertEqual(upstream - TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS, declared)
 
 
 class ActionConstraintTest(unittest.TestCase):
