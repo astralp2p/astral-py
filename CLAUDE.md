@@ -34,17 +34,20 @@ read by `test_api_objects.CitationTest` like every other claim.
 `mod.sys.register_manager_request` and `mod.sys.policy_binding` were the last
 exception; since the bump onto `4a3e111c`, `test_api_sys.CitationTest` reads
 their names and fields at the pin beside astral-go's own output.
-**`mod.auth.contract` is read ahead of the pins.** astral-go `12592999`
-appends `ApprovalID *astral.ObjectID` after `ExpiresAt`; astrald `787489bb` is
-the first astrald master commit whose `go.mod` requires it. A contract without
-the field no longer decodes, so a contract from a node at the astrald pin is
-refused. Its evidence is astral-go `12592999`'s output
-(`tests/vectors/contract_approval_id.json`), and
-`test_api_auth.ApprovalIdGoVectorTest` reads the field's citation at that
-revision. The captures of contracts from earlier nodes stay verbatim; the tests
-decode them with the nil flag inserted (`test_api_user.with_nil_approval_id`).
-Moving the pins to astrald `787489bb` and astral-go `12592999` or later ends
-this exception.
+**`mod.auth.contract` and `mod.user.expulsion` are read ahead of the pins.**
+On astral-go's `astrald-interim` line, `91639546` appends
+`RequestID *astral.ObjectID` to `auth.Contract` after `ExpiresAt`, in the place
+and with the encoding astral-go main gives it, and `a338ea87` appends the same
+field to `user.Expulsion` after `ExpelledAt`. A contract or an expulsion
+without the field no longer decodes, so one from a node at the astrald pin is
+refused. The evidence is those revisions' output
+(`tests/vectors/request_id.json`, which carries astral-go's own golden bytes),
+read by `test_api_auth.RequestIdGoVectorTest` and
+`test_api_user.ExpulsionGoVectorTest`; the fields' citations are read at those
+revisions. The captures of contracts from earlier nodes stay verbatim; the
+tests decode them with the nil flag inserted
+(`test_api_user.with_nil_request_id`). Moving the pins to an astrald and an
+astral-go that carry both fields ends this exception.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.

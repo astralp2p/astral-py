@@ -93,7 +93,7 @@ value.** Both halves are verified live against `furry-bolt`:
     mod.auth.signed_contract  {"Contract":null,"IssuerSig":null,"SubjectSig":null}
     mod.auth.sudo_action      {"Nonce":"0","ActorID":null,"AsID":null}
 
-`SignedContract` embeds `*Contract`, a pointer, and the contract's own four keys
+`SignedContract` embeds `*Contract`, a pointer, and the contract's own keys
 are absent from the outer object -- the key is `Contract`, the embedded type's
 name. Every action type embeds `auth.Action` by value, and the base's two fields
 are promoted into the concrete type's key set. Binary flattens both: the signed
@@ -316,21 +316,26 @@ class Contract:
     """An unsigned authorization grant from one identity to another.
 
     Field order is astral-go's: `Issuer`, `Subject`, `Permits`, `ExpiresAt`,
-    `ApprovalID`. The first four were read from
-    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `ApprovalID`
-    is read at astral-go `12592999`, ahead of the pins: `api/auth/contract.go:30`
-    there appends `ApprovalID *astral.ObjectID` after `ExpiresAt`, and astrald
-    `787489bb` is the first astrald master commit whose `go.mod` requires it.
-    The zero value's payload is fifteen bytes -- two nil flags, a zero count,
-    eight bytes of timestamp, and `ApprovalID`'s nil flag.
+    `RequestID`. The first four were read from
+    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `RequestID`
+    is read at astral-go `91639546`, ahead of the pins: `api/auth/contract.go:35`
+    there appends `RequestID *astral.ObjectID` after `ExpiresAt` on the
+    `astrald-interim` line, in the place and with the encoding astral-go main
+    gives it (`4c30440`). The golden contracts in `api/auth/contract_test.go`
+    there were written on main `cff1c5d1` and pass on both lines, and
+    `test_api_auth.RequestIdGoVectorTest` decodes them. The zero value's
+    payload is fifteen bytes -- two nil flags, a zero count, eight bytes of
+    timestamp, and `RequestID`'s nil flag.
 
-    `approval_id` names the approval the contract carries out: the entry ID of
-    the stored `mod.user.signed_approval`. It is `None` when the contract
-    carries out no approval, as with a membership the user key signs in a
-    ceremony. A contract encoded without the field, as astrald `6974d9e7`
-    writes it, does not decode here, and astral-go `12592999` refuses it the
-    same way: its own comment on the field says older contracts no longer
-    decode.
+    `request_id` names the request the contract answers: the entry ID
+    (`object_id`) of the stored signed request, not the ID of the request
+    body. An offer, a contract only its issuer has signed, and the contract its
+    subject completes from it carry the same `request_id`. It is `None` when
+    the contract answers no stored request. The link never adds or redirects
+    authority: a contract has authority only when both its issuer and its
+    subject signed it. A contract encoded without the field, as astrald
+    `6974d9e7` writes it, does not decode here, and astral-go `91639546`
+    refuses it the same way (`TestLegacyContractDoesNotDecode`).
 
     A permit is `None` where the wire carried a nil element: `Permits` is
     `[]*Permit` in Go, whose elements each carry their own nil flag, so absence
@@ -347,7 +352,7 @@ class Contract:
     subject: Identity | None = wire("Subject", Ptr("identity"))
     permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
     expires_at: Time = wire("ExpiresAt", Primitive("time"))
-    approval_id: ObjectID | None = wire("ApprovalID", Ptr("object_id.sha256"))
+    request_id: ObjectID | None = wire("RequestID", Ptr("object_id.sha256"))
 
     @property
     def expired(self) -> bool:
