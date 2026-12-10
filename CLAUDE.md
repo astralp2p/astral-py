@@ -39,10 +39,12 @@ two user ops the chain deleted after that: `user.accept_contract` and
 `user.adopt` and `user.introduce` are the two exceptions, since decisions D124 and
 D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join` is
 (`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
-this node link to `node` and sync SwarmState with it in both directions; it
-pushes no contract. No revision the tests read carries either op as it is now: the
-pin's `user.adopt` took `identity=` and pushed a contract, and the pin's
-`user.introduce` pushed the active contract, which this SDK does not drive.
+this node present its membership to `node` in one read of `node`'s SwarmState
+and answers once this node counts `node` as a member; it pushes no contract.
+Both are read from astrald `84d76155` (`mod/user/src/op_adopt.go` and
+`op_introduce.go`). The pin's `user.adopt` took `identity=` and pushed a
+contract, and the pin's `user.introduce` pushed the active contract, which this
+SDK does not drive.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald

@@ -5,10 +5,15 @@ Tier 2 and the largest module of it: eleven ops and eight wire types. The ops ot
 isolated astrald built from `5f17900d`, each verified there, and the argument names and types were read out of
 `routing.op_spec`. `user.contract` arrived later and is read from the sources at the pin
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
-takes a `tier` and waits for the user, and `User.join` is read from astral-docs and
-astrald `411e9fce`, the tip of the SwarmState chain. `user.adopt` and `user.introduce`
-returned after that tip (decisions D124 and D125) and are read from the decisions
-alone, see `User.adopt` and `User.introduce`.
+takes a `tier` and waits for the user. `user.adopt` and `user.introduce` returned
+after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. The three are
+read from astrald `84d76155`, a later revision of the SwarmState chain:
+`mod/user/src/op_join.go`, `mod/user/src/op_adopt.go` and
+`mod/user/src/op_introduce.go` there. The invitation rule of `join` is from
+`c767c007` on; `2a42b5ab` admits an invitation of any origin.
+`test_adopt_and_introduce_arguments_astrald_declares` reads the arguments of
+`adopt` and `introduce` and the texts `ERR_NODE_ALREADY_MEMBER` and
+`ERR_INTRODUCE_SELF` at astrald `2a42b5ab` and at the astral-go it requires.
 
 A node belongs to at most one user. The membership is a `mod.auth.contract`
 signed by the user as issuer and by the node as subject; the node's copy of it is
@@ -98,11 +103,11 @@ inert. Defect filed against astrald.
 
 **Every refusal is an `error_message` after the op accepts.** No op here
 rejects a query; each surfaces as `RemoteError` with the node's text.
-`no active contract` (`ERR_NO_ACTIVE_CONTRACT`) answers `expel`,
-`list_expelled` and `swarm_status` on a node no user owns, and
+`no active contract` (`ERR_NO_ACTIVE_CONTRACT`) answers `expel`, `introduce`,
+`adopt`, `list_expelled` and `swarm_status` on a node no user owns, and
 `node already claimed` (`ERR_ALREADY_CLAIMED`) answers `bootstrap` and `join`
-on a node one does. `unknown identity` and
-`zero identity` answer an unusable target on `expel` and `introduce`.
+on a node one does. `unknown identity` and `zero identity` answer an unusable
+target on `expel`, `introduce`, `join` and `adopt`.
 `not permitted` answers an unauthorized caller on every op that authorizes, and
 on `bootstrap` and `join` a caller that is neither the node itself nor the
 manager. 
@@ -194,10 +199,10 @@ sys module (`mod/user/src/op_bootstrap.go:202`). The browser path is
 inferred from the sources above.
 
 Reached as `client.user`, a `functools.cached_property` on `Client` built on
-first use (design section 5.1). Every source citation resolves at astrald
-`6974d9e7` and astral-go `1ec701ca`, the revisions `tests/reference.py` pins;
-`tests/test_api_user.py` reads every `path:line` back there and fails when it
-stops landing.
+first use (design section 5.1). Every `path:line` citation that names no other
+revision resolves at astrald `6974d9e7` and astral-go `1ec701ca`, the revisions
+`tests/reference.py` pins; `tests/test_api_user.py` reads every `path:line` back
+and fails when it stops landing.
 """
 
 from __future__ import annotations
@@ -228,6 +233,7 @@ __all__ = [
     "ERR_INTRODUCE_SELF",
     "ERR_JOIN_SELF",
     "ERR_NO_ACTIVE_CONTRACT",
+    "ERR_NODE_ALREADY_MEMBER",
     "Expulsion",
     "Info",
     "MINIMAL_CONTRACT_LENGTH",
@@ -307,28 +313,41 @@ STATE_CLAIMED: Final = "claimed"
 # Every one arrives as an `error_message` object and surfaces as `RemoteError`,
 # whose `message` is the responder's text verbatim. They are named here because
 # a caller that must tell "declined" from "expelled" has nothing else to match
-# on: the wire carries a string and no code. `astral-go/api/user/errors.go`.
+# on: the wire carries a string and no code. `astral-go/api/user/errors.go`
+# declares them, save `ERR_NODE_ALREADY_MEMBER`, which astrald declares in
+# `mod/user/errors.go`.
 
 ERR_NO_ACTIVE_CONTRACT: Final = "no active contract"
-"""The node belongs to no user: `expel`, `list_expelled` and `swarm_status`
-answer it.
+"""The node belongs to no user: `expel`, `introduce`, `adopt`, `list_expelled`
+and `swarm_status` answer it.
 
 `info` does not: it answers the node state in every state, so `Info.state`, not
 this refusal, is how a caller learns whether the node is claimed
 (`mod/user/src/op_info.go:34-37`)."""
 
 ERR_EXPELLED: Final = "identity expelled from swarm"
-"""astral-go's `ErrExpelled`: the node holds the issuer's ban on itself."""
+"""astral-go's `ErrExpelled`: the user has expelled the node in question.
+
+`join` answers it when this node holds its own expulsion by the carrier's
+user, `adopt` and `introduce` when this node holds a ban of the node named,
+and a carrier's `user.carry_join` when it holds a ban of the joiner."""
 
 ERR_ALREADY_CLAIMED: Final = "node already claimed"
 """`bootstrap` and `join`: the node already has an active contract, and
-claiming a node is a one-time transition."""
+claiming a node is a one-time transition. `adopt` hands it on when the node it
+brings in has one."""
 
 ERR_JOIN_SELF: Final = "cannot join self"
-"""`join`: the swarm node named is this node itself."""
+"""`join` and `adopt`: the node named is this node itself."""
 
 ERR_INTRODUCE_SELF: Final = "cannot introduce to self"
 """`introduce`: the node named is this node or its user."""
+
+ERR_NODE_ALREADY_MEMBER: Final = "node is already a swarm member"
+"""`adopt`: SwarmState holds a membership of the node named that is in force.
+
+astrald's `ErrNodeAlreadyMember` (`mod/user/errors.go` at astrald `2a42b5ab`);
+astral-go declares no such error."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -754,41 +773,46 @@ class User(ModuleClient):
         )
 
     async def introduce(self, node: Identity | str, **kw: Any) -> None:
-        """Make this node and `node` meet: link to it and sync SwarmState
-        with it in both directions. RR, one `ack`. **Mutates.**
+        """Make this node and `node`, two members of one swarm, meet through
+        SwarmState. RR, one `ack`. **Mutates.**
 
-        For two members of one swarm that no member links yet, such as two nodes
-        that share no peer. This node finds a route to `node`, links to it
-        and runs one SwarmState sync in both directions at once. Each node
-        admits the other's membership through SwarmState, by its signatures and
-        the user's anchor, so their rosters list each other. **No contract is
-        pushed** (decision D125) and `node` accepts none: every entry it
-        admits arrives through a read it makes itself.
+        For two members that no member links yet, such as two nodes that share
+        no peer. This node finds a route to `node` and makes one presenting
+        read: it reads `node`'s SwarmState (`user.follow_swarm_state`) as
+        itself and sends its own membership as the first object of that read.
+        `node` admits the membership by its signatures and the user's anchor,
+        then serves the read. This node follows `node`'s SwarmState until it
+        holds `node`'s membership, and `node`, which now counts this node as a
+        member, follows this node's in turn. Only this node presents a
+        membership. **No contract is pushed** (decision D125): every entry a
+        node admits arrives through a read.
 
-        The op adds no node to the swarm. A node without an active contract,
-        also one restored from the user's words, enters through `join` or
-        `adopt`.
+        The `ack` arrives once this node counts `node` as a member. The route,
+        the presenting read and that wait share one bound of 30 seconds; past
+        it the node answers an error that starts with `wait for the membership
+        of`. `timeout` bounds the whole call (`Client.call_one`).
 
-        The `ack` arrives once the sync has delivered the entries of both nodes,
-        and `timeout` bounds the whole call (`Client.call_one`).
+        The op adds no node without an active contract to the swarm: such a
+        node enters through `join` or `adopt`. A node restored from the user's
+        words holds a membership the user key signed, and enters through this
+        op, called on it for a member or on a member for it.
 
-        Decision D125 states these refusals: a query of a network origin
-        (`origin not allowed: network`), a node with no active contract
-        (`ERR_NO_ACTIVE_CONTRACT`), `node` naming this node or its user
-        (`ERR_INTRODUCE_SELF`), `not permitted` when the caller holds no
-        `mod.user.admin_swarm_action` permit over `node` (the user always
-        holds it) or the user has expelled the caller, and an expelled
-        `node` (`ERR_EXPELLED`). A name that does not resolve and the zero
-        identity are refused as `expel` refuses them. Each is a `RemoteError`
-        and the node's own text is its message. The texts are the earlier op's
-        and astral-go's, not read from a node that runs this one; a node that
-        cannot route to, link to or sync with `node` words its own refusal.
+        The node accepts, then refuses in this order: a query of the network
+        origin (`origin not allowed: network`), a node with no active contract
+        (`ERR_NO_ACTIVE_CONTRACT`), a `node` that does not resolve (`unknown
+        identity`) or is the zero identity (`zero identity`), `node` naming
+        this node or its user (`ERR_INTRODUCE_SELF`), a caller without
+        `mod.user.admin_swarm_action` over `node` or one the user has expelled
+        (`not permitted`; the user holds the action), an active contract past
+        its expiry (`contract expired`), and a `node` the user has expelled
+        (`ERR_EXPELLED`). After the checks it answers `route not found` when it
+        finds no route to `node`, `node`'s refusal of the read, and the
+        `wait for the membership of` error above. Each is a `RemoteError`
+        whose message is the node's text.
 
-        Sourced from decision D125 (operator, 2026-12-10), not read from a node:
-        astrald's pin carries the earlier `user.introduce`, which pushed the
-        active contract, and the op that replaces it is rewritten in
-        `mod/user/src/op_introduce.go`. The argument is the earlier op's, and
-        the tests read what this method sends, not what a node does with it.
+        Sourced from astrald `84d76155`: `mod/user/src/op_introduce.go`
+        (`OpIntroduce`, `introduce`, `awaitMember`) and `presentMembership` in
+        `mod/user/src/swarm_sync.go`.
 
         **`node`, not `target`.** `node` is a directory name or an identity,
         sent under the wire key `identity` for the node to resolve, as `expel`
@@ -977,29 +1001,45 @@ class User(ModuleClient):
         before the user answers disconnects; the op stops and keeps no state on
         the node, and the next call re-attaches.
 
-        The node accepts, then refuses in this order: `origin not allowed:
-        <origin>` for a query whose origin is not local, `node already claimed`
-        when it has an active contract, `not permitted` when the caller is
-        neither the node itself nor the manager, `unknown identity` and `zero
-        identity` for an unusable `node`, `cannot join self` (`ERR_JOIN_SELF`)
-        when `node` is this node, and the invalid tier above. The carrier's
-        `user.carry_join` can refuse as well: `not permitted`, `no active
-        contract`, `identity expelled from swarm`, `caller is already a swarm
-        member`, `too many open join requests` and `request expired`. The node
-        itself answers `route not found` when it knows no route to `node` and
-        `carrier shows no membership of its own`, `membership does not match
-        the join` or `carrier ended the join without a membership` when the
-        carrier's part of the exchange is wrong. Each is a `RemoteError`.
+        The node accepts, then refuses in this order: `not permitted` when the
+        caller is neither the node itself nor the manager, `origin not allowed:
+        <origin>` for a query of an origin other than local, `node already
+        claimed` (`ERR_ALREADY_CLAIMED`) when it has an active contract,
+        `unknown identity` and `zero identity` for an unusable `node`, `cannot
+        join self` (`ERR_JOIN_SELF`) when `node` is this node, and the invalid
+        tier above. The carrier's `user.carry_join` can refuse as well: `not
+        permitted`, `no active contract`, `identity expelled from swarm`,
+        `caller is already a swarm member`, `too many open join requests` and
+        `request expired`. The node itself answers `route not found` when it
+        knows no route to `node`, `identity expelled from swarm` when it holds
+        its own expulsion by the user of the carrier's membership, and `carrier
+        shows no membership of its own`, `membership does not match the join`
+        or `carrier ended the join without a membership` when the carrier's
+        part of the exchange is wrong. Each is a `RemoteError`.
+
+        **The invitation.** The op also serves the other side of `adopt`: an
+        invitation is a query over a link from the carrier it names, which
+        `user.adopt` on that carrier sends as itself. It has the network origin
+        and the carrier as its caller, and this node holds a link to the
+        carrier. The node checks it before the caller rule and admits it while
+        it holds no active contract (`node already claimed` otherwise) and is
+        not in nearby mode Silent (`not permitted` otherwise). Any other query,
+        a local session that names its own identity or a network caller with
+        no link among them, is not an invitation and meets the refusals above.
+        The link is from astrald `c767c007`: `2a42b5ab` admits an invitation of
+        any origin whose caller is the node it names. This method never sends
+        one.
 
         `user.join` is on the gate's default list for an unclaimed node and
         not on the default tokenless list, so the manager reaches it with its
         App token while the node is unclaimed and a token-less session does
         not. The caller rule is `user.bootstrap`'s.
 
-        Sourced from astral-docs `protocols/user/ops/user.join.md` and astrald
-        `411e9fce`, `mod/user/src/op_join.go` (`opJoinArgs.Tier`) and
-        `mod/user/errors.go` (`ErrInvalidTier`) there;
-        `test_the_tier_is_an_argument_astrald_declares` reads the argument.
+        Sourced from astrald `84d76155`: `mod/user/src/op_join.go`
+        (`OpJoin`, `admitJoin`, `admitInvitation`), `mod/user/src/join_verify.go`
+        and `mod/user/errors.go`. `test_the_tier_is_an_argument_astrald_declares`
+        reads the argument and the tier refusal at `411e9fce`, where they
+        arrived.
 
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that joins.
@@ -1015,43 +1055,55 @@ class User(ModuleClient):
 
         The inviting side of `join`, called on the member that carries the join
         (route it with `target=`). The node finds a route to `node` and asks it,
-        as itself, to join the swarm through this node; `node` signs the
-        proposal of its membership, and this node files the join request and
-        carries it as `join` does. The user approves it, and the answer is the
-        membership. `node` must be unclaimed, and not expelled; the refusals of
-        those gates are listed below.
+        as itself and over a link, to join the swarm through this node
+        (`user.join`). `node` then calls `user.carry_join` on this node, which
+        files the join request and the proposal of its membership, and `node`
+        signs the proposal. The user approves the request, and the answer is
+        the membership `node`'s join returns.
 
-        **Who approves.** When the caller is the User and this node holds the
-        user's key, the call is the approval: the node answers the request at
-        once and the answer returns without waiting. For any other caller, or a
-        node without the key, the request stays open until the user answers it
-        with `user.answer_request` on a node that does, so a caller that waits
-        for that passes a `timeout` as long as it will wait, as for `join`.
+        **Who approves.** When the caller is the user, the call is the
+        approval: once `node` has signed the proposal, this node answers the
+        request as the user, if it can sign with the user key. For any other
+        caller, or a node without the key, the request stays open until the
+        user answers it with `user.answer_request` on a node that holds the
+        key, so a caller that waits for that passes a `timeout` as long as it
+        will wait, as for `join`. The op waits while the caller stays
+        connected. A call that ends before the user answers stops the op,
+        which keeps no state, and the next call for `node` at the same tier
+        re-attaches to the same request. Past the request's timeout, one hour
+        after it was filed, the answer is `request expired`.
 
         `node` travels under the wire key `node`, resolved by this node's
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here, because the resolver reads it as the zero
         identity. `tier` is the tier asked for; it travels as the `string8`
         argument `tier` as `join`'s does, and is left out when it is `None`, so
-        the node's default applies. The node checks the value, so a misspelling
-        reaches it and is refused there.
+        the node's default, `member`, applies. The node checks the value, so a
+        misspelling reaches it and is refused there.
 
-        Decision D124 states these refusals: a query of a network origin, and
-        `not permitted` when the caller holds no `mod.user.admin_swarm_action`
-        permit over `node` (the user always holds it). The carrier hands on the
-        refusals of the target's gates: `node` claimed, the caller not the
-        carrier it names, `node` expelled. Each is a `RemoteError` and the node's
-        own text is its message. The texts are not read from a node. They are
-        expected to be `join`'s (`origin not allowed: <origin>`, `node already
-        claimed`, `identity expelled from swarm`, `ERR_JOIN_SELF`), and a
-        refusal outside that list is the node's to word.
+        The node accepts, then refuses in this order: a query of the network
+        origin (`origin not allowed: network`), a node with no active contract
+        (`ERR_NO_ACTIVE_CONTRACT`), a `node` that does not resolve (`unknown
+        identity`) or is the zero identity (`zero identity`), `node` naming
+        this node (`ERR_JOIN_SELF`), a caller without
+        `mod.user.admin_swarm_action` over `node` (`not permitted`; the user
+        holds the action), a `node` this node holds a ban of (`ERR_EXPELLED`),
+        a `node` whose membership in force SwarmState holds
+        (`ERR_NODE_ALREADY_MEMBER`), and a tier that names no tier (`invalid
+        tier: want member, trusted or privileged_member`). After the checks it
+        answers `route not found` when it finds no route to `node`, and hands
+        on what `node` answers to the invitation: `node already claimed`
+        (`ERR_ALREADY_CLAIMED`) when `node` holds an active contract, `not
+        permitted` when `node` is in nearby mode Silent, and the refusals of
+        `node`'s join, `identity expelled from swarm` among them when `node`
+        holds its own expulsion by the user. That last one comes after this
+        node has filed the request and the proposal, which stay in SwarmState.
+        Each is a `RemoteError` whose message is the node's text.
 
-        Sourced from decision D124 (operator, 2026-12-10) and the join design
-        ticket, not read from a node: astrald's pin carries the earlier
-        `user.adopt`, which took `identity=` and pushed a contract, and no
-        revision this module cites carries the SwarmState op that replaces it.
-        The argument names are `join`'s, and the tests read what this method
-        sends, not what a node does with it.
+        Sourced from astrald `84d76155`: `mod/user/src/op_adopt.go`
+        (`OpAdopt`, `admitAdopt`, `adopt`, `approveJoin`), `admitInvitation` in
+        `mod/user/src/op_join.go`, `mod/user/src/join_verify.go` and
+        `mod/user/errors.go`.
 
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that carries the join.
