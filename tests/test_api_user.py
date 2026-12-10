@@ -1,4 +1,4 @@
-"""The `user` module client: twelve ops, eight types.
+"""The `user` module client: nine ops, eight types.
 
 Three tiers in one file, because the same claim is made at each and the three
 must agree:
@@ -7,21 +7,21 @@ must agree:
   `Client.call_raw` or `Stream.read_bytes`, which hand back the response body
   unframed and so record exactly what the node wrote. From `furry-bolt`: a
   `mod.users.swarm_member` followed by an `eos`. From an unclaimed node at astrald `26bb51d5`: `user.new_node_contract`
-  answering the three-permit contract that replaced the four-permit one. From
+  answering the three-permit contract that replaced the four-permit one; the
+  op is gone, and the capture stays as the wire evidence of `mod.auth.contract`. From
   an unclaimed isolated astrald built from `5f17900d`: `user.derive_identity`
   and `user.bootstrap` answering the user the BIP-39 test words derive, read
   raw after hand-framed words. From an isolated astrald built from `5b4dde12`
   with the default gate: `user.info` in each of the three node states, and
   `user.bootstrap` called by the manager. `mod.user.info` is also pinned
   against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
-- **Tier B** pins the twelve ops against `MockApphost`: the query string each
+- **Tier B** pins the nine ops against `MockApphost`: the query string each
   one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
   reaching a node that would read it as `anyone`.
 - **Tier C** runs the read-only ops against a real node. Nothing here mutates:
-  `expel`, `accept_contract`,
-  `bootstrap` and `join` are exercised against the mock alone, and so is
-  `derive_identity`.
+  `expel`, `bootstrap` and `join` are exercised against the mock alone, and so
+  is `derive_identity`.
 
 A node under the live tier is fresh, unclaimed or claimed, and which one is not
 this SDK's to choose, so the live tier reads `Info.state` from `user.info`,
@@ -49,24 +49,19 @@ from astral.api.user import (
     DEFAULT_CONTRACT_VALIDITY,
     DeriveIdentityResult,
     ERR_ALREADY_CLAIMED,
-    ERR_INTRODUCE_SELF,
     ERR_JOIN_SELF,
     ERR_NO_ACTIVE_CONTRACT,
-    ERR_REQUEST_DECLINED,
     Expulsion,
     Info,
     MINIMAL_CONTRACT_LENGTH,
-    OP_ACCEPT_CONTRACT,
     OP_BOOTSTRAP,
     OP_CONTRACT,
     OP_DERIVE_IDENTITY,
     OP_EXPEL,
     OP_INFO,
-    OP_INTRODUCE,
     OP_JOIN,
     OP_LIST_EXPELLED,
     OP_LIST_SIBLINGS,
-    OP_NEW_NODE_CONTRACT,
     OP_SWARM_STATUS,
     SeeSwarmAction,
     SignedExpulsion,
@@ -99,7 +94,7 @@ from astral.primitives import Uint64
 from astral.querystring import parse
 from astral.registry import default_blueprints
 from astral.session import Session, flush_cancels
-from astral.types import Duration, Identity, ObjectID, Time, Zone
+from astral.types import Identity, ObjectID, Time, Zone
 from astral.wire import Reader
 
 import live_support
@@ -293,7 +288,9 @@ LIVE_NEW_NODE_CONTRACT_BODY = bytes.fromhex(
 )
 """`user.new_node_contract?user=<node>` on an unclaimed node at astrald
 `26bb51d5`, captured the same way. `user` is named because an unclaimed node has
-no user to default to; the node named itself, so issuer and subject are one."""
+no user to default to; the node named itself, so issuer and subject are one.
+The op is gone from the chain's tip; the capture is kept as the wire evidence of
+`mod.auth.contract`, which `LiveCaptureTest` decodes."""
 
 
 
@@ -920,22 +917,21 @@ class TypeRegistrationTest(unittest.TestCase):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 self.assertTrue(kind.ASTRAL_TYPE.startswith(("mod.user.", "mod.users.")))
 
-    def test_the_op_names_are_ten_the_registry_reports(self):
+    def test_the_op_names_are_eight_the_registry_reports(self):
         """The `shell.spec` registry of an isolated astrald built from
-        `5f17900d` answered each of these ten `user.*` names.
-        `user.introduce` and `user.contract` arrived after that node; the
-        census in `CitationTest` reads them at the pin."""
+        `5f17900d` answered each of these eight `user.*` names.
+        `user.contract` arrived after that node; the census in `CitationTest`
+        reads it at the pin."""
         names = sorted(
             value
             for name, value in vars(user_module).items()
             if name.startswith("OP_") and isinstance(value, str)
-            and value not in ("user.introduce", "user.contract")
+            and value != "user.contract"
         )
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 8)
         self.assertEqual(
             names,
             [
-                "user.accept_contract",
                 "user.bootstrap",
                 "user.derive_identity",
                 "user.expel",
@@ -943,7 +939,6 @@ class TypeRegistrationTest(unittest.TestCase):
                 "user.join",
                 "user.list_expelled",
                 "user.list_siblings",
-                "user.new_node_contract",
                 "user.swarm_status",
             ],
         )
@@ -1124,7 +1119,19 @@ class ContractValidityTest(unittest.TestCase):
         self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
 
 
-LEFT_WITH_ASTRAL_GO_SWEEP: Final = frozenset({"invitation declined", "contract declined"})
+# Texts astral-go still declares in `api/user/errors.go` that this SDK does not
+# bind, because no op answers them at the chain's tip. Two are dropped by
+# astral-go's own legacy sweep; two (`request declined`, `cannot introduce to
+# self`) are still declared at `cb72c2ce`, and the astral-go half of their
+# removal belongs to another row.
+TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS: Final = frozenset(
+    {
+        "invitation declined",
+        "contract declined",
+        "request declined",
+        "cannot introduce to self",
+    }
+)
 
 
 class ErrorTextTest(unittest.TestCase):
@@ -1141,12 +1148,10 @@ class ErrorTextTest(unittest.TestCase):
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         for text in (
-            user_module.ERR_REQUEST_DECLINED,
             user_module.ERR_NO_ACTIVE_CONTRACT,
             user_module.ERR_EXPELLED,
             user_module.ERR_ALREADY_CLAIMED,
             user_module.ERR_JOIN_SELF,
-            user_module.ERR_INTRODUCE_SELF,
         ):
             with self.subTest(text=text):
                 self.assertIn(f'astral.NewError("{text}")', source)
@@ -1162,9 +1167,12 @@ class ErrorTextTest(unittest.TestCase):
             for name, value in vars(user_module).items()
             if name.startswith("ERR_") and isinstance(value, str)
         }
-        # The pin predates astral-go's legacy sweep, which drops these two: the
-        # swarm invite and contract accept refusals no op answers any more.
-        self.assertEqual(upstream - LEFT_WITH_ASTRAL_GO_SWEEP, declared)
+        # The pin still declares four texts no op answers at the chain's tip:
+        # the swarm invite and contract accept refusals astral-go's legacy
+        # sweep drops, the decline of a join request, which no op answers (a
+        # decline does not end a join), and `user.introduce`'s refusal, whose
+        # op is deleted.
+        self.assertEqual(upstream - TEXTS_THE_PIN_DECLARES_AND_THE_SDK_DROPS, declared)
 
 
 class ActionConstraintTest(unittest.TestCase):
@@ -1413,69 +1421,6 @@ class ListExpelledOpTest(UserCase):
         self.assertEqual(await api.list_expelled(), [])
 
 
-class NewNodeContractOpTest(UserCase):
-    """`user.new_node_contract`: RR, pure construction, three arguments."""
-
-    def contract_frame(self) -> tuple[str, bytes]:
-        return (Contract.ASTRAL_TYPE, payload_bytes(a_contract()))
-
-    @bounded()
-    async def test_no_argument_sends_a_bare_op(self):
-        api = await self.serving(
-            {OP_NEW_NODE_CONTRACT: Accept(objects=[self.contract_frame()])}
-        )
-        contract = await api.new_node_contract()
-        self.assertEqual(contract, a_contract())
-        self.assertEqual(self.sent(), OP_NEW_NODE_CONTRACT)
-
-    @bounded()
-    async def test_the_three_arguments_travel_under_their_own_names(self):
-        api = await self.serving(
-            {OP_NEW_NODE_CONTRACT: Accept(objects=[self.contract_frame()])}
-        )
-        await api.new_node_contract(
-            user="somebody", node=FURRY_BOLT, duration="48h"
-        )
-        self.assertEqual(
-            self.params()[1],
-            {"user": "somebody", "node": FURRY_BOLT.text(), "duration": "48h"},
-        )
-
-    @bounded()
-    async def test_a_duration_object_travels_as_go_duration_syntax(self):
-        api = await self.serving(
-            {OP_NEW_NODE_CONTRACT: Accept(objects=[self.contract_frame()])}
-        )
-        await api.new_node_contract(duration=Duration.parse("90m"))
-        self.assertEqual(self.params()[1], {"duration": "1h30m0s"})
-
-    @bounded()
-    async def test_a_year_unit_never_reaches_the_node(self):
-        """Go's `ParseDuration` has no year unit and answers `time: unknown
-        unit "y" in duration "1y"` -- verified live. `Duration.parse` carries
-        Go's unit table, so the refusal happens here."""
-        api = await self.serving({OP_NEW_NODE_CONTRACT: Accept()})
-        with self.assertRaises(ParseError) as caught:
-            await api.new_node_contract(duration="1y")
-        self.assertIn("'y'", str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_an_empty_name_never_reaches_the_node(self):
-        api = await self.serving({OP_NEW_NODE_CONTRACT: Accept()})
-        with self.assertRaises(BadArgument):
-            await api.new_node_contract(user="")
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_an_unknown_name_surfaces_as_a_remote_error(self):
-        api = await self.serving(
-            {OP_NEW_NODE_CONTRACT: Accept(objects=[frame_error("unknown identity: x")])}
-        )
-        with self.assertRaises(RemoteError):
-            await api.new_node_contract(user="x")
-
-
 class ExpelOpTest(UserCase):
     """`user.expel`: RR, one `identity=` argument."""
 
@@ -1551,45 +1496,8 @@ class ExpelOpTest(UserCase):
         self.assertIn(SignedExpulsion.ASTRAL_TYPE, str(caught.exception))
 
 
-class IntroduceAndContractOpTest(UserCase):
-    """`user.introduce`, RR with an `identity=` argument and an `ack`, and
-    `user.contract`, RR with no argument and the signed contract."""
-
-    @bounded()
-    async def test_introduce_sends_the_identity_and_returns_on_the_ack(self):
-        api = await self.serving(
-            {f"{OP_INTRODUCE}?identity=somebody": Accept(objects=[ACK_FRAME])}
-        )
-        self.assertIsNone(await api.introduce("somebody"))
-        self.assertEqual(self.sent(), f"{OP_INTRODUCE}?identity=somebody")
-
-    @bounded()
-    async def test_introduce_sends_an_identity_as_sixty_six_hex_characters(self):
-        api = await self.serving(
-            {f"{OP_INTRODUCE}?identity={OTHER.text()}": Accept(objects=[ACK_FRAME])}
-        )
-        await api.introduce(OTHER)
-        self.assertEqual(self.params()[1], {"identity": OTHER.text()})
-
-    @bounded()
-    async def test_introduce_refuses_an_empty_name_before_a_query_leaves(self):
-        api = await self.serving({OP_INTRODUCE: Accept()})
-        with self.assertRaises(BadArgument):
-            await api.introduce("")
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_introduce_to_self_surfaces_as_a_remote_error(self):
-        api = await self.serving(
-            {
-                f"{OP_INTRODUCE}?identity=somebody": Accept(
-                    objects=[frame_error(ERR_INTRODUCE_SELF)]
-                )
-            }
-        )
-        with self.assertRaises(RemoteError) as caught:
-            await api.introduce("somebody")
-        self.assertEqual(caught.exception.message, "cannot introduce to self")
+class ContractOpTest(UserCase):
+    """`user.contract`, RR with no argument and the signed contract."""
 
     @bounded()
     async def test_contract_sends_no_parameters_and_returns_the_signed_contract(self):
@@ -1616,71 +1524,6 @@ class IntroduceAndContractOpTest(UserCase):
         api = await self.serving({OP_CONTRACT: Accept(objects=[ACK_FRAME])})
         with self.assertRaises(ProtocolError):
             await api.contract()
-
-
-class AcceptContractOpTest(UserCase):
-    """`user.accept_contract`: WA, one input on the body, one `ack`."""
-
-    async def node(
-        self, *answers: tuple[str, bytes]
-    ) -> tuple[User, BodyReadingNode]:
-        route = BodyReadingNode(*answers, expect=1)
-        mock = MockApphost(routes={OP_ACCEPT_CONTRACT: route})
-        await self.enterAsyncContext(mock)
-        self.mock = mock
-        return await self.user(mock), route
-
-    @bounded()
-    async def test_the_signed_contract_travels_on_the_body(self):
-        api, route = await self.node(ACK_FRAME)
-        self.assertIsNone(await api.accept_contract(a_signed_contract()))
-        self.assertEqual(self.sent(), OP_ACCEPT_CONTRACT)
-        self.assertEqual(route.types, [SignedContract.ASTRAL_TYPE])
-        self.assertEqual(route.received[0][1], payload_bytes(a_signed_contract()))
-
-    @bounded()
-    async def test_no_terminator_follows_the_input(self):
-        """The node reads a **second** frame that never comes, so the recorded
-        frames are everything the client wrote and the absence of a terminator
-        is a fact rather than an artefact of how much the mock read."""
-        route = BodyReadingNode(expect=2)
-        mock = MockApphost(routes={OP_ACCEPT_CONTRACT: route})
-        await self.enterAsyncContext(mock)
-        self.mock = mock
-        api = await self.user(mock)
-        with self.assertRaises(QueryTimeout):
-            await api.accept_contract(a_signed_contract(), timeout=0.3)
-        self.assertEqual(route.types, [SignedContract.ASTRAL_TYPE])
-        self.assertNotIn(EOS, route.types)
-
-    @bounded()
-    async def test_an_unsigned_contract_is_refused_before_it_is_sent(self):
-        api, _ = await self.node(ACK_FRAME)
-        with self.assertRaises(BadArgumentType) as caught:
-            await api.accept_contract(a_contract())  # type: ignore[arg-type]
-        self.assertIn("already signed", str(caught.exception))
-        self.assertEqual(self.mock.queries, [])
-
-    @bounded()
-    async def test_an_invalid_contract_surfaces_as_a_remote_error(self):
-        api, _ = await self.node(frame_error("invalid contract"))
-        with self.assertRaises(RemoteError) as caught:
-            await api.accept_contract(a_signed_contract())
-        self.assertEqual(caught.exception.message, "invalid contract")
-
-    @bounded()
-    async def test_a_node_that_is_already_claimed_answers_the_text(self):
-        api, _ = await self.node(frame_error(ERR_ALREADY_CLAIMED))
-        with self.assertRaises(RemoteError) as caught:
-            await api.accept_contract(a_signed_contract())
-        self.assertEqual(caught.exception.message, ERR_ALREADY_CLAIMED)
-
-    @bounded()
-    async def test_a_stream_that_answers_nothing_is_reported(self):
-        api, _ = await self.node()
-        with self.assertRaises(ProtocolError) as caught:
-            await api.accept_contract(a_signed_contract())
-        self.assertIn("without an answer", str(caught.exception))
 
 
 class AnswerThenRead:
@@ -1927,6 +1770,43 @@ class JoinOpTest(UserCase):
         self.assertEqual(self.params(), (OP_JOIN, {"node": FURRY_BOLT.text()}))
 
     @bounded()
+    async def test_no_tier_is_sent_when_none_is_asked_for(self):
+        frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
+        api = await self.serving({OP_JOIN: Accept(objects=[frame])})
+        await api.join(FURRY_BOLT)
+        self.assertNotIn("tier", self.params()[1])
+
+    @bounded()
+    async def test_join_sends_tier(self):
+        """`tier` is the op's `string8` argument beside `node`, sorted by key."""
+        frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
+        api = await self.serving({OP_JOIN: Accept(objects=[frame])})
+        signed = await api.join(FURRY_BOLT_ALIAS, tier="privileged_member")
+        self.assertEqual(
+            self.sent(), f"{OP_JOIN}?node={FURRY_BOLT_ALIAS}&tier=privileged_member"
+        )
+        self.assertEqual(signed, a_signed_contract())
+
+    @bounded()
+    async def test_the_tier_is_keyword_only_and_a_string(self):
+        api = await self.serving({OP_JOIN: Accept()})
+        with self.assertRaises(TypeError):
+            await api.join("somebody", "trusted")  # type: ignore[misc]
+        with self.assertRaises(astral.errors.SchemaError):
+            await api.join("somebody", tier=3)  # type: ignore[arg-type]
+        self.assertEqual(self.mock.queries, [])
+
+    @bounded()
+    async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
+        """The tiers are the node's: a misspelling travels and is answered."""
+        text = "invalid tier: want member, trusted or privileged_member"
+        api = await self.serving({OP_JOIN: Accept(objects=[frame_error(text)])})
+        with self.assertRaises(RemoteError) as caught:
+            await api.join("somebody", tier="admin")
+        self.assertEqual(caught.exception.message, text)
+        self.assertEqual(self.params()[1]["tier"], "admin")
+
+    @bounded()
     async def test_an_empty_name_never_reaches_the_node(self):
         api = await self.serving({OP_JOIN: Accept()})
         with self.assertRaises(BadArgument):
@@ -1935,7 +1815,7 @@ class JoinOpTest(UserCase):
 
     @bounded()
     async def test_each_refusal_is_a_remote_error(self):
-        for message in (ERR_ALREADY_CLAIMED, ERR_JOIN_SELF, ERR_REQUEST_DECLINED, "not permitted"):
+        for message in (ERR_ALREADY_CLAIMED, ERR_JOIN_SELF, "not permitted"):
             with self.subTest(message=message):
                 api = await self.serving({OP_JOIN: Accept(objects=[frame_error(message)])})
                 with self.assertRaises(RemoteError) as caught:
@@ -1998,12 +1878,10 @@ async def _send_error_msg(conn: MockConn) -> None:
 class LiveUserTest(live_support.LiveCase):
     """`user` against a real node. Read-only: nothing here changes node state.
 
-    Five of the twelve ops are safe to run: `list_siblings`,
-    `list_expelled`, `swarm_status`, `info` and
-    `new_node_contract`, the last of which constructs and returns without
-    signing or storing. The other seven change who a node belongs to or who
-    decides, or derive from secret words, and are exercised against the mock
-    alone.
+    Four of the nine ops are safe to run: `list_siblings`,
+    `list_expelled`, `swarm_status` and `info`. The other five change who a
+    node belongs to or who decides, or derive from secret words, or need a
+    second node, and are exercised against the mock alone.
 
     Whether the node under test is claimed is not this SDK's to decide, so the
     tier asks: `Info.state` from `user.info`, which answers in every state, is
@@ -2097,83 +1975,6 @@ class LiveUserTest(live_support.LiveCase):
         await self.assert_no_open_sockets()
 
     @bounded(30.0)
-    async def test_new_node_contract_builds_a_privileged_membership(self):
-        """Construction only: the answer is unsigned, unstored and authorizes
-        nothing. astrald `9d90aaea` builds it with `NewMembership` at
-        `TierPrivilegedMember`, so one non-delegable tier permit is the shape
-        every answer has.
-
-        `user` is named -- the node's own identity stands in -- because the
-        op's default is the node's user, and an unclaimed node has none."""
-        async with await self.client() as client:
-            await self.require_claimed(client)
-            contract = await client.user.new_node_contract(user=client.host_id)
-            self.assertIsInstance(contract, Contract)
-            self.assertEqual(
-                [(p.action, p.delegation) for p in contract.permits],
-                [(PRIVILEGED_MEMBER_ACTION, 0)],
-            )
-            self.assertIsNone(contract.request_id)
-            self.assertEqual(contract.issuer, client.host_id)
-            self.assertFalse(contract.expired)
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_an_unclaimed_node_has_no_user_to_default_to(self):
-        """`user id missing` is the op's answer when the module's user identity
-        is zero, which is what an unclaimed node holds. A claimed node answers
-        the contract instead."""
-        async with await self.client() as client:
-            if not await self.unclaimed(client):
-                self.assertIsInstance(await client.user.new_node_contract(), Contract)
-                return
-            try:
-                await client.user.new_node_contract()
-            except astral.errors.Denied:
-                pass
-            except RemoteError as exc:
-                self.assertIn("user id missing", str(exc))
-            else:
-                self.fail("new_node_contract answered on a node with no user")
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_a_duration_shortens_the_contract_the_node_builds(self):
-        async with await self.client() as client:
-            await self.require_claimed(client)
-            api = client.user
-            default = await api.new_node_contract(user=client.host_id)
-            short = await api.new_node_contract(user=client.host_id, duration="48h")
-            self.assertLess(int(short.expires_at), int(default.expires_at))
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_a_year_unit_is_refused_here_and_by_the_node(self):
-        """`Duration.parse` carries Go's unit table, so `1y` never travels.
-        The node's own answer for it is
-        `time: unknown unit "y" in duration "1y"`, verified on astrald
-        `26bb51d5`. `user` is named so the op reaches the duration: it checks
-        the user first."""
-        async with await self.client() as client:
-            await self.require_claimed(client)
-            with self.assertRaises(ParseError):
-                await client.user.new_node_contract(duration="1y")
-            user = client.host_id.text()
-            with self.assertRaises(RemoteError) as caught:
-                await client.call_one(f"{OP_NEW_NODE_CONTRACT}?duration=1y&user={user}")
-            self.assertIn("unknown unit", str(caught.exception))
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
-    async def test_an_unknown_name_answers_with_an_error_message(self):
-        async with await self.client() as client:
-            await self.require_claimed(client)
-            with self.assertRaises(RemoteError) as caught:
-                await client.user.new_node_contract(user="astral-py-no-such-user")
-            self.assertIn("unknown identity", str(caught.exception))
-        await self.assert_no_open_sockets()
-
-    @bounded(30.0)
     async def test_the_node_s_own_types_are_the_ones_this_module_declares(self):
         """`objects.blueprints` names every type the node can decode. Every
         `mod.user*` name it reports must be one this module declares, or the
@@ -2213,29 +2014,18 @@ class CitationTest(unittest.TestCase):
         ("mod/user/src/authorizers.go", 24): "ac := mod.ActiveContract()",
         ("mod/user/src/authorizers.go", 27): "}",
         ("mod/user/src/authorizers.go", 57): "return ac != nil && a.Actor().IsEqual(ac.Issuer)",
-        ("mod/user/src/op_new_node_contract.go", 44): "SeeSwarmAction",
-        ("mod/user/src/op_new_node_contract.go", 46): "}",
-        ("mod/user/src/op_new_node_contract.go", 48): "if userID.IsZero() {",
-        ("mod/user/src/op_new_node_contract.go", 53): "}",
         ("mod/user/src/op_info.go", 29): "info := &user.Info{",
         ("mod/user/src/op_info.go", 34): "ac := mod.ActiveContract()",
         ("mod/user/src/op_info.go", 37): "}",
         ("mod/user/src/op_info.go", 39): "SeeSwarmAction",
         ("mod/user/src/op_info.go", 41): "}",
         ("mod/user/src/op_info.go", 47): "return ch.Send(info)",
-        ("mod/user/src/op_join.go", 26): "why the origin and caller gates of user.bootstrap",
-        ("mod/user/src/op_join.go", 27): "see mayClaim",
         ("mod/user/src/op_derive_identity.go", 20): "OpDeriveIdentity answers",
         ("mod/user/src/op_derive_identity.go", 22): "and changes no state",
         ("mod/user/src/op_derive_identity.go", 48): "user.DeriveIdentityResult{",
         ("mod/user/src/op_derive_identity.go", 51): "}",
-        ("mod/user/src/op_join.go", 20): "OpJoin makes this unclaimed node request membership",
-        ("mod/user/src/op_join.go", 23): "The reply is the signed contract.",
-        ("mod/user/src/op_join.go", 31): "q.Accept(",
-        ("mod/user/src/op_join.go", 57): "}",
         ("mod/dir/src/module.go", 56): 'if s == "" || s == "anyone"',
         ("mod/dir/src/module.go", 105): "return identity.Fingerprint()",
-        ("mod/user/src/contracts.go", 206): "usermod.DefaultContractValidity",
         ("mod/user/src/op_bootstrap.go", 47): "q.Accept(",
         ("mod/user/src/op_bootstrap.go", 60): "if !mod.mayClaim(q.Caller())",
         ("mod/user/src/op_bootstrap.go", 62): "}",
@@ -2258,13 +2048,7 @@ class CitationTest(unittest.TestCase):
         ("mod/apphost/src/config.go", 97): "},",
         ("mod/apphost/src/config.go", 101): '"user.derive_identity"',
         ("mod/apphost/src/config.go", 102): '"user.bootstrap"',
-        ("mod/apphost/src/config.go", 103): '"user.join"',
         ("mod/apphost/src/config.go", 110): "Claimed: []string{gateAny}",
-        ("mod/user/src/op_introduce.go", 38): "func (mod *Module) OpIntroduce(",
-        ("mod/user/src/op_introduce.go", 42): "q.Origin() == astral.OriginNetwork",
-        ("mod/user/src/op_introduce.go", 59): "nodeID.IsEqual(mod.node.Identity()) || nodeID.IsEqual(ac.Issuer)",
-        ("mod/user/src/op_introduce.go", 61): "}",
-        ("mod/user/src/op_introduce.go", 70): "}",
         ("mod/user/src/op_contract.go", 24): "func (mod *Module) OpContract(",
         ("mod/user/src/op_contract.go", 28): "if !mod.Nodes.IsLinked(q.Caller()) {",
         ("mod/user/src/op_contract.go", 37): "return ch.Send(ac)",
@@ -2342,16 +2126,22 @@ class CitationTest(unittest.TestCase):
         }
         self.assertEqual(cited - checked, set())
 
-    def test_astrald_carries_the_op_and_astral_go_carries_its_client(self):
-        """`user.accept_contract` is astrald #357, and astral-go carries the
-        client whose frame order this method's docstring cites."""
+    TIP_REV = "411e9fce"
+    """astrald's SwarmState chain tip (pull request #774): where `user.join` takes
+    its `tier`. The pin predates it."""
+
+    def test_the_tier_is_an_argument_astrald_declares(self):
+        """`User.join` sends `tier` because the op's argument struct at the
+        chain's tip declares it, and the node's refusal text is the tip's."""
         try:
-            names = reference.listdir(reference.ASTRALD, "mod/user/src")
-            clients = reference.listdir(reference.ASTRAL_GO, "api/user/client")
+            op = reference.read(reference.ASTRALD, "mod/user/src/op_join.go", self.TIP_REV)
+            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.TIP_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
-        self.assertIn("op_accept_contract.go", names)
-        self.assertIn("accept_contract.go", clients)
+        found = re.search(r"type opJoinArgs struct \{(.*?)\n\}", op, re.S)
+        self.assertIsNotNone(found)
+        self.assertIn("Tier string", re.sub(r"[ \t]+", " ", found.group(1)))
+        self.assertIn("invalid tier: want member, trusted or privileged_member", errors)
 
     def test_every_op_constant_here_is_an_op_astrald_carries(self):
         """A census rather than a list: an op constant the pin does not
@@ -2389,14 +2179,14 @@ class ShapeDeclarationTest(unittest.TestCase):
 
     def test_the_module_declares_a_shape_for_every_op_in_its_table(self):
         """The docstring table is the module's declaration of op shape, which
-        design section 4.7 makes a per-op contract. Twelve rows,
-        twelve ops."""
+        design section 4.7 makes a per-op contract. Nine rows,
+        nine ops."""
         table = [
             line
             for line in (user_module.__doc__ or "").splitlines()
             if line.startswith("| `user.")
         ]
-        self.assertEqual(len(table), 12)
+        self.assertEqual(len(table), 9)
         named = {line.split("`")[1] for line in table}
         declared = {
             value

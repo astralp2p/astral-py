@@ -1676,7 +1676,8 @@ class SecurityNoteTest(unittest.TestCase):
 
 class RegisterCitationTest(unittest.TestCase):
     """Every `path:line` the register prose cites: astral-go's at `8bfa2352`,
-    where the register request is read, and astrald's at the pin."""
+    where the register request is read, and astrald's at the pin, bar the
+    nonce's redaction, which is read at astrald `411e9fce`."""
 
     SRC = "mod/apphost/src"
 
@@ -1701,6 +1702,8 @@ class RegisterCitationTest(unittest.TestCase):
              "registrant: rand.Text()"),
             (reference.ASTRALD, None, "core/query_log.go", 12,
              'var secretArgs = map[string]bool{"token": true, "passphrase": true}'),
+            (reference.ASTRALD, "411e9fce", "core/query_log.go", 14,
+             '"passphrase": true, "nonce": true}'),
             # The VFS switches: astral-go's declaration and what astrald does with them.
             (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 18,
              "Vfs asks the node to create a VFS for the app"),

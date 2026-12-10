@@ -11,19 +11,31 @@ amendments that supersede the sections they name. **Section 11.4 is deferred**:
 the wire core's `Any`/nil behaviour stays as it is.
 
 Authorities, in precedence order: the live node, astral-go
-(`../astral-go/main` @ `1ec701ca`, the merge of astral-go pull request #180,
-which adds `Vfs` and `Evaluator` to `mod.apphost.register_request`), astrald
-(`6974d9e7`, the merge of astrald pull request #476), astral-docs
-(`.ai/system` @ `87e6bf06`).
-The SDK supports the node at those revisions and no older one, so a claim about
-an earlier astrald or astral-go has no place in this tree. astrald `6974d9e7`
-requires astral-go `1ec701ca` (`go.mod:7`).
+(`../astral-go/main` @ `cb72c2ce`, main with the interim ports, which carries
+the register and manager requests and the `RequestID` fields below), astrald
+(`411e9fce`, the tip of the SwarmState chain, astrald pull request #774, which
+requires astral-go `cb72c2ce` at `go.mod:7`), astral-docs (`.ai/system` @
+`280d6dff`, the pin of that tip). The SDK supports the node at the tip and no
+older one.
+
+**The test pins have not moved.** `tests/reference.py` still reads every
+`path:line` citation in `astral/api/*.py` at astrald `6974d9e7` and astral-go
+`1ec701ca`, the revisions the package was last read at in full; only the claims
+that name `411e9fce` or an interim revision are read there. A citation read at
+a pin is a claim about that pin, not about the tip, and moving the pins is a
+re-read of the whole package. `astral.api.auth.Contract.signable_text` is
+the known gap: it reproduces the one-line form of astral-go `1ec701ca`, and
+`cb72c2ce` writes another (`SignableText` in `api/auth/contract.go` there), so
+a text signature over a contract is not one the tip checks until it is ported.
 
 **The removed admission model has no client here** (design 11.14). astrald
 `9d90aaea` replaced node-local grants, the five admission policies and their
 delegates, `user.adopt` and the membership ops with SwarmState. The pins still
 carry those ops; this SDK declares none of their ops, types or setters, and
-`sys.register_manager` always sends `Policies` empty.
+`sys.register_manager` always sends `Policies` empty. The same holds for the
+three user ops the chain deleted after that: `user.introduce` (astrald
+`9935b757`), `user.accept_contract` and `user.new_node_contract` (`089386f2`).
+`User.join` takes the `tier` the tip's op reads and answers after the user has.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald

@@ -4,8 +4,7 @@ Tier 1, four ops, four wire types and one field base. One op signs contracts
 and three administer external authorizers; the types are the largest
 part of the module, because
 `mod.auth.contract` and `mod.auth.signed_contract` are what two other modules
-exchange -- `user.accept_contract`, `user.contract`, `user.join` and
-`user.new_node_contract` all answer with one or read one.
+exchange -- `user.contract` and `user.join` both answer with one.
 
 **Op surface, and the shape each one declares** (design section 4.7; a shape is
 a per-op contract and is not discoverable from the wire):

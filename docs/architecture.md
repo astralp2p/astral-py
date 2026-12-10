@@ -2021,3 +2021,29 @@ vectors they replace. The request is read ahead of the pins on the same terms as
 request.
 
 This supersedes 11.14's statement that `RegisterRequest` keeps `GrantPermits`.
+
+## 11.16 Sections 4.7, 11.11 and 11.15 — the SDK follows the chain tip's user ops (AMENDED, implemented)
+
+astrald `411e9fce`, the tip of the SwarmState chain, no longer serves `user.introduce`
+(astrald `9935b757`), `user.accept_contract` or `user.new_node_contract` (`089386f2`), and
+`user.join` takes a `tier` and answers after the user has answered the request the carrier
+carries (`mod/user/src/op_join.go` there).
+
+**Amendment: `astral.api.user` drops the three bindings and `join` sends the tier.**
+`User.introduce`, `User.accept_contract` and `User.new_node_contract` are deleted with their
+`OP_*` names, `ERR_INTRODUCE_SELF` and `ERR_REQUEST_DECLINED`, and the module declares nine
+ops. `user.accept_contract` leaves 4.7's list of body-input ops: the two that remain in the
+module, `bootstrap` and `derive_identity`, read their words off the channel body.
+`User.join(node, *, tier=None)` sends `tier` as a `string8` argument when it is given and
+leaves the node to refuse a tier it does not know; the call returns once the user has
+answered, so a caller that waits passes a `timeout` as long as it will wait.
+`test_the_tier_is_an_argument_astrald_declares` reads the argument at `411e9fce`.
+
+**Amendment: the registrant nonce is redacted in the node's log.** astrald redacts the
+`nonce` argument as it redacts `token` and `passphrase` (`core/query_log.go:14` at
+`411e9fce`); a node at the astrald pin redacts the other two alone and logs the nonce,
+which `Apphost.register` says.
+
+This supersedes 11.11's amendment that `astral.api.user` declares `user.introduce`. The
+authorities in `CLAUDE.md` are the tip and astral-go `cb72c2ce`; the test pins stay where
+`tests/reference.py` has them until the package is read again at the tip.
