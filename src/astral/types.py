@@ -758,9 +758,10 @@ class ObjectID:
 
     @property
     def is_zero(self) -> bool:
-        # The hash alone decides, matching astral-go. {Size: 99, Hash: 0} is
-        # therefore "zero" and its Size is dropped on the wire.
-        return not any(self.hash)
+        # Size 0 and an all-zero hash, as astral-go's `IsZero`
+        # (`astral/object_id.go:257-278` at the pin). {Size: 99, Hash: 0} is not
+        # zero and keeps its size in every form.
+        return self.size == 0 and not any(self.hash)
 
     @classmethod
     def parse(cls, text: str) -> "ObjectID":
@@ -820,8 +821,9 @@ class ObjectID:
 
     @classmethod
     def from_json(cls, data: Any) -> "ObjectID":
-        # astral-go marshals the zero ID to "" and then cannot parse "" back. We
-        # emit "" for bug-compatibility and accept it, declining the asymmetry.
+        # The zero ID marshals to "" here, as astral-go once marshalled it.
+        # astral-go at the pin marshals it to "data1" and reads "" as the zero ID
+        # (`astral/object_id.go:148-155,166-171`), so either form reads back.
         if data is None or data == "":
             return cls.ZERO
         if not isinstance(data, str):
@@ -836,9 +838,8 @@ class ObjectID:
         return cls(size=r.uint64(), hash=r.raw(32))
 
     def write(self, w: Writer) -> None:
-        if self.is_zero:
-            w.raw(bytes(40))
-            return
+        # `Size||Hash` whatever the hash, as astral-go's `WriteTo`
+        # (`astral/object_id.go:115-131` at the pin).
         w.uint64(self.size)
         w.raw(self.hash)
 

@@ -1554,7 +1554,7 @@ implementation step 0.
 | G-17 | `mod.apphost.ping_msg` is a registered type with no handler; sending it yields `protocol_error`. |
 | G-18 | `OrderedBlueprints()` and `AllBlueprints()` disagree on prototype-vs-alias order. |
 | G-19 | `blob` is not registered: `Blob.ObjectType()` is `""` so its `init()`'s `Add` fails and the error is discarded. |
-| G-20 | `ObjectID.IsZero()` ignores `Size`, so `{Size:99, Hash:0}` serialises to 40 zero bytes, JSON-marshals to `""`, yet `String()` renders `data1gg…`. |
+| G-20 | **Closed (11.18):** astral-go `8ed1f91` fixed it, and the pin `1ec701ca` carries the fix. Recorded as filed: `ObjectID.IsZero()` ignores `Size`, so `{Size:99, Hash:0}` serialises to 40 zero bytes, JSON-marshals to `""`, yet `String()` renders `data1gg…`. |
 | G-21 | There is no way to fetch a blueprint's schema from a node: `objects.blueprints` returns names only and `objects.get_blueprint` is absent from the live registry, even though astral-go's docs imply schema learning is possible. |
 | G-22 | A two-step mutually-recursive `RefSpec` pair installed directly into the registry still stack-overflows at construction; the depth guard only wraps I/O. |
 | G-23 | **Closed (11.14):** the swarm-state model removed the user policies, and these comments with them. Recorded as filed: two astrald comments at `6974d9e7` still say an unset user policy delegate accepts. `opSetSwarmPolicyArgs` reads "or the bundled accept-all for contract accept" (`mod/user/src/op_set_swarm_policy.go:15-17`). The `policy` field reads "an unset value selects accept-all" and names `GetSwarmJoinPolicy`, `GetSwarmInvitePolicy` and `GetContractAcceptPolicy`, so it claims accept-all for all three user policies (`mod/user/src/module.go:33-35`). The code applies `policies.swarm_join`, `policies.swarm_invite` and `policies.contract_accept`, each `reject_all` by default (`mod/user/src/swarm_policy.go:33-49,55-71,97-115`); this SDK follows the code and cites neither comment. It cites the clear branch for the user setters' empty-names behaviour (`mod/user/src/op_set_swarm_policy.go:65-71`). |
@@ -2074,3 +2074,27 @@ from `c767c007` on, and `2a42b5ab` admits an invitation of any origin. The pin's
 
 This supersedes 11.16's statement that `User.introduce` is deleted. 11.16's other amendments
 stand.
+
+## 11.18 Section 2.7 — a zero hash with a size is not the zero ID (AMENDED, implemented)
+
+Section 2.7 says `is_zero` inspects the hash only, matching astral-go, so a zero hash
+serialises as 40 zero bytes with `Size` dropped. astral-go no longer does that. From `8ed1f91`
+on, and so at the pin `1ec701ca` and on main at `91d12dae`, `WriteTo` writes `Size||Hash`
+for every ID and `IsZero` requires size 0 and an all-zero hash (`astral/object_id.go:115-131`
+and `:257-278` at the pin). G-20 is closed.
+
+**Amendment: `ObjectID.is_zero` requires size 0, and `ObjectID.write` always writes
+`Size||Hash`.** `ObjectID(size=99, hash=bytes(32))` writes `0000000000000063` and 32 zero
+bytes, reads back with its size, and marshals to JSON as its `data1` text, as astral-go writes
+it. `test_objectid.ZeroHashTests` holds the three forms to the output of a program linked
+against astral-go `91d12dae`. The zero ID keeps its forms: 40 zero bytes, the text `data1`,
+and the JSON `""`, where astral-go at the pin writes `"data1"`; `ObjectID.from_json` reads
+both. The text form and the `data0` parse are unchanged.
+
+The corpus vector `object_id.size99_zerohash` records astral-go `5c18d9c`, so its
+`json_emit` and `text_parse` aspects are expected failures (`SUPERSEDED_ASPECTS` in
+`tests/test_vectors.py`) and the corpus stays as recorded.
+
+This supersedes 2.7's statement that `is_zero` inspects the hash only and that a zero hash
+drops its `Size`. 2.7's rule that the zero ID marshals to `""` and that `""` parses stands;
+astral-go reads `""` as the zero ID from `8ed1f91` on too.

@@ -2,9 +2,11 @@
 
 The corpus measures every vector's `object_id_preimage` and `object_id` through
 the provider registered at the bottom of this file. What is left for this module
-is the reference table of design 2.7, the text form's shape, and the one place
+is the reference table of design 2.7, the text form's shape, the one place
 where astral-go and the docs disagree -- an untyped object's ID -- which no
-positive vector can express because the corpus records both answers.
+positive vector can express because the corpus records both answers, and the
+forms of a zero hash with a size, which the corpus records as an older
+astral-go wrote them (design 11.18).
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ from astral.objectid import (
 )
 from astral.primitives import String8, Uint32
 from astral.types import ObjectID
+from astral.wire import Reader
+
+import reference
 from vectors import set_provider, vector_by_id
 
 # Design 2.7, verified against astral-go and an independent reimplementation.
@@ -345,6 +350,84 @@ class PartialTextFormTests(unittest.TestCase):
             ObjectID.parse("data1" + "y" * 65)
         with self.assertRaises(ParseError):
             ObjectID.parse("data2" + "y" * 52)
+
+
+class ZeroHashTests(unittest.TestCase):
+    """A zero hash with a size is not the zero ID, and keeps its size.
+
+    `GO` is astral-go's own output: a program linked against astral-go
+    `91d12dae` printed `WriteTo`, `IsZero` and `MarshalJSON` of
+    `ObjectID{Size: size}`. astral-go writes `Size||Hash` whatever the hash and
+    calls an ID zero only at size 0 with an all-zero hash
+    (`astral/object_id.go:116-132,258-279` there; the pin `1ec701ca` has the
+    same code).
+    """
+
+    GO: dict[int, tuple[str, bool, str]] = {
+        0: ("00" * 40, True, '"data1"'),
+        99: ("0000000000000063" + "00" * 32, False, '"data1gg' + "y" * 51 + '"'),
+        2**64 - 1: (
+            "ffffffffffffffff" + "00" * 32,
+            False,
+            '"data19999999999996' + "y" * 51 + '"',
+        ),
+    }
+    """Size: the binary form in hex, `IsZero`, and the JSON form."""
+
+    def test_a_sized_zero_hash_writes_astral_go_s_bytes_and_reads_back(self) -> None:
+        for size in (99, 2**64 - 1):
+            with self.subTest(size=size):
+                binary, zero, _ = self.GO[size]
+                oid = ObjectID(size=size, hash=bytes(32))
+                self.assertEqual(payload_bytes(oid).hex(), binary)
+                self.assertEqual(ObjectID.read(Reader(bytes.fromhex(binary))), oid)
+                self.assertIs(oid.is_zero, zero)
+
+    def test_a_sized_zero_hash_marshals_to_its_text_as_astral_go_does(self) -> None:
+        for size in (99, 2**64 - 1):
+            with self.subTest(size=size):
+                oid = ObjectID(size=size, hash=bytes(32))
+                self.assertEqual(f'"{oid.json()}"', self.GO[size][2])
+                self.assertEqual(ObjectID.from_json(oid.json()), oid)
+
+    def test_the_zero_id_keeps_its_forms(self) -> None:
+        """40 zero bytes, as astral-go writes. Its JSON stays `""`, where
+        astral-go writes `"data1"`; this SDK reads both back."""
+        binary, zero, go_json = self.GO[0]
+        self.assertEqual(payload_bytes(ObjectID.ZERO).hex(), binary)
+        self.assertIs(ObjectID.ZERO.is_zero, zero)
+        self.assertEqual(ObjectID.ZERO.json(), "")
+        self.assertEqual(ObjectID.from_json(""), ObjectID.ZERO)
+        self.assertEqual(ObjectID.from_json(go_json.strip('"')), ObjectID.ZERO)
+
+    def test_the_cited_lines_land(self) -> None:
+        """The `astral/object_id.go` lines `ObjectID` cites at the pin, and the
+        ones this class cites at `91d12dae`."""
+        for rev, number, fragment in (
+            (None, 115, "// WriteTo writes the id as Size||Hash, 40 bytes."),
+            (None, 120, "func (id *ObjectID) WriteTo(w io.Writer)"),
+            (None, 131, "}"),
+            (None, 148, "// MarshalJSON encodes the id as its data1 string."),
+            (None, 154, "id.String()"),
+            (None, 167, 'emit "" for the zero id. Accept it'),
+            (None, 168, 'if s == "" {'),
+            (None, 257, "// IsZero reports whether the id is the zero value"),
+            (None, 268, "if id.Size != 0 {"),
+            (None, 278, "}"),
+            ("91d12dae", 116, "// WriteTo writes the id as Size||Hash, 40 bytes."),
+            ("91d12dae", 132, "}"),
+            ("91d12dae", 258, "// IsZero reports whether the id is the zero value"),
+            ("91d12dae", 269, "if id.Size != 0 {"),
+            ("91d12dae", 279, "}"),
+        ):
+            with self.subTest(citation=f"{number}@{rev or 'pin'}"):
+                try:
+                    line = reference.cited_line(
+                        reference.ASTRAL_GO, "astral/object_id.go", number, rev
+                    )
+                except reference.Unavailable as exc:  # pragma: no cover
+                    self.skipTest(str(exc))
+                self.assertIn(fragment, line)
 
 
 class _ObjectIDs:
