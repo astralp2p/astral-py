@@ -2098,3 +2098,24 @@ The corpus vector `object_id.size99_zerohash` records astral-go `5c18d9c`, so it
 This supersedes 2.7's statement that `is_zero` inspects the hash only and that a zero hash
 drops its `Size`. 2.7's rule that the zero ID marshals to `""` and that `""` parses stands;
 astral-go reads `""` as the zero ID from `8ed1f91` on too.
+
+## 11.19 Section 11.15 — astral-go's client draws a new nonce after a token too (AMENDED, implemented)
+
+Section 11.15 says astral-go's client keeps its registrant nonce and registers one app per
+client. astral-go main no longer does that. From `91d12dae` on, `RegisterWith` draws a new
+nonce once a call receives its token, so one client registers several apps one after
+another, and `retireNonce` draws only when the client still holds the nonce that call
+presented: two calls in flight present one nonce, and the second token keeps a nonce a third
+call presented after the first token (`api/apphost/client/register.go:38-41,76` and
+`client.go:64-76` there).
+
+**Amendment: a token retires only the nonce its call presented.** `Apphost.register` reads
+the nonce once per call and draws a new one after the token only when the module client still
+holds that nonce. One call at a time behaves as before.
+`test_a_token_retires_only_the_nonce_its_call_presented` runs two calls in flight and a
+refused third, and pins that the next call re-attaches to the third's registration;
+`RegisterCitationTest` reads the astral-go lines at `91d12dae`. The citations of `8bfa2352`
+stay.
+
+This supersedes 11.15's statement that astral-go's client keeps its nonce and registers one
+app per client. 11.15's other amendments stand.
