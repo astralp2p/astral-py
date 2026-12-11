@@ -79,11 +79,11 @@ from __future__ import annotations
 
 from typing import Any, Final, Iterable, Sequence
 
-from ..errors import ProtocolError
+from ..errors import BadArgument, BadArgumentType, ProtocolError
 from ..record import record, wire
 from ..spec import Primitive, Slice
 from ..types import Duration
-from .apphost import AccessToken, _app_name, _permit_list
+from .apphost import _STRING8_MAX, AccessToken, _app_name
 from .auth import Permit
 from .base import ModuleClient
 
@@ -204,9 +204,7 @@ class Sys(ModuleClient):
         """
         req = RegisterManagerRequest(
             name=_app_name(name, OP_REGISTER_MANAGER) or "",
-            contract_permits=_permit_list(
-                contract_permits, "contract_permits", OP_REGISTER_MANAGER
-            ),
+            contract_permits=_contract_permits(contract_permits),
             policies=[],
         )
         answers = await self._c.call_with(OP_REGISTER_MANAGER, req, expect=1, **kw)
@@ -215,6 +213,42 @@ class Sys(ModuleClient):
                 f"{OP_REGISTER_MANAGER}: the stream ended without answering the request"
             )
         return self._expect(answers[0], AccessToken, OP_REGISTER_MANAGER)
+
+
+def _contract_permits(values: Iterable[Permit | str] | None) -> list[Permit | None]:
+    """`RegisterManagerRequest.contract_permits`: whole `mod.auth.permit`s.
+
+    `None` is the empty list. A `Permit` is sent as given, constraints and all;
+    a `str` names an action and becomes `Permit(action=...)` with no
+    constraints. A bare `str`, `bytes` or `Permit` is refused rather than read
+    as a list, and so is an entry of any other type. An action is a `string8`
+    in `mod.auth.permit`, so an empty one or one over 255 UTF-8 bytes raises
+    `BadArgument` before a query leaves.
+    """
+    if values is None:
+        return []
+    prefix = f"{OP_REGISTER_MANAGER}: contract_permits"
+    if isinstance(values, (str, bytes, Permit)):
+        raise BadArgumentType(
+            f"{prefix} expects a list of permits, got {type(values).__name__}"
+        )
+    permits: list[Permit | None] = []
+    for value in values:
+        if isinstance(value, str):
+            value = Permit(action=value)
+        elif not isinstance(value, Permit):
+            raise BadArgumentType(
+                f"{prefix} expects Permit or action-name entries, got "
+                f"{type(value).__name__}"
+            )
+        size = len(value.action.encode("utf-8"))
+        if not size or size > _STRING8_MAX:
+            raise BadArgument(
+                f"{prefix} entry names an action of {size} bytes; an action "
+                f"is a string8 of 1 to {_STRING8_MAX}"
+            )
+        permits.append(value)
+    return permits
 
 
 SYS_TYPES: Final[Sequence[type]] = (

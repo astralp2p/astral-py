@@ -31,6 +31,7 @@ import unittest
 from astral.api import apphost as apphost_module
 from astral.api import sys as sys_module
 from astral.api.apphost import AccessToken
+from astral.api.auth import Permit
 from astral.api.sys import (
     ERR_NOT_FRESH,
     OP_REGISTER_MANAGER,
@@ -375,6 +376,48 @@ class RegisterManagerTest(SysCase):
                 await api.register_manager(contract_permits="mod.user.see_swarm_action")
             with self.assertRaises(TypeError):
                 await api.register_manager("manager")  # type: ignore[misc]
+            self.assertEqual(mock.queries, [])
+
+    @bounded()
+    async def test_an_action_name_travels_as_a_permit_without_constraints(self):
+        """A `str` entry is `Permit(action=...)`; the longest `string8` action
+        travels."""
+        longest = "é" * 127 + "x"  # 255 UTF-8 bytes
+        _, mock = await self.register_manager(
+            contract_permits=["mod.user.see_swarm_action", longest]
+        )
+        expected = RegisterManagerRequest(
+            contract_permits=[
+                Permit(action="mod.user.see_swarm_action"),
+                Permit(action=longest),
+            ],
+            policies=[],
+        )
+        self.assertEqual(
+            body(mock),
+            [(RegisterManagerRequest.ASTRAL_TYPE, payload_bytes(expected))],
+        )
+
+    @bounded()
+    async def test_a_malformed_permit_never_reaches_the_node(self):
+        """An action is a `string8`, so an empty one or one over 255 UTF-8
+        bytes is refused, and so is an entry or a list of another type. Each
+        refusal names the op and the argument."""
+        async with MockApphost(routes={OP_REGISTER_MANAGER: read_one_then()}) as mock:
+            api = await self.sys(mock)
+            for permits, error in (
+                ([""], BadArgument),
+                (["n" * 256], BadArgument),
+                ([Permit(action="")], BadArgument),
+                ([3], BadArgumentType),
+                ([b"mod.user.see_swarm_action"], BadArgumentType),
+                (b"mod.user.see_swarm_action", BadArgumentType),
+                (DISCOVERY_PERMIT, BadArgumentType),
+            ):
+                with self.subTest(permits=permits):
+                    with self.assertRaises(error) as caught:
+                        await api.register_manager(contract_permits=permits)
+                    self.assertIn(f"{OP_REGISTER_MANAGER}: contract_permits", str(caught.exception))
             self.assertEqual(mock.queries, [])
 
     @bounded()
