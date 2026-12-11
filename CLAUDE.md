@@ -24,7 +24,7 @@ older one.
 that name `411e9fce` or an interim revision are read there. A citation read at
 a pin is a claim about that pin, not about the tip, and moving the pins is a
 re-read of the whole package. `astral.api.auth.Contract.signable_text` is read
-at astral-go `fc81f7b2`, whose `SignableText` is the line astrald `84d76155`
+at astral-go `951d5dbd`, whose `SignableText` is the line astrald `da2d816a`
 checks; `test_api_auth.ContractTextGoVectorTest` holds it to astral-go's own
 output (`tests/vectors/contract_text.json`).
 

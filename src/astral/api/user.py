@@ -986,9 +986,9 @@ class User(ModuleClient):
         empty name is refused here.
 
         `tier` is the tier asked for, `member` when it is `None`, `trusted` or
-        `privileged_member`. It travels as the `string8` argument `tier`; the
+        `privileged`. It travels as the `string8` argument `tier`; the
         node checks it and answers `invalid tier: want member, trusted or
-        privileged_member`, so a misspelling reaches the node and is refused
+        privileged`, so a misspelling reaches the node and is refused
         there. The user approves a membership of that tier or declines. A join
         through the same carrier at the same tier after a dropped call
         re-attaches to the same request; another tier or another carrier files
@@ -1038,8 +1038,8 @@ class User(ModuleClient):
         Sourced from astrald `84d76155`: `mod/user/src/op_join.go`
         (`OpJoin`, `admitJoin`, `admitInvitation`), `mod/user/src/join_verify.go`
         and `mod/user/errors.go`. `test_the_tier_is_an_argument_astrald_declares`
-        reads the argument and the tier refusal at `411e9fce`, where they
-        arrived.
+        reads the argument at `411e9fce`, where it arrived, and the tier
+        refusal at `da2d816a`, which renamed the top tier `privileged`.
 
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that joins.
@@ -1090,7 +1090,7 @@ class User(ModuleClient):
         holds the action), a `node` this node holds a ban of (`ERR_EXPELLED`),
         a `node` whose membership in force SwarmState holds
         (`ERR_NODE_ALREADY_MEMBER`), and a tier that names no tier (`invalid
-        tier: want member, trusted or privileged_member`). After the checks it
+        tier: want member, trusted or privileged`). After the checks it
         answers `route not found` when it finds no route to `node`, and hands
         on what `node` answers to the invitation: `node already claimed`
         (`ERR_ALREADY_CLAIMED`) when `node` holds an active contract, `not

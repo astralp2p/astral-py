@@ -1,5 +1,5 @@
 {
-  "Source": "astral-go fc81f7b2e0a09a86325d224b21968f2e1901e2d9 (main, the merge of astral-go pull request #231). astrald 84d76155 requires astral-go 14e6118d1f94, an ancestor whose api/auth/contract.go, api/user/membership.go, api/user/swarm_enums.go, astral/identity.go and astral/time.go are the same files. Text is Contract.SignableText as two generator tests added to an export of that tree print it: one in package auth, one in package user, which registers the tier actions. Each vector is textContract of api/auth/contract_text_test.go with fixed identities in place of generated ones: Issuer 03b27049...7ae1, Subject secp256k1 G, ExpiresAt 2030-01-02T03:04:05Z, and the permits of the case its GoTest names. TestContractSignableText_ActionsAndDepth's case 'word' is left out: its action type is registered by that Go test alone. The tier vectors are the tier permits TestNewMembership (api/user/swarm_state_test.go) checks the word of. 'golden membership' is goldenContract of api/auth/contract_test.go at 91639546 (G to 2G, privileged_member, 2027-12-08T00:00:00Z). 'absent identities' has nil Issuer and Subject, no permits and ExpiresAt Unix(0, 0), Contract()'s values here; no Go test names it. WorstCase is sampleContract of api/auth/contract_request_test.go with the two fixed identities and ExpiresAt Unix(0, MaxInt64), as TestContractSignableText_WorstCase builds it, with RequestID {Size MaxUint64, Hash 0xab x 32}: that test's size with the hash of sampleRequestID, because astral-py writes an ObjectID whose hash is zero as 40 zero bytes and drops its size, which astral-go does not (astral/object_id.go WriteTo), so the test's zero hash would make the commitment differ for a reason other than the text. The commitment is 20 base64 characters for every hash. Each summary is one permitSummary of that test (Word repeated Count times), Text is contractText(c, summary), Line is signableLine(c.SignableHash(), Text) and SignableHash is c.SignableHash().",
+  "Source": "astral-go 951d5dbd44e6cabf6e62d356291a7379968dbe30 (branch grzegorz/dev/tier-privileged, which renames the tier privileged_member to privileged), which astrald da2d816a requires. Text is Contract.SignableText as a program linked against that tree prints it, importing package user, which registers the tier actions; WorstCase is printed by a generator test added to an export of that tree, in package auth. Every value was regenerated there. Against the earlier generation at astral-go fc81f7b2 only 'tier privileged' and 'golden membership' changed, with the tier action renamed. Each vector is textContract of api/auth/contract_text_test.go with fixed identities in place of generated ones: Issuer 03b27049...7ae1, Subject secp256k1 G, ExpiresAt 2030-01-02T03:04:05Z, and the permits of the case its GoTest names. TestContractSignableText_ActionsAndDepth's case 'word' is left out: its action type is registered by that Go test alone. The tier vectors are the tier permits TestNewMembership (api/user/swarm_state_test.go) checks the word of. 'golden membership' is the contract of the 'nil request id' vector of api/user/testdata/swarmstate_vectors.json there (G to 2G, privileged, 2027-12-08T00:00:00Z), goldenContract of api/auth/contract_test.go at 91639546 with the tier action renamed. 'absent identities' has nil Issuer and Subject, no permits and ExpiresAt Unix(0, 0), Contract()'s values here; no Go test names it. WorstCase is sampleContract of api/auth/contract_request_test.go with the two fixed identities and ExpiresAt Unix(0, MaxInt64), as TestContractSignableText_WorstCase builds it, with RequestID {Size MaxUint64, Hash 0xab x 32}: that test's size with the hash of sampleRequestID, because astral-py writes an ObjectID whose hash is zero as 40 zero bytes and drops its size, which astral-go does not (astral/object_id.go WriteTo), so the test's zero hash would make the commitment differ for a reason other than the text. The commitment is 20 base64 characters for every hash. Each summary is one permitSummary of that test (Word repeated Count times), Text is contractText(c, summary), Line is signableLine(c.SignableHash(), Text) and SignableHash is c.SignableHash().",
   "Vectors": [
     {
       "Name": "no permits",
@@ -165,15 +165,15 @@
       "Text": "03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1 grants 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 trusted depth 0 until 2030-01-02 03:04:05"
     },
     {
-      "Name": "tier privileged_member",
+      "Name": "tier privileged",
       "GoTest": "TestNewMembership",
       "Issuer": "03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1",
       "Subject": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
       "ExpiresAt": "2030-01-02T03:04:05Z",
       "Permits": [
-        {"Action": "mod.user.privileged_member_action", "Delegation": 0}
+        {"Action": "mod.user.privileged_action", "Delegation": 0}
       ],
-      "Text": "03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1 grants 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 privileged_member depth 0 until 2030-01-02 03:04:05"
+      "Text": "03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1 grants 0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 privileged depth 0 until 2030-01-02 03:04:05"
     },
     {
       "Name": "absent identities",
@@ -191,9 +191,9 @@
       "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
       "ExpiresAt": "2027-12-08T00:00:00Z",
       "Permits": [
-        {"Action": "mod.user.privileged_member_action", "Delegation": 0}
+        {"Action": "mod.user.privileged_action", "Delegation": 0}
       ],
-      "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 privileged_member depth 0 until 2027-12-08 00:00:00"
+      "Text": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798 grants 02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 privileged depth 0 until 2027-12-08 00:00:00"
     }
   ],
   "WorstCase": {

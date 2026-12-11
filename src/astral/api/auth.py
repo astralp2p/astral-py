@@ -216,7 +216,7 @@ MAX_CONTRACT_TEXT_LEN: Final = 240 - 23
 """The longest `Contract.signable_text`, in bytes. A text signer such as a
 Coldcard signs at most 240 bytes, and the commitment prefix `[<20 base64
 characters>] ` takes 23 of them. astral-go's `MaxContractTextLen`
-(`api/auth/contract.go:100-103` at `fc81f7b2`)."""
+(`api/auth/contract.go:100-103` at `951d5dbd`)."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -392,10 +392,9 @@ class Contract:
     def signable_text(self) -> str:
         """The one line a text signature covers. astral-go's `SignableText`.
 
-        Ported from `api/auth/contract.go:100-270` at astral-go `fc81f7b2`.
-        astrald `84d76155` requires astral-go `14e6118d`, whose
-        `api/auth/contract.go` and `api/user/membership.go` are the same, so
-        this is the line the node checks. A signature is over the bytes of
+        Ported from `api/auth/contract.go:100-274` at astral-go `951d5dbd`.
+        astrald `da2d816a` requires astral-go `951d5dbd`, so this is the line
+        the node checks. A signature is over the bytes of
         this string, and a difference of one character is a signature that
         never verifies:
 
@@ -403,7 +402,7 @@ class Contract:
 
         `<actions>` lists the distinct permit actions in permit order, comma
         separated. A tier action shows its tier word: `member`, `trusted` or
-        `privileged_member` (astral-go's `PermitWord`,
+        `privileged` (astral-go's `PermitWord`,
         `api/user/membership.go:28-30` there). Another action
         `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]` shows
         as `<module>.<name>`. Any other action is counted and not named. When
@@ -656,17 +655,20 @@ def _identity_text(value: Identity | None) -> str:
 
 
 _MAX_PERMIT_WORD_LEN: Final = 17
-"""The longest tier word, `privileged_member`. astral-go's `MaxPermitWordLen`."""
+"""The longest permit word, in bytes. astral-go's `MaxPermitWordLen`
+(`api/auth/contract.go:137-142` at `951d5dbd`), which stays 17 although the
+longest tier word is now `privileged`: the signable text's worst case was sized
+for the former tier word `privileged_member`."""
 
 _PERMIT_WORDS: Final[dict[str, str]] = {
     "mod.user.member_action": "member",
     "mod.user.trusted_action": "trusted",
-    "mod.user.privileged_member_action": "privileged_member",
+    "mod.user.privileged_action": "privileged",
 }
 """The `PermitWord` of each tier action.
 
 astral-go declares the word on the action type (`api/user/membership.go:28-30`
-at `fc81f7b2`) and finds it through its type registry. This SDK declares no
+at `951d5dbd`) and finds it through its type registry. This SDK declares no
 tier action type, so the words are a table.
 """
 
