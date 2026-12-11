@@ -391,31 +391,32 @@ NEW_NODE_CONTRACT_BODY = with_nil_request_id(
 )
 """`LIVE_NEW_NODE_CONTRACT_BODY` with its nil `RequestID`."""
 
-PRIVILEGED_MEMBER_ACTION = "mod.user.privileged_member_action"
-"""The tier permit astral-go `12592999`'s `NewMembership` writes for
-`TierPrivilegedMember` (`api/user/membership.go` there, sourced)."""
+PRIVILEGED_ACTION = "mod.user.privileged_action"
+"""The tier permit astral-go `951d5dbd`'s `NewMembership` writes for
+`TierPrivileged` (`api/user/membership.go:26` there)."""
 
 TIER_ACTIONS = (
     "mod.user.member_action",
     "mod.user.trusted_action",
-    PRIVILEGED_MEMBER_ACTION,
+    PRIVILEGED_ACTION,
 )
-"""The three tier permits of astral-go `12592999` (`api/user/membership.go`)."""
+"""The three tier permits of astral-go `951d5dbd` (`api/user/membership.go:24-26`)."""
 
 GO_MEMBERSHIP_PAYLOAD = bytes.fromhex(
     "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Issuer
     "0103e36d19acbf320a4ff82313521ce23f78334ad435e6a9bb64ab8cf309a76a675b"  # Subject
     "00000001"                                      # one permit
-    "01216d6f642e757365722e70726976696c656765645f6d656d6265725f616374696f6e0000"
+    "011a6d6f642e757365722e70726976696c656765645f616374696f6e0000"
     "1945d65912793c2a"                              # ExpiresAt
     "00"                                            # RequestID nil
 )
-"""`mod.auth.contract` payload that astral-go `12592999` wrote for
-`user.NewMembership(id, id, user.TierPrivilegedMember, nil, d)` with
-`ExpiresAt` set to `LIVE_NEW_NODE_CONTRACT_BODY`'s, the call astrald `9d90aaea`'s
-`user.new_node_contract` makes (`mod/user/src/op_new_node_contract.go`).
-astral-go `91639546`'s `NewMembership` writes the same bytes for that call: its
-`requestID` takes the place of `ApprovalID`."""
+"""`mod.auth.contract` payload that astral-go `951d5dbd` wrote for
+`user.NewMembershipUntil(id, id, user.TierPrivileged, nil, e)`, with `e`
+`LIVE_NEW_NODE_CONTRACT_BODY`'s `ExpiresAt`: the membership astrald `9d90aaea`'s
+`user.new_node_contract` made (`mod/user/src/op_new_node_contract.go`), with the
+tier action as astral-go `951d5dbd` names it. astral-go `12592999` wrote the
+same bytes but for the tier action's former name,
+`mod.user.privileged_member_action`."""
 
 
 def frame_error(message: str) -> tuple[str, bytes]:
@@ -449,7 +450,7 @@ def a_contract() -> Contract:
     return Contract(
         issuer=USER_ID,
         subject=FURRY_BOLT,
-        permits=[Permit(action=PRIVILEGED_MEMBER_ACTION, delegation=0)],
+        permits=[Permit(action=PRIVILEGED_ACTION, delegation=0)],
         expires_at=Time.parse("2030-01-01T00:00:00Z"),
     )
 
@@ -565,13 +566,13 @@ class LiveCaptureTest(unittest.TestCase):
         self.assertEqual(contract.issuer, contract.subject)
         self.assertEqual(payload_bytes(contract), payload)
 
-    def test_the_go_membership_is_one_privileged_member_permit(self):
+    def test_the_go_membership_is_one_privileged_permit(self):
         """The shape astrald `9d90aaea`'s `user.new_node_contract` answers:
         one tier permit, not delegable, no `RequestID`."""
         contract = Contract.read_payload(object_reader(GO_MEMBERSHIP_PAYLOAD))
         self.assertEqual(
             [(p.action, p.delegation) for p in contract.permits],
-            [(PRIVILEGED_MEMBER_ACTION, 0)],
+            [(PRIVILEGED_ACTION, 0)],
         )
         self.assertIsNone(contract.request_id)
         self.assertEqual(payload_bytes(contract), GO_MEMBERSHIP_PAYLOAD)
@@ -1792,10 +1793,8 @@ class JoinOpTest(UserCase):
         """`tier` is the op's `string8` argument beside `node`, sorted by key."""
         frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
         api = await self.serving({OP_JOIN: Accept(objects=[frame])})
-        signed = await api.join(FURRY_BOLT_ALIAS, tier="privileged_member")
-        self.assertEqual(
-            self.sent(), f"{OP_JOIN}?node={FURRY_BOLT_ALIAS}&tier=privileged_member"
-        )
+        signed = await api.join(FURRY_BOLT_ALIAS, tier="privileged")
+        self.assertEqual(self.sent(), f"{OP_JOIN}?node={FURRY_BOLT_ALIAS}&tier=privileged")
         self.assertEqual(signed, a_signed_contract())
 
     @bounded()
@@ -1810,7 +1809,7 @@ class JoinOpTest(UserCase):
     @bounded()
     async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
         """The tiers are the node's: a misspelling travels and is answered."""
-        text = "invalid tier: want member, trusted or privileged_member"
+        text = "invalid tier: want member, trusted or privileged"
         api = await self.serving({OP_JOIN: Accept(objects=[frame_error(text)])})
         with self.assertRaises(RemoteError) as caught:
             await api.join("somebody", tier="admin")
@@ -1922,7 +1921,7 @@ class AdoptOpTest(UserCase):
 
     @bounded()
     async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
-        text = "invalid tier: want member, trusted or privileged_member"
+        text = "invalid tier: want member, trusted or privileged"
         api = await self.serving({OP_ADOPT: Accept(objects=[frame_error(text)])})
         with self.assertRaises(RemoteError) as caught:
             await api.adopt("somebody", tier="admin")
@@ -2075,7 +2074,7 @@ class LiveUserTest(live_support.LiveCase):
             # locally proves the whole nested graph re-encoded byte-exactly.
             self.assertEqual(object_id(info.contract), info.contract_id)
             # A membership carries exactly one tier permit (astral-go
-            # `12592999`, `ContractTier`).
+            # `951d5dbd`, `ContractTier`).
             permits = info.contract.contract.permits
             self.assertEqual(len(permits), 1)
             self.assertIn(permits[0].action, TIER_ACTIONS)
@@ -2248,18 +2247,22 @@ class CitationTest(unittest.TestCase):
     """astrald's SwarmState chain tip (pull request #774): where `user.join` takes
     its `tier`. The pin predates it."""
 
+    TIER_REV = "da2d816a"
+    """The astrald revision that renames the top tier `privileged`: where the
+    tier refusal reads as this SDK names it."""
+
     def test_the_tier_is_an_argument_astrald_declares(self):
         """`User.join` sends `tier` because the op's argument struct at the
-        chain's tip declares it, and the node's refusal text is the tip's."""
+        chain's tip declares it, and the node's refusal text is `TIER_REV`'s."""
         try:
             op = reference.read(reference.ASTRALD, "mod/user/src/op_join.go", self.TIP_REV)
-            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.TIP_REV)
+            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.TIER_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         found = re.search(r"type opJoinArgs struct \{(.*?)\n\}", op, re.S)
         self.assertIsNotNone(found)
         self.assertIn("Tier string", re.sub(r"[ \t]+", " ", found.group(1)))
-        self.assertIn("invalid tier: want member, trusted or privileged_member", errors)
+        self.assertIn("invalid tier: want member, trusted or privileged", errors)
 
     ADOPT_REV = "2a42b5ab"
     """The astrald revision whose `user.adopt` and `user.introduce` are the
