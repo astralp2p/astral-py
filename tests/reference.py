@@ -34,6 +34,10 @@ drops their permit lists, and moving the pins past that revision ends it.
 `Contract.signable_text` is the third: `test_api_auth.ContractTextGoVectorTest`
 reads it at astral-go `951d5dbd`, whose `SignableText` is the line astrald
 `da2d816a` checks, and moving the astral-go pin to that revision ends it.
+`Apphost.register`'s account of astral-go's registrant nonce is the fourth:
+`test_api_apphost.RegisterCitationTest` reads it at astral-go main `91d12dae`,
+where the client draws a new nonce once a call receives its token, and moving
+the astral-go pin to that revision ends it.
 `rev` also stays because a claim named in prose
 and never read is prose no test can check, which is how `api/apphost.py` once
 carried a security note that had stopped being true.
