@@ -987,6 +987,45 @@ class RegisterTest(ApphostCase):
         self.assertEqual(len({a, b, c, d}), 4)
 
     @bounded()
+    async def test_a_token_retires_only_the_nonce_its_call_presented(self):
+        """Two calls in flight present one nonce. The first token draws a new
+        nonce, and a call made then presents it and is refused, so it keeps
+        it. The second token arrives after that and leaves it, so the next
+        call re-attaches to the refused call's registration. astral-go's
+        `retireNonce` keeps a nonce drawn since the same way
+        (`api/apphost/client/client.go:64-76` at `91d12dae`)."""
+        first, second = asyncio.Event(), asyncio.Event()
+
+        def token_once(event: asyncio.Event):  # type: ignore[no-untyped-def]
+            async def handler(conn, query) -> None:  # type: ignore[no-untyped-def]
+                await event.wait()
+                await read_one_then(TOKEN_FRAME)(conn, query)
+
+            return handler
+
+        route = in_turn(
+            token_once(first),
+            token_once(second),
+            read_one_then(error_frame("registration declined")),
+            read_one_then(TOKEN_FRAME),
+        )
+        async with MockApphost(routes={OP_REGISTER: route}) as mock:
+            api = (await self.client(mock)).apphost
+            in_flight = [asyncio.create_task(api.register(name=n)) for n in ("a", "b")]
+            self.assertTrue(await until(lambda: len(mock.queries) == 2))
+            first.set()
+            await asyncio.wait(in_flight, return_when=asyncio.FIRST_COMPLETED)
+            with self.assertRaises(RemoteError):
+                await api.register(name="c")
+            second.set()
+            await asyncio.gather(*in_flight)
+            await api.register(name="c")
+            a, b, c, c_again = (self.registrant_nonce(q.query) for q in mock.queries)
+        self.assertEqual(a, b)
+        self.assertNotEqual(c, a)
+        self.assertEqual(c_again, c)
+
+    @bounded()
     async def test_a_refused_registration_is_a_remote_error(self):
         """The node accepts before it refuses, so a refusal is an
         `error_message` in the stream, not `query_rejected_msg`."""
@@ -1700,6 +1739,19 @@ class RegisterCitationTest(unittest.TestCase):
              "nonce, and an app calls again with the client it called with."),
             (reference.ASTRAL_GO, go, "api/apphost/client/client.go", 38,
              "registrant: rand.Text()"),
+            # astral-go main draws a new nonce once a token arrives, and keeps
+            # one drawn since.
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/register.go", 38,
+             "Once a token arrives the client draws a new nonce, so one client"),
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/register.go", 41,
+             "registering apps at the same time takes a client each."),
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/register.go", 76,
+             "client.retireNonce(nonce)"),
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/client.go", 64,
+             "// retireNonce draws a new registrant nonce once the registration that nonce"),
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/client.go", 73,
+             "if client.registrant == nonce {"),
+            (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/client.go", 76, "}"),
             (reference.ASTRALD, None, "core/query_log.go", 12,
              'var secretArgs = map[string]bool{"token": true, "passphrase": true}'),
             (reference.ASTRALD, "411e9fce", "core/query_log.go", 14,

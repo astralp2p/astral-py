@@ -178,7 +178,7 @@ from __future__ import annotations
 import asyncio
 import datetime as _dt
 import secrets
-from typing import Any, Final, Iterable, Sequence
+from typing import Any, Final, Sequence
 
 from .. import querystring
 from ..client import Client
@@ -209,7 +209,6 @@ from ..session import (
 from ..spec import Primitive, Ptr, Spec
 from ..stream import Stream
 from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
-from .auth import Permit
 from .base import ModuleClient
 
 __all__ = [
@@ -408,43 +407,6 @@ def _duration(value: Duration | int | _dt.timedelta | None) -> Duration | None:
     return Duration(int(value))
 
 
-def _permit_list(
-    values: Iterable[Permit | str] | None, key: str, op: str
-) -> list[Permit | None]:
-    """A permit list of a request object: whole `mod.auth.permit`s.
-
-    `None` is the empty list. A `Permit` is sent as given, constraints and all;
-    a `str` names an action and becomes `Permit(action=...)` with no
-    constraints. A bare `str`, `bytes` or `Permit` is refused rather than read
-    as a list, and so is an entry of any other type. An action is a `string8`
-    in `mod.auth.permit`, so an empty one or one over 255 UTF-8 bytes raises
-    `BadArgument` before a query leaves.
-    """
-    if values is None:
-        return []
-    if isinstance(values, (str, bytes, Permit)):
-        raise BadArgumentType(
-            f"{op}: {key} expects a list of permits, got {type(values).__name__}"
-        )
-    permits: list[Permit | None] = []
-    for value in values:
-        if isinstance(value, str):
-            value = Permit(action=value)
-        elif not isinstance(value, Permit):
-            raise BadArgumentType(
-                f"{op}: {key} expects Permit or action-name entries, got "
-                f"{type(value).__name__}"
-            )
-        size = len(value.action.encode("utf-8"))
-        if not size or size > _STRING8_MAX:
-            raise BadArgument(
-                f"{op}: {key} entry names an action of {size} bytes; an action "
-                f"is a string8 of 1 to {_STRING8_MAX}"
-            )
-        permits.append(value)
-    return permits
-
-
 def _app_name(value: str | None, op: str = OP_REGISTER) -> str | None:
     """`RegisterRequest.name`: a `string8`, so a name over 255 UTF-8 bytes
     cannot be encoded and is refused here with the op named."""
@@ -504,7 +466,7 @@ class Apphost(ModuleClient):
         # filed only when it presents the same nonce, and an app calls again
         # with the client it called with, as astral-go's client does
         # (`api/apphost/client/client.go:18-23,38` at `8bfa2352`). `register`
-        # draws the next one once a token arrives.
+        # draws the next one once a token arrives for this one.
         self._registrant = secrets.token_hex(16)
 
     # --- read-only ---
@@ -631,8 +593,10 @@ class Apphost(ModuleClient):
         registration still open under it, whatever that call asks for. Once a
         token arrives the module client draws a new nonce, so one module client
         registers several apps one after another, each with a registration of
-        its own; astral-go's client keeps its nonce and registers one app per
-        client. Two calls in flight at once present one nonce and re-attach to
+        its own. A token retires only the nonce its call presented, and a nonce
+        drawn since stays. astral-go's client does both from `91d12dae` on
+        (`api/apphost/client/register.go:38-41,76` and `client.go:64-76`
+        there). Two calls in flight at once present one nonce and re-attach to
         one registration, so registering apps at the same time takes an
         `Apphost(client)` each, which draws a nonce of its own. The `nonce`
         query keyword is the query's correlator, not this nonce. The nonce is a
@@ -662,9 +626,8 @@ class Apphost(ModuleClient):
             vfs=_switch(vfs, "vfs"),
             evaluator=_switch(evaluator, "evaluator"),
         )
-        qs = querystring.build(
-            OP_REGISTER, _encode(_REGISTRANT, {"nonce": self._registrant})
-        )
+        nonce = self._registrant
+        qs = querystring.build(OP_REGISTER, _encode(_REGISTRANT, {"nonce": nonce}))
         answers = await self._c.call_with(qs, req, expect=1, **kw)
         if not answers:
             raise ProtocolError(
@@ -672,8 +635,10 @@ class Apphost(ModuleClient):
             )
         token = self._expect(answers[0], AccessToken, OP_REGISTER)
         # The registration this nonce filed has delivered its token, so the
-        # next call is another app and must not re-attach to it.
-        self._registrant = secrets.token_hex(16)
+        # next call is another app and must not re-attach to it. A nonce that a
+        # call in flight beside this one has drawn since is not this one's.
+        if self._registrant == nonce:
+            self._registrant = secrets.token_hex(16)
         return token
 
     # --- object holds ---

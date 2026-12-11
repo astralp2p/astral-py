@@ -14,7 +14,7 @@ and channel lines wait for the steps that own them.
 from __future__ import annotations
 
 import unittest
-from typing import Any, Callable
+from typing import Any, Callable, Final
 
 from astral import types as T
 from astral.errors import (
@@ -59,6 +59,22 @@ DESIGN_DIVERGENCES: dict[str, str] = {
     ),
 }
 
+# An aspect of a corpus vector that astral-go itself no longer produces, and
+# why. The corpus records astral-go as it stood when the vector was derived,
+# and the SDK follows astral-go as it stands now. Each is an expected failure,
+# so a return to the recorded bytes fails the suite, and the corpus stays as
+# recorded.
+_SIZED_ZERO_HASH: Final = (
+    "design 11.18: the vector records astral-go 5c18d9c, whose IsZero ignored "
+    "Size, so Size=99 with a zero hash wrote 40 zero bytes and marshalled to "
+    '"". astral-go 8ed1f91 and the pin 1ec701ca write Size||Hash and marshal '
+    "the data1 text; the SDK does the same (test_objectid.ZeroHashTests)."
+)
+SUPERSEDED_ASPECTS: dict[tuple[str, str], str] = {
+    ("object_id.size99_zerohash", "json_emit"): _SIZED_ZERO_HASH,
+    ("object_id.size99_zerohash", "text_parse"): _SIZED_ZERO_HASH,
+}
+
 
 # --- aspect implementations -----------------------------------------------
 
@@ -80,8 +96,8 @@ def _value(vector: Vector, codec: Codec) -> Any:
     """The value the vector describes.
 
     The text form is preferred as the source of truth because one vector's
-    payload is deliberately lossy: `object_id.size99_zerohash` encodes to 40 zero
-    bytes, so its Size survives only in its text form.
+    payload is lossy: `object_id.size99_zerohash` records 40 zero bytes, as
+    astral-go `5c18d9c` wrote them, so its Size survives only in its text form.
     """
     if vector.has("text") and not vector.text_is_line and codec.from_text is not None:
         return codec.from_text(vector.text)
@@ -225,6 +241,10 @@ def _install() -> None:
                 _r(case, _v)
 
             method.__doc__ = f"{vector.id} [{aspect}] {vector.description}"
+            superseded = SUPERSEDED_ASPECTS.get((vector.id, aspect))
+            if superseded is not None:
+                method.__doc__ += f" -- expected to fail: {superseded}"
+                method = unittest.expectedFailure(method)
             setattr(VectorTests, f"test_{vector.slug}__{aspect}", method)
 
     for vector in negative_vectors():
@@ -270,6 +290,15 @@ class CorpusIntegrityTests(unittest.TestCase):
                 name = f"test_{vector.slug}__{aspect}"
                 with self.subTest(name):
                     self.assertTrue(hasattr(VectorTests, name))
+
+    def test_every_superseded_aspect_is_a_generated_expected_failure(self) -> None:
+        by_id = {v.id: v for v in vectors()}
+        for vector_id, aspect in SUPERSEDED_ASPECTS:
+            with self.subTest(vector=vector_id, aspect=aspect):
+                vector = by_id[vector_id]
+                self.assertIn(aspect, _aspects_of(vector))
+                method = getattr(VectorTests, f"test_{vector.slug}__{aspect}")
+                self.assertTrue(getattr(method, "__unittest_expecting_failure__", False))
 
     def test_every_framing_vector_has_a_payload_source(self) -> None:
         for vector in vectors():
