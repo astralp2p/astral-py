@@ -198,6 +198,7 @@ __all__ = [
     "Auth",
     "AuthorizerAssignment",
     "Contract",
+    "MAX_CONTRACT_TEXT_LEN",
     "OP_LIST_AUTHORIZERS",
     "OP_REMOVE_AUTHORIZER",
     "OP_SET_AUTHORIZER",
@@ -210,6 +211,12 @@ OP_LIST_AUTHORIZERS: Final = "auth.list_authorizers"
 OP_REMOVE_AUTHORIZER: Final = "auth.remove_authorizer"
 OP_SET_AUTHORIZER: Final = "auth.set_authorizer"
 OP_SIGN_CONTRACT: Final = "auth.sign_contract"
+
+MAX_CONTRACT_TEXT_LEN: Final = 240 - 23
+"""The longest `Contract.signable_text`, in bytes. A text signer such as a
+Coldcard signs at most 240 bytes, and the commitment prefix `[<20 base64
+characters>] ` takes 23 of them. astral-go's `MaxContractTextLen`
+(`api/auth/contract.go:100-103` at `fc81f7b2`)."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -385,26 +392,40 @@ class Contract:
     def signable_text(self) -> str:
         """The one line a text signature covers. astral-go's `SignableText`.
 
-        Reproduced verbatim from `api/auth/contract.go`, including the
-        parenthesised permit count and the space-separated timestamp, because a
-        signature is over the bytes of this string and a difference of one
-        character is a signature that never verifies:
+        Ported from `api/auth/contract.go:100-270` at astral-go `fc81f7b2`.
+        astrald `84d76155` requires astral-go `14e6118d`, whose
+        `api/auth/contract.go` and `api/user/membership.go` are the same, so
+        this is the line the node checks. A signature is over the bytes of
+        this string, and a difference of one character is a signature that
+        never verifies:
 
-            <issuer> grants <subject> permits (<n>) until <YYYY-MM-DD HH:MM:SS>
+            <issuer> grants <subject> <actions> depth <d> until <YYYY-MM-DD HH:MM:SS>
+
+        `<actions>` lists the distinct permit actions in permit order, comma
+        separated. A tier action shows its tier word: `member`, `trusted` or
+        `privileged_member` (astral-go's `PermitWord`,
+        `api/user/membership.go:28-30` there). Another action
+        `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]` shows
+        as `<module>.<name>`. Any other action is counted and not named. When
+        the line has no room for every action, or an action has no name, the
+        list ends with `+<n>`, the number of actions not shown. A contract
+        without permits shows `none`. `<d>` is the largest `delegation`.
+        Constraints and `request_id` are not shown. A text signer puts a
+        commitment in front of the line, the first 15 bytes of
+        `signable_hash` in base64 (`signableLine` in astral-go's
+        `api/auth/contract_text_test.go`), and the commitment binds them.
+        The line is at most `MAX_CONTRACT_TEXT_LEN` bytes.
 
         An absent identity renders as 66 zeros, which is what Go's
         `(*Identity).String()` returns for a nil receiver. The timestamp is UTC
         and truncated to the second. A contract decoded from binary renders the
         instant its eight bytes encode, which for a Go zero time is
         `1754-08-30 22:43:41` rather than year 1 -- see the module docstring.
+        `test_api_auth.ContractTextGoVectorTest` checks the line against
+        astral-go's own output.
         """
-        moment = self.expires_at.datetime
-        return (
-            f"{_identity_text(self.issuer)} grants {_identity_text(self.subject)} "
-            f"permits ({len(self.permits)}) until "
-            f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d} "
-            f"{moment.hour:02d}:{moment.minute:02d}:{moment.second:02d}"
-        )
+        words, hidden, depth = _summarize(self.permits)
+        return _contract_text(self, words, hidden, depth)
 
 
 @record("mod.auth.signed_contract")
@@ -632,6 +653,132 @@ def _identity_text(value: Identity | None) -> str:
     distinguish them either.
     """
     return Identity.ANYONE.text() if value is None else value.text()
+
+
+_MAX_PERMIT_WORD_LEN: Final = 17
+"""The longest tier word, `privileged_member`. astral-go's `MaxPermitWordLen`."""
+
+_PERMIT_WORDS: Final[dict[str, str]] = {
+    "mod.user.member_action": "member",
+    "mod.user.trusted_action": "trusted",
+    "mod.user.privileged_member_action": "privileged_member",
+}
+"""The `PermitWord` of each tier action.
+
+astral-go declares the word on the action type (`api/user/membership.go:28-30`
+at `fc81f7b2`) and finds it through its type registry. This SDK declares no
+tier action type, so the words are a table.
+"""
+
+_WORD_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz_")
+_PART_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
+
+
+def _valid_permit_word(word: str) -> bool:
+    """Whether a tier word may name its action: 1 to 17 characters in
+    `[a-z_]`. astral-go's `validPermitWord`."""
+    return 0 < len(word) <= _MAX_PERMIT_WORD_LEN and all(c in _WORD_CHARS for c in word)
+
+
+def _action_word(action: str) -> str | None:
+    """How a contract's signable text names `action`. astral-go's `actionWord`.
+
+    The tier word of a tier action, else `<module>.<name>` for an action
+    `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]`, else
+    `None`: the text counts that action and does not name it. A word holds no
+    `.` and a shortened type holds one, so the two never read alike, and
+    neither can hold the line's separators.
+    """
+    word = _PERMIT_WORDS.get(action)
+    if word is not None and _valid_permit_word(word):
+        return word
+    if not action.startswith("mod."):
+        return None
+    rest = action[len("mod.") :]
+    if not rest.endswith("_action"):
+        return None
+    module, dot, name = rest[: -len("_action")].partition(".")
+    if not dot or not _action_part(module) or not _action_part(name):
+        return None
+    return f"{module}.{name}"
+
+
+def _action_part(part: str) -> bool:
+    """A nonempty string in `[a-z0-9_]`. astral-go's `actionPart`."""
+    return bool(part) and all(c in _PART_CHARS for c in part)
+
+
+def _summarize(permits: Sequence[Permit | None]) -> tuple[list[str], int, int]:
+    """What the signable text shows of `permits`. astral-go's `summarize`.
+
+    The name of each distinct action that has one, in permit order; the
+    number of distinct actions without one; and the largest delegation. An
+    absent permit is skipped.
+    """
+    words: list[str] = []
+    hidden = depth = 0
+    seen: set[str] = set()
+    for permit in permits:
+        if permit is None:
+            continue
+        depth = max(depth, permit.delegation)
+        if permit.action in seen:
+            continue
+        seen.add(permit.action)
+        word = _action_word(permit.action)
+        if word is None:
+            hidden += 1
+        else:
+            words.append(word)
+    return words, hidden, depth
+
+
+def _contract_text(contract: Contract, words: list[str], hidden: int, depth: int) -> str:
+    """The signable text of `contract` with its permits summarized as given.
+    astral-go's `contractText`, which takes the summary apart from the contract
+    so a test can render the worst case without building its permits."""
+    moment = contract.expires_at.datetime
+    head = f"{_identity_text(contract.issuer)} grants {_identity_text(contract.subject)} "
+    tail = (
+        f" depth {depth} until "
+        f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d} "
+        f"{moment.hour:02d}:{moment.minute:02d}:{moment.second:02d}"
+    )
+    budget = MAX_CONTRACT_TEXT_LEN - len(head) - len(tail)
+    return head + _action_list(words, hidden, budget) + tail
+
+
+def _action_list(words: list[str], hidden: int, budget: int) -> str:
+    """The longest prefix of `words` that fits in `budget` characters with the
+    `+<n>` count of the actions left out. astral-go's `actionList`.
+
+    Go sums the two counts in a `uint64`, and an int does not wrap. The sums
+    agree for every contract: a slice carries a `uint32` count, so a contract
+    has fewer than 2**32 permits.
+    """
+    if not words and hidden == 0:
+        return "none"
+    total = len(words) + hidden
+    shown = used = 0
+    for word in words:
+        after = used + len(word) + (1 if shown else 0)  # the comma before word
+        if after + _overflow_len(shown + 1, total) > budget:
+            break
+        shown, used = shown + 1, after
+    text = ",".join(words[:shown])
+    left = total - shown
+    if left:
+        text += ("," if shown else "") + f"+{left}"
+    return text
+
+
+def _overflow_len(shown: int, total: int) -> int:
+    """The length of the `,+<n>` or `+<n>` a list of `shown` words out of
+    `total` actions ends with, or 0 when every action is shown."""
+    left = total - shown
+    if left == 0:
+        return 0
+    return 1 + len(str(left)) + (1 if shown else 0)
 
 
 AUTH_TYPES: Final[Sequence[type]] = (

@@ -23,10 +23,10 @@ older one.
 `1ec701ca`, the revisions the package was last read at in full; only the claims
 that name `411e9fce` or an interim revision are read there. A citation read at
 a pin is a claim about that pin, not about the tip, and moving the pins is a
-re-read of the whole package. `astral.api.auth.Contract.signable_text` is
-the known gap: it reproduces the one-line form of astral-go `1ec701ca`, and
-`cb72c2ce` writes another (`SignableText` in `api/auth/contract.go` there), so
-a text signature over a contract is not one the tip checks until it is ported.
+re-read of the whole package. `astral.api.auth.Contract.signable_text` is read
+at astral-go `fc81f7b2`, whose `SignableText` is the line astrald `84d76155`
+checks; `test_api_auth.ContractTextGoVectorTest` holds it to astral-go's own
+output (`tests/vectors/contract_text.json`).
 
 **The removed admission model has no client here** (design 11.14). astrald
 `9d90aaea` replaced node-local grants, the five admission policies and their
