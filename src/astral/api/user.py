@@ -7,11 +7,13 @@ isolated astrald built from `5f17900d`, each verified there, and the argument na
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
 waits for the user, and from astrald `63c94b69` on neither it nor `user.adopt`
 takes a `tier`. `user.adopt` and `user.introduce` returned
-after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. `join` and
-`adopt` are read from astrald `84d76155`, a later revision of the SwarmState chain:
-`mod/user/src/op_join.go` and `mod/user/src/op_adopt.go` there. `introduce` is
-read from astrald `84f6ad75`, where it exchanges memberships through
-`user.exchange_membership` (`mod/user/src/op_introduce.go` there). The
+after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. `join`,
+`adopt` and `introduce` are read from astrald `84f6ad75`, the pin:
+`mod/user/src/op_join.go`, `mod/user/src/join_verify.go` and
+`mod/user/src/op_adopt.go` there, where a `mod.user.manage_swarm_action`
+holder may issue the Membership of a node its node or manager adopts, and
+`mod/user/src/op_introduce.go`, where `introduce` exchanges memberships through
+`user.exchange_membership`. The
 invitation rule of `join` is from `c767c007` on; `2a42b5ab` admits an
 invitation of any origin.
 `test_adopt_and_introduce_arguments_astrald_declares` reads the arguments of
@@ -610,26 +612,29 @@ class DeriveIdentityResult:
 # Each embeds `auth.Action` by value, so `Nonce` and `ActorID` come first and
 # the payload flattens. They are the strings a `mod.auth.permit` names, not
 # objects any op here exchanges: `Permit.action` matches on the type name.
+# `mod.user.adopt_node_action`, which `adopt` asks, is not declared: the node
+# registers it NodeLocal and lists it as not requestable, so no permit can
+# name it (`mod/user/src/authorize_adopt_node.go` at astrald `84f6ad75`).
 
 
 @record("mod.user.admin_swarm_action")
 class AdminSwarmAction(Action):
     """Permission for the actor to change what the swarm is.
 
-    One action for the writes in this module that name a node: `expel`,
-    `introduce` and `adopt`. `subject` names that node, and `object_id` is
-    carried unused: it named the asset `add_asset` and `remove_asset` added or
-    removed, and the node evaluates neither field yet
-    (`api/user/admin_swarm_action.go` at astral-go `1ec701ca`, the pin this
-    field is read at).
+    One action for the two writes in this module that name a node: `expel` and
+    `introduce`. `subject` names that node, and the node does not evaluate it
+    yet. The node passes the user and every `mod.user.manage_swarm_action`
+    holder other than this node (`astrald/mod/user/src/authorizers.go:60-62`).
+    `adopt` asks `mod.user.adopt_node_action` instead.
 
-    The zero payload is eleven
-    bytes, a nonce and three nil flags, verified against
-    `objects.new?type=mod.user.admin_swarm_action` on astrald `26bb51d5`.
+    Field list read at astral-go `9fb021e` (`api/user/admin_swarm_action.go`
+    there), which astrald `84f6ad75` requires: `auth.Action`'s two fields and
+    `Subject`. astral-go `9cd8cc7` removed the `ObjectID` field, which named the
+    asset of the removed `add_asset` and `remove_asset`. The zero payload is
+    ten bytes, a nonce and two nil flags.
     """
 
     subject: Identity | None = wire("Subject", Ptr("identity"))
-    object_id: ObjectID | None = wire("ObjectID", Ptr("object_id.sha256"))
 
     def apply_constraints(self, constraints: Any) -> bool:
         """astral-go's `ApplyConstraints`: any constraint at all refuses.
@@ -649,8 +654,10 @@ class SeeSwarmAction(Action):
     `list_siblings`, `list_expelled` and `swarm_status`. Carries `auth.Action`'s
     two fields and nothing else, so the zero payload is nine bytes, verified
     against `objects.new?type=mod.user.see_swarm_action` on astrald `26bb51d5`.
-    The user and every swarm sibling hold it implicitly; another identity needs
-    the permit. Constrained as `AdminSwarmAction` is: any constraint refuses.
+    The node passes the user, this node, every `mod.user.manage_swarm_action`
+    holder, every member acting as itself and the manager
+    (`astrald/mod/user/src/authorizers.go:22-25`); another identity needs the
+    permit. Constrained as `AdminSwarmAction` is: any constraint refuses.
     """
 
     def apply_constraints(self, constraints: Any) -> bool:
@@ -780,8 +787,10 @@ class User(ModuleClient):
 
         Answers `no active contract` without an active contract,
         `unknown identity` when `node` does not resolve, `zero identity` for the
-        zero identity, and `not permitted` when the caller holds no
-        `mod.user.admin_swarm_action` permit.
+        zero identity, and `not permitted` when the caller is not authorized
+        for `mod.user.admin_swarm_action`: the user and every
+        `mod.user.manage_swarm_action` holder other than this node are, and
+        another identity needs the permit.
 
         **`node`, not `target`.** The op's wire argument is `identity=`;
         `target` in `**kw` keeps meaning the node this query is routed to,
@@ -831,7 +840,8 @@ class User(ModuleClient):
         identity`) or is the zero identity (`zero identity`), `node` naming
         this node or its user (`ERR_INTRODUCE_SELF`), a caller without
         `mod.user.admin_swarm_action` over `node` or one the user has expelled
-        (`not permitted`; the user holds the action), an active contract past
+        (`not permitted`; the user and every `mod.user.manage_swarm_action`
+        holder other than this node hold the action), an active contract past
         its expiry (`contract expired`), and a `node` the user has expelled
         (`ERR_EXPELLED`). After the checks it answers `route not found` when it
         finds no route to `node`, `node`'s refusal of the exchange, an error
@@ -1002,25 +1012,33 @@ class User(ModuleClient):
         object. **Mutates.**
 
         This node has no active contract. It asks `node`, the carrier, to carry
-        the join with `user.carry_join` as itself, signs the proposal of its
-        membership with its node key, and stays connected while the user
-        answers. The user approves by answering the request, and the node then
-        stores the membership the carrier hands over, sets it as its active
-        contract and answers it. A decline does not end the join: the user may
-        still approve until the request's timeout, one hour after it was filed,
-        and past it the carrier answers `request expired`.
+        the join with `user.carry_join` as itself, reads the carrier's chain
+        and membership, signs the proposal of its membership with its node key,
+        and stays connected while the membership's issuer signs it. The node
+        then stores the membership the carrier hands over, with the carrier's
+        chain when the carrier issued it, sets it as its active contract and
+        answers it. A decline does not end the join: the user may still approve
+        until the request's timeout, one hour after it was filed, and past it
+        the carrier answers `request expired`.
+
+        **Who issues the membership.** The user, who approves by answering the
+        request; or the carrier, with its node key, while a `user.adopt` call
+        of the carrier's node or manager for this node runs on a carrier that
+        holds `mod.user.manage_swarm_action`. The carrier then signs the
+        Membership as its issuer once this node has signed, and no approval is
+        needed (`adopt`). This node signs a Membership from either issuer: one
+        from the carrier must rest on the user through the carrier's chain.
 
         `node` travels under the wire key `node` and is resolved by this node's
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here.
 
-        The op takes no tier. The user approves a Membership, a contract with
-        the one permit `mod.user.member_action`, or declines; a join never
-        asks for a management contract. A join through the same carrier after
-        a dropped call re-attaches to the same request; another carrier files
-        a new one.
+        The op takes no tier. The membership is a contract with the one permit
+        `mod.user.member_action`; a join never asks for a management contract.
+        A join through the same carrier after a dropped call re-attaches to the
+        same request; another carrier files a new one.
 
-        **The answer comes when the user has answered.** `timeout` bounds the
+        **The answer comes when the issuer has signed.** `timeout` bounds the
         whole call (`Client.call_one`) and defaults to the client's
         `query_timeout`, 60 seconds (`QUERY_TIMEOUT`), so a caller that waits
         for the user passes a `timeout` as long as it will wait. A call that ends
@@ -1033,14 +1051,24 @@ class User(ModuleClient):
         claimed` (`ERR_ALREADY_CLAIMED`) when it has an active contract,
         `unknown identity` and `zero identity` for an unusable `node`, `cannot
         join self` (`ERR_JOIN_SELF`) when `node` is this node. The carrier's
-        `user.carry_join` can refuse as well: `not permitted`, `no active
-        contract`, `identity expelled from swarm`, `caller is already a swarm
-        member`, `too many open join requests` and `request expired`. The node itself answers `route not found` when it
-        knows no route to `node`, `identity expelled from swarm` when it holds
-        its own expulsion by the user of the carrier's membership, and `carrier
-        shows no membership of its own`, `membership does not match the join`
-        or `carrier ended the join without a membership` when the carrier's
-        part of the exchange is wrong. Each is a `RemoteError`.
+        `user.carry_join` can refuse as well: `not permitted` when it holds no
+        link to this node, `no active contract`, `identity expelled from
+        swarm`, `too many open join requests` and `request expired`. The node
+        itself answers `route not found` when it knows no route to `node`, and
+        `identity expelled from swarm` when it holds its own expulsion by the
+        swarm's user, the issuer of the root of the carrier's chain. It answers
+        an error that starts with `carrier shows no membership of its own` when
+        the carrier's chain is not Memberships and ManageSwarmAction contracts
+        whose signatures verify, does not rest on one user, or holds no
+        Membership of the carrier. It answers one that starts with `membership
+        does not match the join` when a proposal or the membership handed over
+        is not the one the join asks for: issued by neither the swarm's user nor
+        the carrier (`issued by <issuer>, want <user> or the carrier`), issued
+        to another node, `not a Membership`, a carrier's Membership the chain
+        does not bear, a proposal that answers no request the carrier sent, or a
+        forged or expired membership. It answers `carrier ended the join
+        without a membership` when the carrier ends without one. Each is a
+        `RemoteError`.
 
         **The invitation.** The op also serves the other side of `adopt`: an
         invitation is a query over a link from the carrier it names, which
@@ -1060,9 +1088,11 @@ class User(ModuleClient):
         App token while the node is unclaimed and a token-less session does
         not. The caller rule is `user.bootstrap`'s.
 
-        Sourced from astrald `84d76155`: `mod/user/src/op_join.go`
-        (`OpJoin`, `admitJoin`, `admitInvitation`), `mod/user/src/join_verify.go`
-        and `mod/user/errors.go`. `test_join_and_adopt_take_no_tier` reads the
+        Sourced from astrald `84f6ad75`, the pin: `mod/user/src/op_join.go`
+        (`OpJoin`, `admitJoin`, `admitInvitation`, `joinThrough`),
+        `mod/user/src/join_verify.go` (`readCarrierLink`, `endChain`, `check`,
+        `sign`, `readMembership`), `mod/user/src/op_carry_join.go`
+        (`OpCarryJoin`) and `mod/user/errors.go`. `test_join_and_adopt_take_no_tier` reads the
         arguments of both ops at astrald `63c94b69`, which drops `tier` and
         the tier refusal.
 
@@ -1081,25 +1111,42 @@ class User(ModuleClient):
         as itself and over a link, to join the swarm through this node
         (`user.join`). `node` then calls `user.carry_join` on this node, which
         files the join request and the proposal of its membership, and `node`
-        signs the proposal. The user approves the request, and the answer is
+        signs the proposal. The membership's issuer signs it, and the answer is
         the membership `node`'s join returns.
 
-        **Who approves.** When the caller is the user, the call is the
-        approval: once `node` has signed the proposal, this node answers the
-        request as the user, if it can sign with the user key. For any other
-        caller, or a node without the key, the request stays open until the
-        user answers it with `user.answer_request` on a node that holds the
-        key, so a caller that waits for that passes a `timeout` as long as it
-        will wait, as for `join`. The op waits while the caller stays
-        connected. A call that ends before the user answers stops the op,
-        which keeps no state, and the next call for `node` re-attaches to the
-        same request. Past the request's timeout, one hour after it was filed,
-        the answer is `request expired`.
+        **Who may call.** The user, this node and its manager: the node asks
+        `mod.user.adopt_node_action` over `node`, which it registers NodeLocal
+        and lists as not requestable, so no contract hands it on and no
+        `mod.user.manage_swarm_action` holder other than this node passes
+        (`AuthorizeAdoptNode` in `mod/user/src/authorize_adopt_node.go`). A
+        holder brings a node in through its own node, where it is the node.
+
+        **Who issues the membership, and who approves.** The caller decides:
+
+        - The user: the user key issues it and the call is the approval. Once
+          `node` has signed the proposal, this node answers the request as the
+          user, if it holds the user key; without the key the request stays
+          open until the user answers it with `user.answer_request` on a node
+          that holds the key.
+        - This node or its manager, on a node that holds
+          `mod.user.manage_swarm_action`: this node issues it, bounded by its
+          own Membership and ManageSwarmAction contract, and signs it with the
+          node key once `node` has signed. No user key signs and no approval is
+          needed.
+        - This node or its manager on any other node: the user key issues it,
+          and the request stays open until the user answers it.
+
+        A caller that waits for the user passes a `timeout` as long as it will
+        wait, as for `join`. The op waits while the caller stays connected. A
+        call that ends before the issuer signs stops the op, which keeps no
+        state, and the next call for `node` re-attaches to the same request.
+        Past the request's timeout, one hour after it was filed, the answer is
+        `request expired`.
 
         `node` travels under the wire key `node`, resolved by this node's
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here, because the resolver reads it as the zero
-        identity. The op takes no tier: the user approves a Membership, as for
+        identity. The op takes no tier: the membership is a Membership, as for
         `join`.
 
         The node accepts, then refuses in this order: a query of the network
@@ -1107,8 +1154,9 @@ class User(ModuleClient):
         (`ERR_NO_ACTIVE_CONTRACT`), a `node` that does not resolve (`unknown
         identity`) or is the zero identity (`zero identity`), `node` naming
         this node (`ERR_JOIN_SELF`), a caller without
-        `mod.user.admin_swarm_action` over `node` (`not permitted`; the user
-        holds the action), a `node` this node holds a ban of (`ERR_EXPELLED`),
+        `mod.user.adopt_node_action` over `node` (`not permitted`: a caller
+        other than the user, this node and its manager), a `node` this node
+        holds a ban of (`ERR_EXPELLED`),
         and a `node` whose membership in force SwarmState holds
         (`ERR_NODE_ALREADY_MEMBER`). After the checks it
         answers `route not found` when it finds no route to `node`, and hands
@@ -1120,8 +1168,11 @@ class User(ModuleClient):
         node has filed the request and the proposal, which stay in SwarmState.
         Each is a `RemoteError` whose message is the node's text.
 
-        Sourced from astrald `84d76155`: `mod/user/src/op_adopt.go`
-        (`OpAdopt`, `admitAdopt`, `adopt`, `approveJoin`), `admitInvitation` in
+        Sourced from astrald `84f6ad75`, the pin: `mod/user/src/op_adopt.go`
+        (`OpAdopt`, `admitAdopt`, `adopt`, `approveJoin`),
+        `mod/user/src/authorize_adopt_node.go` (`AuthorizeAdoptNode`,
+        `adoptNodeAuthorizer`), `approveAsIssuer` in
+        `mod/user/src/answer_join_issuer.go`, `admitInvitation` in
         `mod/user/src/op_join.go`, `mod/user/src/join_verify.go` and
         `mod/user/errors.go`.
 

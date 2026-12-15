@@ -944,20 +944,45 @@ class BlueprintParityTest(unittest.TestCase):
             with self.subTest(type=kind.ASTRAL_TYPE):
                 names = [f.wire_name for f in kind.FIELDS]
                 self.assertEqual(names[:2], ["Nonce", "ActorID"])
-        self.assertEqual(
-            [f.wire_name for f in AdminSwarmAction.FIELDS][2:], ["Subject", "ObjectID"]
-        )
+        self.assertEqual([f.wire_name for f in AdminSwarmAction.FIELDS][2:], ["Subject"])
         self.assertEqual([f.wire_name for f in SeeSwarmAction.FIELDS][2:], [])
 
+    ADMIN_SWARM_GO_REV = "9fb021e"
+    """The astral-go revision astrald `84f6ad75` requires, where
+    `AdminSwarmAction` carries `Subject` alone (astral-go `9cd8cc7` removed
+    `ObjectID`)."""
+
+    def test_admin_swarm_action_declares_astral_go_s_fields(self):
+        """The own fields of `AdminSwarmAction` are the Go struct's at
+        `ADMIN_SWARM_GO_REV`, after the embedded `auth.Action`."""
+        try:
+            source = reference.read(
+                reference.ASTRAL_GO, "api/user/admin_swarm_action.go", self.ADMIN_SWARM_GO_REV
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        found = re.search(r"type AdminSwarmAction struct \{(.*?)\n\}", source, re.S)
+        self.assertIsNotNone(found)
+        go_fields = [
+            line.split()[0]
+            for line in found.group(1).splitlines()
+            if line.strip() and not line.strip().startswith("//")
+        ]
+        self.assertEqual(go_fields[0], "auth.Action")
+        self.assertEqual(go_fields[1:], [f.wire_name for f in AdminSwarmAction.FIELDS][2:])
+
     def test_the_swarm_action_zero_values_are_the_node_s_bytes(self):
-        """`objects.new` on astrald `26bb51d5`: a nonce and one nil flag per
-        pointer, in binary, and the promoted keys in JSON."""
+        """A nonce and one nil flag per pointer, in binary, and the promoted
+        keys in JSON. `SeeSwarmAction`'s are `objects.new` on astrald
+        `26bb51d5`; `AdminSwarmAction`'s are astral-go `9fb021e`'s
+        `astral.Objectify(&user.AdminSwarmAction{})` and `json.Marshal` of
+        it, the struct astrald `84f6ad75` builds on."""
         node_binary = {
-            AdminSwarmAction: "0000000000000000000000",
+            AdminSwarmAction: "00000000000000000000",
             SeeSwarmAction: "000000000000000000",
         }
         node_json = {
-            AdminSwarmAction: '{"Nonce":"0","ActorID":null,"Subject":null,"ObjectID":null}',
+            AdminSwarmAction: '{"Nonce":"0","ActorID":null,"Subject":null}',
             SeeSwarmAction: '{"Nonce":"0","ActorID":null}',
         }
         for kind, hex_payload in node_binary.items():
@@ -2351,6 +2376,61 @@ class CitationTest(unittest.TestCase):
         self.assertNotIn("presentMembership", introduce)
         self.assertIn("func (mod *Module) OpExchangeMembership(", exchange)
         self.assertIn("func (mod *Module) admitCallerMembership(", exchange)
+
+    def test_join_and_adopt_say_what_the_pin_does(self):
+        """`User.adopt` and `User.join` say what the pin does: `user.adopt`
+        asks the NodeLocal `AdoptNodeAction`, which passes the user, this node
+        and its manager, and a node or manager call on a ManageSwarm holder
+        signs the Membership with the node key; the carrier no longer sends
+        `caller is already a swarm member`, and the joiner checks the
+        carrier's chain with the texts `User.join` names."""
+        try:
+            adopt = reference.read(reference.ASTRALD, "mod/user/src/op_adopt.go")
+            authorizer = reference.read(
+                reference.ASTRALD, "mod/user/src/authorize_adopt_node.go"
+            )
+            carry = reference.read(reference.ASTRALD, "mod/user/src/op_carry_join.go")
+            verify = reference.read(reference.ASTRALD, "mod/user/src/join_verify.go")
+            errors = reference.read(reference.ASTRALD, "mod/user/errors.go")
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        for needle in (
+            "&user.AdoptNodeAction{Action: auth.NewAction(q.Caller()), Subject: nodeID}",
+            "mod.isNodeOrManager(caller) && mod.Holds(self, manageSwarmAction)",
+            "mod.approveAsIssuer(ctx, target)",
+            "mod.approveJoin(ctx, userID, target)",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, adopt)
+        self.assertNotIn("AdminSwarmAction", adopt)
+        self.assertIn("(mod.authorizeUser(actor) || mod.isNodeOrManager(actor))", authorizer)
+        self.assertIn("authmod.NodeLocal(", authorizer)
+        self.assertNotIn("ErrAlreadyMember", carry)
+        self.assertNotIn("caller is already a swarm member", errors)
+        for text in (
+            "carrier shows no membership of its own",
+            "membership does not match the join",
+            "carrier ended the join without a membership",
+            "too many open join requests",
+            "request expired",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(f'errors.New("{text}")', errors)
+        for needle in (
+            '"%w: issued by %v, want %v or the carrier"',
+            '"%w: not a Membership"',
+            '"%w: the proposal answers no request the carrier sent"',
+            "return user.ErrExpelled",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, verify)
+
+        join_doc = User.join.__doc__ or ""
+        adopt_doc = User.adopt.__doc__ or ""
+        self.assertNotIn("caller is already a swarm member", join_doc)
+        self.assertNotIn("84d76155", join_doc + adopt_doc)
+        self.assertNotIn("admin_swarm_action", adopt_doc)
+        self.assertIn("mod.user.adopt_node_action", adopt_doc)
 
     def test_the_module_cites_no_line_this_test_does_not_check(self):
         """A citation the suite does not read is a citation nobody re-reads."""

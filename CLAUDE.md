@@ -34,24 +34,29 @@ output (`tests/vectors/contract_text.json`).
 
 **The removed admission model has no client here** (design 11.14). astrald
 `9d90aaea` replaced node-local grants, the five admission policies and their
-delegates, `user.adopt` and the membership ops with SwarmState. The pins still
-carry those ops; this SDK declares none of their ops, types or setters, and
+delegates, `user.adopt` and the membership ops with SwarmState. The astral-go
+pin still declares their clients and types, and the astrald pin serves none of
+those ops; this SDK declares none of their ops, types or setters, and
 `sys.register_manager` always sends `Policies` empty. The same holds for the
 two user ops the chain deleted after that: `user.accept_contract` and
 `user.new_node_contract` (astrald `089386f2`).
-`User.join` sends `node` alone and answers after the user has; astrald
-`63c94b69` dropped the `tier` argument and the tiers, so a join asks for a
-Membership. `user.adopt` and `user.introduce` are the two exceptions, since
-decisions D124 and D125 (2026-12-10). `User.adopt` is the inviting side of the
-join, sent as `join` is (`node`) to the member that carries it. `User.introduce(node)` makes
-this node and `node` exchange memberships in one query this node makes
-(`user.exchange_membership`) and answers once this node counts `node` as a
-member; it pushes no contract. `adopt` is read from astrald `84d76155`
-(`mod/user/src/op_adopt.go`), `introduce` from astrald `84f6ad75`
-(`mod/user/src/op_introduce.go`). `Info.user` is the swarm user, read at
-astral-go `9fb021e`; `Info.user_id` returns it, not the contract's issuer. The pin's `user.adopt` took `identity=` and pushed a
-contract, and the pin's `user.introduce` pushed the active contract, which this
-SDK does not drive.
+`User.join` sends `node` alone and answers once the membership's issuer has
+signed; astrald `63c94b69` dropped the `tier` argument and the tiers, so a join
+asks for a Membership. `user.adopt` and `user.introduce` are the two
+exceptions, since decisions D124 and D125 (2026-12-10). `User.adopt` is the
+inviting side of the join, sent as `join` is (`node`) to the member that
+carries it. The node asks `mod.user.adopt_node_action`, which passes the user,
+this node and its manager and no contract hands on; a call of the node or its
+manager on a `mod.user.manage_swarm_action` holder gets a Membership the node
+key issues, with no approval, and any other call one the user key issues.
+`User.introduce(node)` makes this node and `node` exchange memberships in one
+query this node makes (`user.exchange_membership`) and answers once this node
+counts `node` as a member; it pushes no contract. `join`, `adopt` and
+`introduce` are read at the astrald pin `84f6ad75` (`mod/user/src/op_join.go`,
+`join_verify.go`, `op_adopt.go`, `authorize_adopt_node.go` and
+`op_introduce.go`), where they are the SwarmState ops this SDK drives.
+`Info.user` is the swarm user, read at astral-go `9fb021e`; `Info.user_id`
+returns it, not the contract's issuer.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald
@@ -62,33 +67,42 @@ read by `test_api_objects.CitationTest` like every other claim.
 `mod.sys.register_manager_request` and `mod.sys.policy_binding` were the last
 exception; since the bump onto `4a3e111c`, `test_api_sys.CitationTest` reads
 their names and fields at the pin beside astral-go's own output.
-**`mod.auth.contract` and `mod.user.expulsion` are read ahead of the pins.**
-On astral-go's `astrald-interim` line, `91639546` appends
+**`mod.auth.contract` and `mod.user.expulsion` are read ahead of the astral-go
+pin.** On astral-go's `astrald-interim` line, `91639546` appends
 `RequestID *astral.ObjectID` to `auth.Contract` after `ExpiresAt`, in the place
 and with the encoding astral-go main gives it, and `a338ea87` appends the same
-field to `user.Expulsion` after `ExpelledAt`. A contract or an expulsion
-without the field no longer decodes, so one from a node at the astrald pin is
-refused. The evidence is those revisions' output
+field to `user.Expulsion` after `ExpelledAt`. astral-go `9fb021e`, which the
+astrald pin `84f6ad75` requires, carries both fields, so a node at the astrald
+pin writes and reads them; the astral-go pin `1ec701ca` carries neither. A
+contract or an expulsion without the field no longer decodes, so one from a
+node older than the astrald pin is refused. The evidence is those revisions' output
 (`tests/vectors/request_id.json`, which carries astral-go's own golden bytes),
 read by `test_api_auth.RequestIdGoVectorTest` and
 `test_api_user.ExpulsionGoVectorTest`; the fields' citations are read at those
 revisions. The captures of contracts from earlier nodes stay verbatim; the
 tests decode them with the nil flag inserted
-(`test_api_user.with_nil_request_id`). Moving the pins to an astrald and an
-astral-go that carry both fields ends this exception.
-**`mod.apphost.register_request` is read ahead of the pins too.** On the same
-line, astral-go `8bfa2352` drops `GrantPermits` and `ContractPermits`, so the
-request is `Name`, `Vfs` and `Evaluator`, and `apphost.register` presents a
-registrant nonce as its `nonce` argument, one per module client until a call
-receives its token. A node at the astrald pin still reads the permit lists and
-cannot read the request. The evidence is that revision's output
+(`test_api_user.with_nil_request_id`). Moving the astral-go pin to a revision
+that carries both fields ends this exception.
+**`mod.apphost.register_request` is read ahead of the astral-go pin too.** On
+the same line, astral-go `8bfa2352` drops `GrantPermits` and
+`ContractPermits`, so the request is `Name`, `Vfs` and `Evaluator`, and
+`apphost.register` presents a registrant nonce as its `nonce` argument, one per
+module client until a call receives its token. A node at the astrald pin
+`84f6ad75` reads that request (astral-go `9fb021e`); the astral-go pin
+`1ec701ca` still declares the permit lists. The evidence is that revision's output
 (`REGISTER_GO_VECTORS` in
 `tests/test_api_apphost.py`, which holds astral-go's own golden hex), and the
 request's citations are read there (design 11.15). The same revision drops
 `GrantPermits` from `mod.sys.register_manager_request`, which the SDK reads
 there as well (`MANAGER_GO_VECTORS` in `tests/test_api_sys.py`). Moving the
-pins to an astrald and an astral-go without the permit lists ends this
-exception.
+astral-go pin to a revision without the permit lists ends this exception.
+**Known drift against astral-go `9fb021e`, not fixed here.** Four types the
+SDK declares lack fields that astral-go `9fb021e`, and astral-go main before
+it, appends: `services.removed` (`Cause`, a `uint8`), `mod.nodes.link_info`
+(`Age`, `RTT`, `RTTAge`), `nat.hole` (`ActiveBindPort`, `PassiveBindPort`) and
+`nat.punch_signal` (`BindPort`). A node at the astrald pin writes those fields,
+so decoding one of these objects from it fails or misreads. The four are read
+at the astral-go pin `1ec701ca`; aligning them is a separate change.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.

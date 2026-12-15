@@ -2126,8 +2126,11 @@ astral-go `9fb021e` (pull request #236) and astrald `63c94b69` (pull request #81
 merged yet, replace the three membership tiers with one Membership permit,
 `mod.user.member_action`, and two management permits, `mod.user.manage_swarm_action` and
 `mod.user.manage_user_data_action`. `user.join` and `user.adopt` take `node` alone
-(`mod/user/src/op_join.go` and `op_adopt.go` there): the user approves a Membership or
-declines, and the refusal `invalid tier: want member, trusted or privileged` is gone.
+(`mod/user/src/op_join.go` and `op_adopt.go` there): the join asks for a Membership, and the
+refusal `invalid tier: want member, trusted or privileged` is gone. At `63c94b69` the user
+approves the Membership or declines; from astrald `84f6ad75` on, a `user.adopt` call of the
+carrier's node or manager on a carrier that holds `mod.user.manage_swarm_action` gets a
+Membership the carrier's node key issues, with no approval (11.23).
 `user.bootstrap` signs the Membership and the two management contracts.
 
 **Amendment: `join` and `adopt` send `node` alone, and the signable text names the new
@@ -2161,11 +2164,12 @@ permit as `hosted_app`; `tests/vectors/contract_text.json` holds that text as as
 `9fb021e` prints it. `test_api_apphost.HostedAppActionTest` holds the action's bytes and JSON to
 that revision's output and reads its citations there, and the withdrawal's at astrald
 `63c94b69`. The SDK has no client for the withdrawal, as it had none for `withdraw_relay`.
-The apphost census stays at the pin, which carries `withdraw_relay`.
+The apphost census at the pin names `withdraw_hosted_app` (11.23): the pin `84f6ad75` carries
+`mod/apphost/src/op_withdraw_hosted_app.go` and no `op_withdraw_relay.go`.
 
 This supersedes 11.15's statement that registration gives the app its `RelayFor` contract.
-11.12's census, which names `apphost.withdraw_relay`, stays a statement about the pin. The
-other amendments of both stand.
+11.12's census, which names `apphost.withdraw_relay`, was a statement about the old pin
+`6974d9e7`. The other amendments of both stand.
 
 ## 11.22 Sections 11.9 and 11.17 — `user.info` names the swarm user; `user.introduce` exchanges memberships (AMENDED, implemented)
 
@@ -2211,7 +2215,13 @@ unclaimed list names `crypto.register_signer`; the query log redacts `nonce` bes
 `user.mnemonic` and admits the node or the manager (`isNodeOrManager`); `see_swarm_action`
 passes the user, this node, the manager, every member and every
 `mod.user.manage_swarm_action` holder, and `admin_swarm_action` the user and every holder other
-than this node; `user.adopt` asks `mod.user.adopt_node_action`; the manager holds
+than this node; `user.adopt` asks `mod.user.adopt_node_action`, which passes the user, this node
+and its manager, and a call of the node or its manager on a `mod.user.manage_swarm_action`
+holder gets a Membership the node key issues, with no approval; `user.join` checks the
+carrier's chain (`mod/user/src/join_verify.go`) and the carrier no longer answers `caller is
+already a swarm member`; `mod.user.admin_swarm_action` carries `Subject` alone (astral-go
+`9fb021e`, where `9cd8cc7` removed `ObjectID`), so `AdminSwarmAction` declares no `object_id`
+and its zero payload is ten bytes; the manager holds
 `mod.auth.register_signer_action` while the node is unclaimed and
 `mod.auth.admin_manage_apps_action` for a local query; `sys.register_manager` refuses a request
 that names a policy binding; a services discovery shows open offerings to the user and to apps
