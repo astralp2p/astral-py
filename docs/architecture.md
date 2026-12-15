@@ -2119,3 +2119,24 @@ stay.
 
 This supersedes 11.15's statement that astral-go's client keeps its nonce and registers one
 app per client. 11.15's other amendments stand.
+
+## 11.20 Section 11.16 — the join asks for a Membership, not a tier (AMENDED, implemented)
+
+astral-go `9fb021e` (pull request #236) and astrald `63c94b69` (pull request #815), neither
+merged yet, replace the three membership tiers with one Membership permit,
+`mod.user.member_action`, and two management permits, `mod.user.manage_swarm_action` and
+`mod.user.manage_user_data_action`. `user.join` and `user.adopt` take `node` alone
+(`mod/user/src/op_join.go` and `op_adopt.go` there): the user approves a Membership or
+declines, and the refusal `invalid tier: want member, trusted or privileged` is gone.
+`user.bootstrap` signs the Membership and the two management contracts.
+
+**Amendment: `join` and `adopt` send `node` alone, and the signable text names the new
+permits.** `User.join(node)` and `User.adopt(node)` take no `tier`; a `tier` keyword reaches
+`Client.query`, which refuses it before a query leaves. `Contract.signable_text` shows
+`member`, `manage_swarm` and `manage_user_data` for those permits, the words astral-go
+declares, and a former tier action as its shortened type. `tests/vectors/contract_text.json`
+and the contract vectors of `tests/vectors/request_id.json` are astral-go `9fb021e`'s
+output; `test_join_and_adopt_take_no_tier` reads the two ops' argument structs at astrald
+`63c94b69`.
+
+This supersedes 11.16's statement that `join` sends the tier. 11.16's other amendments stand.

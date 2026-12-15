@@ -5,7 +5,8 @@ Tier 2 and the largest module of it: eleven ops and eight wire types. The ops ot
 isolated astrald built from `5f17900d`, each verified there, and the argument names and types were read out of
 `routing.op_spec`. `user.contract` arrived later and is read from the sources at the pin
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
-takes a `tier` and waits for the user. `user.adopt` and `user.introduce` returned
+waits for the user, and from astrald `63c94b69` on neither it nor `user.adopt`
+takes a `tier`. `user.adopt` and `user.introduce` returned
 after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. The three are
 read from astrald `84d76155`, a later revision of the SwarmState chain:
 `mod/user/src/op_join.go`, `mod/user/src/op_adopt.go` and
@@ -147,9 +148,12 @@ derives its Astral key on (`mod/user/module.go:16-18`, `UserKeyPath`), signs
 the claim contract as that user and as itself, stores and indexes the user's
 key, then stores the contract and makes it active
 (`mod/user/src/op_bootstrap.go:124-139`), and answers with an access token it
-issues for the user (`mod/user/src/op_bootstrap.go:79`). The contract is the node's
-privileged membership, valid for `DEFAULT_CONTRACT_VALIDITY`
-(`mod/user/src/op_bootstrap.go:172`). It passes the claim rule of
+issues for the user (`mod/user/src/op_bootstrap.go:79`). The claim is valid for
+`DEFAULT_CONTRACT_VALIDITY` (`mod/user/src/op_bootstrap.go:172`). From astrald
+`63c94b69` on it is three contracts, the node's Membership (one
+`mod.user.member_action` permit) and its `mod.user.manage_swarm_action` and
+`mod.user.manage_user_data_action` contracts, one expiry for all three, and a
+signature that fails on any of them stores nothing. It passes the claim rule of
 `auth.sign_contract` before any signature (`mod/user/src/op_bootstrap.go:177`),
 with the node as the claim's caller whoever called the op
 (`mod/user/src/op_bootstrap.go:69-71`), and a user the rule refuses is
@@ -966,9 +970,7 @@ class User(ModuleClient):
             )
         return self._expect(answers[0], DeriveIdentityResult, OP_DERIVE_IDENTITY)
 
-    async def join(
-        self, node: Identity | str, *, tier: str | None = None, **kw: Any
-    ) -> SignedContract:
+    async def join(self, node: Identity | str, **kw: Any) -> SignedContract:
         """Join the swarm of a user through `node`, a member of it. RR, one
         object. **Mutates.**
 
@@ -985,13 +987,10 @@ class User(ModuleClient):
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here.
 
-        `tier` is the tier asked for, `member` when it is `None`, `trusted` or
-        `privileged`. It travels as the `string8` argument `tier`; the
-        node checks it and answers `invalid tier: want member, trusted or
-        privileged`, so a misspelling reaches the node and is refused
-        there. The user approves a membership of that tier or declines. A join
-        through the same carrier at the same tier after a dropped call
-        re-attaches to the same request; another tier or another carrier files
+        The op takes no tier. The user approves a Membership, a contract with
+        the one permit `mod.user.member_action`, or declines; a join never
+        asks for a management contract. A join through the same carrier after
+        a dropped call re-attaches to the same request; another carrier files
         a new one.
 
         **The answer comes when the user has answered.** `timeout` bounds the
@@ -1006,11 +1005,10 @@ class User(ModuleClient):
         <origin>` for a query of an origin other than local, `node already
         claimed` (`ERR_ALREADY_CLAIMED`) when it has an active contract,
         `unknown identity` and `zero identity` for an unusable `node`, `cannot
-        join self` (`ERR_JOIN_SELF`) when `node` is this node, and the invalid
-        tier above. The carrier's `user.carry_join` can refuse as well: `not
-        permitted`, `no active contract`, `identity expelled from swarm`,
-        `caller is already a swarm member`, `too many open join requests` and
-        `request expired`. The node itself answers `route not found` when it
+        join self` (`ERR_JOIN_SELF`) when `node` is this node. The carrier's
+        `user.carry_join` can refuse as well: `not permitted`, `no active
+        contract`, `identity expelled from swarm`, `caller is already a swarm
+        member`, `too many open join requests` and `request expired`. The node itself answers `route not found` when it
         knows no route to `node`, `identity expelled from swarm` when it holds
         its own expulsion by the user of the carrier's membership, and `carrier
         shows no membership of its own`, `membership does not match the join`
@@ -1037,19 +1035,17 @@ class User(ModuleClient):
 
         Sourced from astrald `84d76155`: `mod/user/src/op_join.go`
         (`OpJoin`, `admitJoin`, `admitInvitation`), `mod/user/src/join_verify.go`
-        and `mod/user/errors.go`. `test_the_tier_is_an_argument_astrald_declares`
-        reads the argument at `411e9fce`, where it arrived, and the tier
-        refusal at `da2d816a`, which renamed the top tier `privileged`.
+        and `mod/user/errors.go`. `test_join_and_adopt_take_no_tier` reads the
+        arguments of both ops at astrald `63c94b69`, which drops `tier` and
+        the tier refusal.
 
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that joins.
         """
-        qs = _node_and_tier(OP_JOIN, node, tier)
+        qs = _node(OP_JOIN, node)
         return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_JOIN)
 
-    async def adopt(
-        self, node: Identity | str, *, tier: str | None = None, **kw: Any
-    ) -> SignedContract:
+    async def adopt(self, node: Identity | str, **kw: Any) -> SignedContract:
         """Bring `node` into the swarm from this node, a member of it. RR, one
         object. **Mutates.**
 
@@ -1069,17 +1065,15 @@ class User(ModuleClient):
         key, so a caller that waits for that passes a `timeout` as long as it
         will wait, as for `join`. The op waits while the caller stays
         connected. A call that ends before the user answers stops the op,
-        which keeps no state, and the next call for `node` at the same tier
-        re-attaches to the same request. Past the request's timeout, one hour
-        after it was filed, the answer is `request expired`.
+        which keeps no state, and the next call for `node` re-attaches to the
+        same request. Past the request's timeout, one hour after it was filed,
+        the answer is `request expired`.
 
         `node` travels under the wire key `node`, resolved by this node's
         directory: an alias, `localnode` or 66 hex characters all reach it. An
         empty name is refused here, because the resolver reads it as the zero
-        identity. `tier` is the tier asked for; it travels as the `string8`
-        argument `tier` as `join`'s does, and is left out when it is `None`, so
-        the node's default, `member`, applies. The node checks the value, so a
-        misspelling reaches it and is refused there.
+        identity. The op takes no tier: the user approves a Membership, as for
+        `join`.
 
         The node accepts, then refuses in this order: a query of the network
         origin (`origin not allowed: network`), a node with no active contract
@@ -1088,9 +1082,8 @@ class User(ModuleClient):
         this node (`ERR_JOIN_SELF`), a caller without
         `mod.user.admin_swarm_action` over `node` (`not permitted`; the user
         holds the action), a `node` this node holds a ban of (`ERR_EXPELLED`),
-        a `node` whose membership in force SwarmState holds
-        (`ERR_NODE_ALREADY_MEMBER`), and a tier that names no tier (`invalid
-        tier: want member, trusted or privileged`). After the checks it
+        and a `node` whose membership in force SwarmState holds
+        (`ERR_NODE_ALREADY_MEMBER`). After the checks it
         answers `route not found` when it finds no route to `node`, and hands
         on what `node` answers to the invitation: `node already claimed`
         (`ERR_ALREADY_CLAIMED`) when `node` holds an active contract, `not
@@ -1108,7 +1101,7 @@ class User(ModuleClient):
         **`node`, not `target`.** `target` in `**kw` keeps meaning the node this
         query is routed to, which is the node that carries the join.
         """
-        qs = _node_and_tier(OP_ADOPT, node, tier)
+        qs = _node(OP_ADOPT, node)
         return self._expect(await self._c.call_one(qs, **kw), SignedContract, OP_ADOPT)
 
 
@@ -1137,14 +1130,9 @@ def _name(value: Identity | str, op: str, key: str) -> str:
     return value
 
 
-def _node_and_tier(op: str, node: Identity | str, tier: str | None) -> str:
-    """The query of `join` and `adopt`: `node` and, when asked for, `tier`."""
-    params: dict[str, Any] = {"node": _name(node, op, "node")}
-    if tier is not None:
-        params["tier"] = tier
-    return querystring.build(
-        op, ModuleClient._encode({"node": _STRING8, "tier": _STRING8}, params)
-    )
+def _node(op: str, node: Identity | str) -> str:
+    """`<op>?node=<name>`, the query string `join` and `adopt` share."""
+    return querystring.build(op, {"node": _param(_STRING8, _name(node, op, "node"))})
 
 
 def _mnemonic(words: str | Sequence[str], op: str) -> String16:

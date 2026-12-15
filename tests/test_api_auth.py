@@ -3,9 +3,9 @@
 Three tiers in one file, and every Tier-A vector in it is bytes the node or
 astral-go wrote rather than bytes this SDK produced, so a round trip cannot
 agree with itself while disagreeing with them. The contract vectors are
-astral-go `951d5dbd`'s, because `furry-bolt` predates `RequestID` and the top
-tier's name, and so are the signable-text vectors, the line astrald `da2d816a`
-checks:
+astral-go `9fb021e`'s, because `furry-bolt` predates `RequestID` and the
+Membership permit, and so are the signable-text vectors, the line astrald
+`63c94b69` checks:
 
 - **Tier A** pins the schema and the two embed rules. The node's own
   `astral.blueprint` for each of the three types is compared field for field
@@ -746,23 +746,23 @@ class SignedContractTest(unittest.TestCase):
 
 class RequestIdGoVectorTest(unittest.TestCase):
     """`mod.auth.contract` and `mod.auth.signed_contract` as astral-go
-    `951d5dbd` writes them, with `RequestID` set and nil.
+    `9fb021e` writes them, with `RequestID` set and nil.
 
     The contract vectors of `vectors/request_id.json` are pure data: a program
-    linked against astral-go `951d5dbd` wrote each value with `WriteTo`,
+    linked against astral-go `9fb021e` wrote each value with `WriteTo`,
     `astral.EncodeBytes` and `json.Marshal` and resolved its ObjectID; its
     `Source` names the values. The two contracts are that revision's own
     golden contracts (`api/user/testdata/swarmstate_vectors.json`): astral-go
-    `91639546`'s golden contracts (`api/auth/contract_test.go`) with the tier
-    action renamed `mod.user.privileged_action`. Each payload must decode,
+    `91639546`'s golden contracts (`api/auth/contract_test.go`) with the
+    Membership permit `mod.user.member_action`. Each payload must decode,
     re-encode to the same bytes and hash to Go's ID, and each JSON form must
     read back to the same payload. The `RequestID` field's own claims are read
     at `91639546`, where it arrived.
     """
 
     GO_REV = "91639546"
-    GOLDEN_GO_REV = "951d5dbd"
-    """Where the golden contracts carry the renamed tier action."""
+    GOLDEN_GO_REV = "9fb021e"
+    """Where the golden contracts carry the Membership permit."""
     REQUEST_ID = ObjectID(size=1234, hash=b"\xab" * 32)
     """`goldenRequestID` of `api/auth/contract_test.go` at `91639546`."""
 
@@ -786,15 +786,15 @@ class RequestIdGoVectorTest(unittest.TestCase):
 
     @staticmethod
     def golden_contract(request_id: ObjectID | None) -> Contract:
-        """`goldenContract` of astral-go `91639546` with its tier action
-        renamed, as astral-go `951d5dbd` holds it: the claim membership of
+        """`goldenContract` of astral-go `91639546` with the Membership
+        permit, as astral-go `9fb021e` holds it: the claim membership of
         secp256k1 G to 2G, expiring 2027-12-08 00:00:00 UTC."""
         return Contract(
             issuer=OTHER,
             subject=Identity.parse(
                 "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
             ),
-            permits=[Permit(action="mod.user.privileged_action")],
+            permits=[Permit(action="mod.user.member_action")],
             expires_at=Time.parse("2027-12-08T00:00:00Z"),
             request_id=request_id,
         )
@@ -884,7 +884,7 @@ class RequestIdGoVectorTest(unittest.TestCase):
 
     def test_the_golden_hex_is_astral_go_s_own(self):
         """The two contract goldens and their IDs are the strings astral-go
-        `951d5dbd` pins in `api/user/testdata/swarmstate_vectors.json`, so this
+        `9fb021e` pins in `api/user/testdata/swarmstate_vectors.json`, so this
         suite and astral-go test one set of bytes."""
         try:
             source = reference.read(
@@ -933,19 +933,19 @@ class RequestIdGoVectorTest(unittest.TestCase):
 
 
 class ContractTextGoVectorTest(unittest.TestCase):
-    """`Contract.signable_text` as astral-go `951d5dbd` renders it.
+    """`Contract.signable_text` as astral-go `9fb021e` renders it.
 
     `vectors/contract_text.json` is pure data: a program linked against
-    astral-go `951d5dbd` and a generator test added to an export of it printed
+    astral-go `9fb021e` and a generator test added to an export of it printed
     `SignableText` for the cases of `api/auth/contract_text_test.go` and for
-    the tier permits, with fixed identities in place of generated ones. Its
-    `Source` names each value. astrald `da2d816a` requires astral-go
-    `951d5dbd`, so the node checks this line. A
+    the permits that declare a word, with fixed identities in place of
+    generated ones. Its `Source` names each value. astrald `63c94b69`
+    requires astral-go `9fb021e`, so the node checks this line. A
     signature is over the bytes of the line, and one character of difference
     is a signature that never verifies, so every text is asserted whole.
     """
 
-    GO_REV = "951d5dbd"
+    GO_REV = "9fb021e"
 
     ACTIONS_AND_DEPTH = {
         "no permits": "none depth 0",
@@ -978,12 +978,13 @@ class ContractTextGoVectorTest(unittest.TestCase):
     """`TestActionWord`'s table but `mod.authtest.word_action`, whose word
     that Go test registers for itself. An empty word is no word."""
 
-    TIER_WORDS = {
+    PERMIT_WORDS = {
         "mod.user.member_action": "member",
-        "mod.user.trusted_action": "trusted",
-        "mod.user.privileged_action": "privileged",
+        "mod.user.manage_swarm_action": "manage_swarm",
+        "mod.user.manage_user_data_action": "manage_user_data",
     }
-    """The `PermitWord` of each tier action (`api/user/membership.go:28-30`)."""
+    """The `PermitWord` of each action that declares one
+    (`api/user/membership.go:23`, `api/user/management.go:34-35`)."""
 
     VALID_PERMIT_WORDS = {
         "privileged": True,
@@ -1052,18 +1053,30 @@ class ContractTextGoVectorTest(unittest.TestCase):
                 self.assertEqual(vector["GoTest"], "TestContractSignableText_ActionsAndDepth")
                 self.assertEqual(self.actions_of(self.contract_of(vector)), want)
 
-    def test_the_tier_permits_name_their_tier(self):
-        """A tier permit shows its tier word, which `TestNewMembership` checks
-        in `api/user/swarm_state_test.go`."""
-        for action, word in self.TIER_WORDS.items():
+    def test_a_permit_with_a_word_shows_it(self):
+        """A permit shows the word its action declares, which
+        `TestNewMembership` and `TestNewManagementContract` check in
+        `api/user/swarm_state_test.go`."""
+        for action, word in self.PERMIT_WORDS.items():
             with self.subTest(action=action):
-                vector = self.vectors[f"tier {word}"]
+                vector = self.vectors[f"word {word}"]
                 self.assertEqual(vector["Permits"], [{"Action": action, "Delegation": 0}])
                 self.assertEqual(self.actions_of(self.contract_of(vector)), f"{word} depth 0")
 
-    def test_a_membership_names_privileged(self):
-        """The golden membership of `vectors/request_id.json`, G to 2G at the
-        privileged tier, is the line a user key signs in a ceremony."""
+    def test_the_tier_permits_name_no_word(self):
+        """The removed tier actions declare no word any more: each shows as
+        its shortened type, so a signer reads that it is no Membership."""
+        for action, shown in (
+            ("mod.user.trusted_action", "user.trusted"),
+            ("mod.user.privileged_action", "user.privileged"),
+        ):
+            with self.subTest(action=action):
+                self.assertEqual(auth_module._action_word(action), shown)
+
+    def test_a_membership_names_member(self):
+        """The golden membership of `vectors/request_id.json`, G to 2G with
+        the one Membership permit, is the line a user key signs in a
+        ceremony."""
         vector = self.vectors["golden membership"]
         contract = self.contract_of(vector)
         self.assertEqual(contract, RequestIdGoVectorTest.golden_contract(None))
@@ -1071,7 +1084,7 @@ class ContractTextGoVectorTest(unittest.TestCase):
             contract.signable_text(),
             f"{OTHER.text()} grants "
             "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 "
-            "privileged depth 0 until 2027-12-08 00:00:00",
+            "member depth 0 until 2027-12-08 00:00:00",
         )
 
     def test_no_permits_and_absent_identities(self):
@@ -1130,39 +1143,38 @@ class ContractTextGoVectorTest(unittest.TestCase):
                 self.assertTrue(all(0x20 <= b <= 0x7E for b in raw), line)
 
     def test_worst_case_renders_go_s_line_byte_for_byte(self):
-        """Every summary whose action count fits a uint64. Go sums the shown
-        and hidden counts in a uint64, so 100 words beside 2**64-1 hidden
-        actions wrap to 99 and Go prints `+97`; the next test covers it."""
+        """Every summary. Go sums the shown and hidden counts in a uint64, and
+        its worst case hides `MaxUint32` actions, the most a contract holds,
+        so no count wraps (astral-go `19bb24b`)."""
         for summary, text, line in self.worst_lines():
-            if summary["Count"] + summary["Hidden"] >= 2**64:
-                continue
             with self.subTest(words=summary["Count"], hidden=summary["Hidden"]):
+                self.assertLess(summary["Count"] + summary["Hidden"], 2**64)
                 self.assertEqual(text, summary["Text"])
                 self.assertEqual(line, summary["Line"])
 
-    def test_the_count_is_every_action_left_out_where_go_wraps(self):
-        """No contract reaches Go's wrap: a slice carries a `uint32` count, so
-        a contract has fewer than 2**32 permits. A Python int does not wrap,
-        and the count is every action the line leaves out."""
-        wrapped = [s for s in self.worst_lines() if s[0]["Count"] + s[0]["Hidden"] >= 2**64]
-        self.assertEqual(len(wrapped), 1)
-        summary, text, _ = wrapped[0]
-        self.assertNotEqual(text, summary["Text"])
+    def test_the_count_is_every_action_left_out_past_a_uint64(self):
+        """No contract reaches Go's uint64 wrap: a slice carries a `uint32`
+        count, so a contract has fewer than 2**32 permits. A Python int does
+        not wrap, so a count past it is still every action the line leaves
+        out."""
+        word, hidden = "z" * auth_module._MAX_PERMIT_WORD_LEN, 2**64 - 1
+        text = auth_module._contract_text(self.worst_contract(), [word] * 100, hidden, 255)
+        self.assertLessEqual(len(text), MAX_CONTRACT_TEXT_LEN)
         actions = text.split(" grants ", 1)[1].split(" ")[1]
         items = actions.split(",")
         shown, left = len(items) - 1, int(items[-1].removeprefix("+"))
-        self.assertEqual(items[:shown], [summary["Word"]] * shown)
-        self.assertEqual(shown + left, summary["Count"] + summary["Hidden"])
+        self.assertEqual(items[:shown], [word] * shown)
+        self.assertEqual(shown + left, 100 + hidden)
 
     def test_action_word(self):
-        """`TestActionWord`, and the tier words in place of its test type."""
-        for action, want in {**self.ACTION_WORDS, **self.TIER_WORDS}.items():
+        """`TestActionWord`, and the permit words in place of its test type."""
+        for action, want in {**self.ACTION_WORDS, **self.PERMIT_WORDS}.items():
             with self.subTest(action=action):
                 self.assertEqual(auth_module._action_word(action), want or None)
 
     def test_valid_permit_word(self):
-        """`TestValidPermitWord`, and every tier word."""
-        cases = {**self.VALID_PERMIT_WORDS, **{w: True for w in self.TIER_WORDS.values()}}
+        """`TestValidPermitWord`, and every permit word."""
+        cases = {**self.VALID_PERMIT_WORDS, **{w: True for w in self.PERMIT_WORDS.values()}}
         for word, want in cases.items():
             with self.subTest(word=word):
                 self.assertEqual(auth_module._valid_permit_word(word), want)
@@ -1178,7 +1190,7 @@ class ContractTextGoVectorTest(unittest.TestCase):
 
     def test_the_tables_are_astral_go_s_own(self):
         """`ACTIONS_AND_DEPTH`, `ACTION_WORDS` and `VALID_PERMIT_WORDS` are
-        strings of `api/auth/contract_text_test.go` at `951d5dbd`."""
+        strings of `api/auth/contract_text_test.go` at `9fb021e`."""
         source = self.go_source("api/auth/contract_text_test.go")
         for name, want in self.ACTIONS_AND_DEPTH.items():
             with self.subTest(case=name):
@@ -1195,25 +1207,26 @@ class ContractTextGoVectorTest(unittest.TestCase):
                 self.assertRegex(source, rf'\n\t\t"{re.escape(word)}":\s+{str(want).lower()},\n')
 
     def test_the_cited_lines_land(self):
-        """The citations of `Contract.signable_text` and of the tier words,
-        read at `951d5dbd`."""
+        """The citations of `Contract.signable_text` and of the permit words,
+        read at `9fb021e`."""
         for path, number, fragment in (
             ("api/auth/contract.go", 100, "// MaxContractTextLen is the longest SignableText"),
             ("api/auth/contract.go", 103, "const MaxContractTextLen = 240 - 23"),
             ("api/auth/contract.go", 108, "<issuer> grants <subject> <actions> depth <d> until"),
             ("api/auth/contract.go", 125, "func (c *Contract) SignableText() string"),
-            ("api/auth/contract.go", 137, "// MaxPermitWordLen is the longest PermitWord"),
-            ("api/auth/contract.go", 139, 'why 17 and not len("privileged")'),
-            ("api/auth/contract.go", 142, "const MaxPermitWordLen = 17"),
-            ("api/auth/contract.go", 153, "func actionWord(action string) (string, bool)"),
-            ("api/auth/contract.go", 236, "func actionList(s permitSummary, budget int) string"),
-            ("api/auth/contract.go", 274, "}"),
-            ("api/user/membership.go", 28, "{ return string(TierMember) }"),
-            ("api/user/membership.go", 29, "{ return string(TierTrusted) }"),
-            ("api/user/membership.go", 30, "{ return string(TierPrivileged) }"),
-            ("api/user/swarm_enums.go", 21, 'TierMember     Tier = "member"'),
-            ("api/user/swarm_enums.go", 22, 'TierTrusted    Tier = "trusted"'),
-            ("api/user/swarm_enums.go", 23, 'TierPrivileged Tier = "privileged"'),
+            ("api/auth/contract.go", 138, "// MaxPermitWordLen is the longest PermitWord"),
+            ("api/auth/contract.go", 140, "why 17: the signable text's worst case"),
+            ("api/auth/contract.go", 141, "manage_user_data (16) is the longest declared word"),
+            ("api/auth/contract.go", 143, "const MaxPermitWordLen = 17"),
+            ("api/auth/contract.go", 154, "func actionWord(action string) (string, bool)"),
+            ("api/auth/contract.go", 237, "func actionList(s permitSummary, budget int) string"),
+            ("api/auth/contract.go", 275, "}"),
+            ("api/user/membership.go", 21, 'ObjectType() string { return "mod.user.member_action" }'),
+            ("api/user/membership.go", 23, 'PermitWord() string { return "member" }'),
+            ("api/user/management.go", 31, 'return "mod.user.manage_swarm_action"'),
+            ("api/user/management.go", 32, 'return "mod.user.manage_user_data_action"'),
+            ("api/user/management.go", 34, 'PermitWord() string    { return "manage_swarm" }'),
+            ("api/user/management.go", 35, 'PermitWord() string { return "manage_user_data" }'),
         ):
             with self.subTest(citation=f"{path}:{number}"):
                 line = self.go_source(path).splitlines()[number - 1]

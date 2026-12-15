@@ -216,7 +216,7 @@ MAX_CONTRACT_TEXT_LEN: Final = 240 - 23
 """The longest `Contract.signable_text`, in bytes. A text signer such as a
 Coldcard signs at most 240 bytes, and the commitment prefix `[<20 base64
 characters>] ` takes 23 of them. astral-go's `MaxContractTextLen`
-(`api/auth/contract.go:100-103` at `951d5dbd`)."""
+(`api/auth/contract.go:100-103` at `9fb021e`)."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -392,8 +392,8 @@ class Contract:
     def signable_text(self) -> str:
         """The one line a text signature covers. astral-go's `SignableText`.
 
-        Ported from `api/auth/contract.go:100-274` at astral-go `951d5dbd`.
-        astrald `da2d816a` requires astral-go `951d5dbd`, so this is the line
+        Ported from `api/auth/contract.go:100-275` at astral-go `9fb021e`.
+        astrald `63c94b69` requires astral-go `9fb021e`, so this is the line
         the node checks. A signature is over the bytes of
         this string, and a difference of one character is a signature that
         never verifies:
@@ -401,9 +401,11 @@ class Contract:
             <issuer> grants <subject> <actions> depth <d> until <YYYY-MM-DD HH:MM:SS>
 
         `<actions>` lists the distinct permit actions in permit order, comma
-        separated. A tier action shows its tier word: `member`, `trusted` or
-        `privileged` (astral-go's `PermitWord`,
-        `api/user/membership.go:28-30` there). Another action
+        separated. An action that declares a permit word shows it: `member`
+        for the one permit of a Membership, `manage_swarm` and
+        `manage_user_data` for the management permits (astral-go's
+        `PermitWord`, `api/user/membership.go:23` and
+        `api/user/management.go:34-35` there). Another action
         `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]` shows
         as `<module>.<name>`. Any other action is counted and not named. When
         the line has no room for every action, or an action has no name, the
@@ -656,20 +658,21 @@ def _identity_text(value: Identity | None) -> str:
 
 _MAX_PERMIT_WORD_LEN: Final = 17
 """The longest permit word, in bytes. astral-go's `MaxPermitWordLen`
-(`api/auth/contract.go:137-142` at `951d5dbd`), which stays 17 although the
-longest tier word is now `privileged`: the signable text's worst case was sized
-for the former tier word `privileged_member`."""
+(`api/auth/contract.go:138-143` at `9fb021e`): the signable text's worst case
+is sized for a 17-byte word, and `manage_user_data` (16) is the longest word
+an action declares."""
 
 _PERMIT_WORDS: Final[dict[str, str]] = {
     "mod.user.member_action": "member",
-    "mod.user.trusted_action": "trusted",
-    "mod.user.privileged_action": "privileged",
+    "mod.user.manage_swarm_action": "manage_swarm",
+    "mod.user.manage_user_data_action": "manage_user_data",
 }
-"""The `PermitWord` of each tier action.
+"""The `PermitWord` of each action that declares one.
 
-astral-go declares the word on the action type (`api/user/membership.go:28-30`
-at `951d5dbd`) and finds it through its type registry. This SDK declares no
-tier action type, so the words are a table.
+astral-go declares the word on the action type (`api/user/membership.go:23`
+and `api/user/management.go:34-35` at `9fb021e`) and finds it through its type
+registry. This SDK declares none of these action types, so the words are a
+table.
 """
 
 _WORD_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz_")
@@ -677,7 +680,7 @@ _PART_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
 def _valid_permit_word(word: str) -> bool:
-    """Whether a tier word may name its action: 1 to 17 characters in
+    """Whether a permit word may name its action: 1 to 17 characters in
     `[a-z_]`. astral-go's `validPermitWord`."""
     return 0 < len(word) <= _MAX_PERMIT_WORD_LEN and all(c in _WORD_CHARS for c in word)
 
@@ -685,11 +688,11 @@ def _valid_permit_word(word: str) -> bool:
 def _action_word(action: str) -> str | None:
     """How a contract's signable text names `action`. astral-go's `actionWord`.
 
-    The tier word of a tier action, else `<module>.<name>` for an action
-    `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]`, else
-    `None`: the text counts that action and does not name it. A word holds no
-    `.` and a shortened type holds one, so the two never read alike, and
-    neither can hold the line's separators.
+    The permit word of an action in `_PERMIT_WORDS`, else `<module>.<name>`
+    for an action `mod.<module>.<name>_action` whose two parts are in
+    `[a-z0-9_]`, else `None`: the text counts that action and does not name
+    it. A word holds no `.` and a shortened type holds one, so the two never
+    read alike, and neither can hold the line's separators.
     """
     word = _PERMIT_WORDS.get(action)
     if word is not None and _valid_permit_word(word):

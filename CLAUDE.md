@@ -24,7 +24,7 @@ older one.
 that name `411e9fce` or an interim revision are read there. A citation read at
 a pin is a claim about that pin, not about the tip, and moving the pins is a
 re-read of the whole package. `astral.api.auth.Contract.signable_text` is read
-at astral-go `951d5dbd`, whose `SignableText` is the line astrald `da2d816a`
+at astral-go `9fb021e`, whose `SignableText` is the line astrald `63c94b69`
 checks; `test_api_auth.ContractTextGoVectorTest` holds it to astral-go's own
 output (`tests/vectors/contract_text.json`).
 
@@ -35,10 +35,11 @@ carry those ops; this SDK declares none of their ops, types or setters, and
 `sys.register_manager` always sends `Policies` empty. The same holds for the
 two user ops the chain deleted after that: `user.accept_contract` and
 `user.new_node_contract` (astrald `089386f2`).
-`User.join` takes the `tier` the tip's op reads and answers after the user has.
-`user.adopt` and `user.introduce` are the two exceptions, since decisions D124 and
-D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join` is
-(`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
+`User.join` sends `node` alone and answers after the user has; astrald
+`63c94b69` dropped the `tier` argument and the tiers, so a join asks for a
+Membership. `user.adopt` and `user.introduce` are the two exceptions, since
+decisions D124 and D125 (2026-12-10). `User.adopt` is the inviting side of the
+join, sent as `join` is (`node`) to the member that carries it. `User.introduce(node)` makes
 this node present its membership to `node` in one read of `node`'s SwarmState
 and answers once this node counts `node` as a member; it pushes no contract.
 Both are read from astrald `84d76155` (`mod/user/src/op_adopt.go` and

@@ -32,8 +32,8 @@ and `mod.sys.register_manager_request` are another exception:
 `test_api_apphost` and `test_api_sys` read them at astral-go `8bfa2352`, which
 drops their permit lists, and moving the pins past that revision ends it.
 `Contract.signable_text` is the third: `test_api_auth.ContractTextGoVectorTest`
-reads it at astral-go `951d5dbd`, whose `SignableText` is the line astrald
-`da2d816a` checks, and moving the astral-go pin to that revision ends it.
+reads it at astral-go `9fb021e`, whose `SignableText` is the line astrald
+`63c94b69` checks, and moving the astral-go pin to that revision ends it.
 `Apphost.register`'s account of astral-go's registrant nonce is the fourth:
 `test_api_apphost.RegisterCitationTest` reads it at astral-go main `91d12dae`,
 where the client draws a new nonce once a call receives its token, and moving

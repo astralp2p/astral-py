@@ -1,21 +1,21 @@
 {
   "Source": {
-    "mod.auth.contract": "astral-go 951d5dbd44e6cabf6e62d356291a7379968dbe30 (branch grzegorz/dev/tier-privileged, which renames the tier privileged_member to privileged; astrald da2d816a requires it): auth.Contract and auth.SignedContract written by WriteTo, astral.EncodeBytes, astral.ResolveObjectID and json.Marshal from a program linked against it. The two contracts are the contracts of api/user/testdata/swarmstate_vectors.json there, and Encoded and ID are its encoded and id: goldenContract of api/auth/contract_test.go at astral-go 91639546 (AG-RID, branch grzegorz/dev/ss-ag-rid) with its tier action renamed, the claim membership of secp256k1 G to 2G, one mod.user.privileged_action permit, expiring 2027-12-08T00:00:00Z, RequestID nil and {Size 1234, Hash 0xab x 32}. The signed contract carries ecdsa.Sign (RFC 6979, DER) over SignableHash by private keys 1 (issuer) and 2 (subject).",
+    "mod.auth.contract": "astral-go 9fb021ea25db58ea04a115656c54ab4c5719d2a6 (the head of branch grzegorz/dev/ss-contracts-bundle, astral-go pull request #236, not merged yet, which replaces the tiers with one Membership permit; astrald 63c94b69 requires it): auth.Contract and auth.SignedContract written by WriteTo, astral.EncodeBytes, astral.ResolveObjectID and json.Marshal from a program linked against it. The two contracts are the contracts of api/user/testdata/swarmstate_vectors.json there, and Encoded and ID are its encoded and id: goldenContract of api/auth/contract_test.go at astral-go 91639546 (AG-RID, branch grzegorz/dev/ss-ag-rid) with the Membership permit, the claim membership of secp256k1 G to 2G, one mod.user.member_action permit, expiring 2027-12-08T00:00:00Z, RequestID nil and {Size 1234, Hash 0xab x 32}. The signed contract carries ecdsa.Sign (RFC 6979, DER) over SignableHash by private keys 1 (issuer) and 2 (subject). Given the former permit mod.user.privileged_action, the same program writes every value of the earlier generation at astral-go 951d5dbd byte for byte.",
     "mod.user.expulsion": "astral-go a338ea871199f1b4c7646cfb4356aafa93217b57 (AG-XRID, branch grzegorz/dev/ss-ag-xrid, bound for astrald-interim): user.Expulsion and user.SignedExpulsion written the same way, plus Expulsion.SignableHash. The values are vectorExpulsion of api/user/expulsion_test.go there: the key of seed 1 (32 bytes of 0x01) expels the key of seed 2 at 2023-11-14T22:13:20.123456789Z, RequestID nil and {Size 128, Hash sha256(\"expel request\")}; Payload and SignableHash are TestExpulsionEncodingWithRequestIDGolden's. The signed expulsion carries ecdsa.Sign (RFC 6979, DER) over SignableHash by the seed-1 key."
   },
   "Vectors": [
     {
       "Name": "contract_without_request_id",
       "Type": "mod.auth.contract",
-      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d8000000",
-      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d8000000",
-      "ID": "data1emjdskqaakxt5rd1k74s5oot7xq74ohmzde86itxzc9qau44fkgfq",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d8000000",
+      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d8000000",
+      "ID": "data1enyhparb1sf1ym3ot9b4sdtssk3ju7mhhpmcbp6mq71a1pmyffqwk",
       "JSON": {
         "ExpiresAt": "2027-12-08T00:00:00Z",
         "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         "Permits": [
           {
-            "Action": "mod.user.privileged_action",
+            "Action": "mod.user.member_action",
             "Constraints": null,
             "Delegation": 0
           }
@@ -27,15 +27,15 @@
     {
       "Name": "contract_with_request_id",
       "Type": "mod.auth.contract",
-      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
-      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
-      "ID": "data1k5tzjxyta1e3nzfdzd53o1nq8zsst51kodhcyt4cawknr8kibuwn1",
+      "Payload": "010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
+      "Encoded": "116d6f642e617574682e636f6e7472616374010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab",
+      "ID": "data1ku7hp7qg54ddfqg1gjgpo95yk7d9cyy4jyrsokwmkim1bz931mmfo",
       "JSON": {
         "ExpiresAt": "2027-12-08T00:00:00Z",
         "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         "Permits": [
           {
-            "Action": "mod.user.privileged_action",
+            "Action": "mod.user.member_action",
             "Constraints": null,
             "Delegation": 0
           }
@@ -47,16 +47,16 @@
     {
       "Name": "signed_contract_with_request_id",
       "Type": "mod.auth.signed_contract",
-      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100473045022100ecb4e0b9096fd9bea279537e5cf306ffd075ae3d898bdb623ffe2874d8e2ffd7022070309e0fd8f88f1f08347c6e4e64d0d2830d8f8b8c8eed91653bb1d97d32fcd0010461736e3100463044022029b6572beb63341a3456070b65499925d4830cc348e834bc484c80064ba7ff7d02200f4927d7927158886ecfe81f2fb9daea32b8f09fe19f773bb019d4f58eecb001",
-      "Encoded": "186d6f642e617574682e7369676e65645f636f6e747261637401010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee500000001011a6d6f642e757365722e70726976696c656765645f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100473045022100ecb4e0b9096fd9bea279537e5cf306ffd075ae3d898bdb623ffe2874d8e2ffd7022070309e0fd8f88f1f08347c6e4e64d0d2830d8f8b8c8eed91653bb1d97d32fcd0010461736e3100463044022029b6572beb63341a3456070b65499925d4830cc348e834bc484c80064ba7ff7d02200f4927d7927158886ecfe81f2fb9daea32b8f09fe19f773bb019d4f58eecb001",
-      "ID": "data1if5yi9ymczdc4me84j4xetmqihi38hnwhbk63iyr5og9xqhsogqn7",
+      "Payload": "01010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100473045022100dca4580802f02840a6eda89d7b3cec820b33f60b18425dbdec73d820267f697f022004ff4b62aaa0704dcbababe2f045a4858b27b40d5c0b20cd7b6b93dd0cf1c96f010461736e310046304402204f39c5c2bb34fa1398a0b74f30f3abb9d0e846437e88369f3e98dce4f8dc8347022061d7a0c95da713108ebe9fb9e1d4459f2fc8313176ea2905e7a11f8980bcd814",
+      "Encoded": "186d6f642e617574682e7369676e65645f636f6e747261637401010279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f817980102c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50000000101166d6f642e757365722e6d656d6265725f616374696f6e0000195f280aa9d800000100000000000004d2abababababababababababababababababababababababababababababababab010461736e3100473045022100dca4580802f02840a6eda89d7b3cec820b33f60b18425dbdec73d820267f697f022004ff4b62aaa0704dcbababe2f045a4858b27b40d5c0b20cd7b6b93dd0cf1c96f010461736e310046304402204f39c5c2bb34fa1398a0b74f30f3abb9d0e846437e88369f3e98dce4f8dc8347022061d7a0c95da713108ebe9fb9e1d4459f2fc8313176ea2905e7a11f8980bcd814",
+      "ID": "data1whm4e93keaqka5ci99chemwoqi1x16p4s154jaisnz784ob9qha8x",
       "JSON": {
         "Contract": {
           "ExpiresAt": "2027-12-08T00:00:00Z",
           "Issuer": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
           "Permits": [
             {
-              "Action": "mod.user.privileged_action",
+              "Action": "mod.user.member_action",
               "Constraints": null,
               "Delegation": 0
             }
@@ -65,11 +65,11 @@
           "Subject": "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
         },
         "IssuerSig": {
-          "Data": "MEUCIQDstOC5CW/ZvqJ5U35c8wb/0HWuPYmL22I//ih02OL/1wIgcDCeD9j4jx8INHxuTmTQ0oMNj4uMju2RZTux2X0y/NA=",
+          "Data": "MEUCIQDcpFgIAvAoQKbtqJ17POyCCzP2CxhCXb3sc9ggJn9pfwIgBP9LYqqgcE3Lq6vi8EWkhYsntA1cCyDNe2uT3QzxyW8=",
           "Scheme": "asn1"
         },
         "SubjectSig": {
-          "Data": "MEQCICm2VyvrYzQaNFYHC2VJmSXUgwzDSOg0vEhMgAZLp/99AiAPSSfXknFYiG7P6B8vudrqMrjwn+GfdzuwGdT1juywAQ==",
+          "Data": "MEQCIE85xcK7NPoTmKC3TzDzq7nQ6EZDfog2nz6Y3OT43INHAiBh16DJXacTEI6+n7nh1EWfL8gxMXbqKQXnoR+JgLzYFA==",
           "Scheme": "asn1"
         }
       }
