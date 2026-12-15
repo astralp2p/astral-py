@@ -679,7 +679,7 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(
             contract.has_permit("mod.auth.see_objects_action"), [read, read]
         )
-        self.assertEqual(contract.has_permit("mod.nodes.relay_for_action"), [])
+        self.assertEqual(contract.has_permit("mod.apphost.hosted_app_action"), [])
 
     def test_has_permit_accepts_an_action_object(self):
         read = Permit(action="mod.auth.see_objects_action")
@@ -982,9 +982,11 @@ class ContractTextGoVectorTest(unittest.TestCase):
         "mod.user.member_action": "member",
         "mod.user.manage_swarm_action": "manage_swarm",
         "mod.user.manage_user_data_action": "manage_user_data",
+        "mod.apphost.hosted_app_action": "hosted_app",
     }
     """The `PermitWord` of each action that declares one
-    (`api/user/membership.go:23`, `api/user/management.go:34-35`)."""
+    (`api/user/membership.go:23`, `api/user/management.go:34-35`,
+    `api/apphost/hosted_app_action.go:36`)."""
 
     VALID_PERMIT_WORDS = {
         "privileged": True,
@@ -1056,7 +1058,8 @@ class ContractTextGoVectorTest(unittest.TestCase):
     def test_a_permit_with_a_word_shows_it(self):
         """A permit shows the word its action declares, which
         `TestNewMembership` and `TestNewManagementContract` check in
-        `api/user/swarm_state_test.go`."""
+        `api/user/swarm_state_test.go` and `TestHostedAppContractSignableText`
+        in `api/apphost/hosted_app_action_test.go`."""
         for action, word in self.PERMIT_WORDS.items():
             with self.subTest(action=action):
                 vector = self.vectors[f"word {word}"]
@@ -1227,6 +1230,8 @@ class ContractTextGoVectorTest(unittest.TestCase):
             ("api/user/management.go", 32, 'return "mod.user.manage_user_data_action"'),
             ("api/user/management.go", 34, 'PermitWord() string    { return "manage_swarm" }'),
             ("api/user/management.go", 35, 'PermitWord() string { return "manage_user_data" }'),
+            ("api/apphost/hosted_app_action.go", 33, 'return "mod.apphost.hosted_app_action"'),
+            ("api/apphost/hosted_app_action.go", 36, 'PermitWord() string { return "hosted_app" }'),
         ):
             with self.subTest(citation=f"{path}:{number}"):
                 line = self.go_source(path).splitlines()[number - 1]
@@ -1773,6 +1778,16 @@ class ReaderSourceTest(unittest.TestCase):
                 self.assertIn(fragment, lines[number - 1])
         withdraw = self.source(reference.ASTRALD, "mod/apphost/src/op_withdraw_relay.go")
         self.assertIn("mod.Auth.WithdrawContracts(identity, &nodes.RelayForAction{})", withdraw)
+        # astrald `63c94b69` renames the op, and it withdraws hosted_app contracts.
+        try:
+            renamed = reference.read(
+                reference.ASTRALD, "mod/apphost/src/op_withdraw_hosted_app.go", "63c94b69"
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        self.assertIn(
+            "mod.Auth.WithdrawContractsTo(identity, &apphost.HostedAppAction{})", renamed
+        )
 
     def test_batch_mirrors_an_explicit_terminator_and_not_an_eof(self):
         """The half the module's `eos` claim rests on: a stream the caller ends

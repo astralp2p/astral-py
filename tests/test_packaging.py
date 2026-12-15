@@ -220,7 +220,7 @@ class AnnotationTest(unittest.TestCase):
     - `CreateObjectAction` inherits `auth.Action`'s `nonce: Nonce` into
       `astral.api.objects`, which had no reason of its own to import `Nonce`.
       Every remaining action type -- `mod.auth.*_action`, `mod.user.*_action`,
-      `mod.nodes.relay_for_action` -- would have repeated it.
+      `mod.apphost.hosted_app_action` -- would have repeated it.
     - `Connector` was `Callable[[], Awaitable["Session"]]`, a forward reference
       in an exported alias, and `astral.stream` imports the alias without the
       class.

@@ -160,8 +160,8 @@ query is `starts_at <= now AND expires_at > now AND withdrawn_at IS NULL`
 `starts_at`, so the lower bound is the Go zero time and always passes.
 `ExpiresAt` is the whole of the window the contract carries, and
 `Contract.expired` reads it. `withdrawn_at` is the node's own mark, set by
-`apphost.withdraw_relay` (`astrald/mod/auth/src/db.go:67-84`), and no object
-carries it.
+`apphost.withdraw_relay` (`astrald/mod/auth/src/db.go:67-84`), which astrald
+`63c94b69` renames `apphost.withdraw_hosted_app`, and no object carries it.
 
 **The zero contract carries a timestamp astral-go cannot round-trip.**
 `astral.Time.WriteTo` writes `UnixNano()` and `ReadFrom` reads
@@ -237,8 +237,8 @@ class Action:
     """The two fields every concrete action type carries, and no wire type.
 
     astral-go's `auth.Action` is embedded by value into `mod.auth.*_action`,
-    `mod.objects.*_action`, `mod.user.*_action`, `mod.nodes.relay_for_action` and
-    `mod.auth.sudo_action`. A value embed flattens in binary **and** in
+    `mod.objects.*_action`, `mod.user.*_action`, `mod.apphost.hosted_app_action`
+    and `mod.auth.sudo_action`. A value embed flattens in binary **and** in
     JSON, so a concrete action inherits this class rather than referencing it:
 
         @record("mod.auth.see_objects_action")
@@ -403,9 +403,10 @@ class Contract:
         `<actions>` lists the distinct permit actions in permit order, comma
         separated. An action that declares a permit word shows it: `member`
         for the one permit of a Membership, `manage_swarm` and
-        `manage_user_data` for the management permits (astral-go's
-        `PermitWord`, `api/user/membership.go:23` and
-        `api/user/management.go:34-35` there). Another action
+        `manage_user_data` for the management permits, and `hosted_app` for
+        the contract a host issues its app (astral-go's `PermitWord`,
+        `api/user/membership.go:23`, `api/user/management.go:34-35` and
+        `api/apphost/hosted_app_action.go:36` there). Another action
         `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]` shows
         as `<module>.<name>`. Any other action is counted and not named. When
         the line has no room for every action, or an action has no name, the
@@ -666,13 +667,15 @@ _PERMIT_WORDS: Final[dict[str, str]] = {
     "mod.user.member_action": "member",
     "mod.user.manage_swarm_action": "manage_swarm",
     "mod.user.manage_user_data_action": "manage_user_data",
+    "mod.apphost.hosted_app_action": "hosted_app",
 }
 """The `PermitWord` of each action that declares one.
 
-astral-go declares the word on the action type (`api/user/membership.go:23`
-and `api/user/management.go:34-35` at `9fb021e`) and finds it through its type
-registry. This SDK declares none of these action types, so the words are a
-table.
+astral-go declares the word on the action type (`api/user/membership.go:23`,
+`api/user/management.go:34-35` and `api/apphost/hosted_app_action.go:36` at
+`9fb021e`) and finds it through its type registry. This SDK declares only
+`HostedAppAction` of these, in `astral.api.apphost`, which this module does
+not import, so the words are a table.
 """
 
 _WORD_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz_")

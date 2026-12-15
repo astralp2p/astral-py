@@ -60,11 +60,13 @@ from astral.api.apphost import (
     AccessToken,
     APPHOST_TYPES,
     Apphost,
+    HostedAppAction,
     RegisterRequest,
     _duration,
     _object_id,
     apphost_types,
 )
+from astral.api import auth as auth_module
 from astral.api.auth import Permit
 from astral.api.services import DiscoveryRule, DiscoveryScope, ServiceDiscoveryAction
 from astral.blueprint import of as blueprint_of
@@ -152,6 +154,43 @@ DISCOVERY_PERMIT = Permit(
 
 # The astral-go revision the register request is read at, ahead of the pins.
 REGISTER_GO_REV = "8bfa2352"
+
+# The revisions the hosted_app contract is read at, ahead of the pins: astral-go
+# pull request #236 and astrald pull request #815, which requires it; neither
+# is merged yet.
+HOSTED_APP_GO_REV = "9fb021e"
+HOSTED_APP_ASTRALD_REV = "63c94b69"
+
+# `HostedAppAction` as astral-go `9fb021e` writes it: `WriteTo` and
+# `json.Marshal` of the zero action and of one whose actor is the key of seed 2
+# (32 bytes of 0x02), whose host is the key of seed 1 and whose nonce is
+# 0x0102030405060708, from a program linked against that revision.
+HOSTED_APP_GO_VECTORS = (
+    (
+        HostedAppAction(),
+        "00000000000000000000",
+        {"Nonce": "0", "ActorID": None, "Host": None},
+    ),
+    (
+        HostedAppAction(
+            nonce=Nonce(0x0102030405060708),
+            actor_id=Identity.parse(
+                "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+            ),
+            host=Identity.parse(
+                "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f"
+            ),
+        ),
+        "0102030405060708"
+        "01024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+        "01031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+        {
+            "Nonce": "102030405060708",
+            "ActorID": "024d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+            "Host": "031b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+        },
+    ),
+)
 
 # Name -> (value, payload hex, JSON, text line, ObjectID), each string astral-go
 # `8bfa2352`'s output for the Go struct literal the value mirrors. Each `Vfs` and
@@ -455,6 +494,93 @@ class RegisterRequestTypesTest(unittest.TestCase):
             with self.subTest(citation=f"{path}:{number}@{rev or 'pin'}"):
                 try:
                     line = reference.cited_line(repo, path, number, rev)
+                except reference.Unavailable as exc:  # pragma: no cover
+                    self.skipTest(str(exc))
+                self.assertIn(fragment, line)
+
+
+class HostedAppActionTest(unittest.TestCase):
+    """`mod.apphost.hosted_app_action`, the permit of the contract a host
+    issues its app, as astral-go `9fb021e` declares it."""
+
+    def test_the_action_fields_come_first_then_host(self):
+        """An `auth.Action` embed is a value embed: `Nonce` and `ActorID` come
+        first and flatten under their own names, then `Host`
+        (`api/apphost/hosted_app_action.go:28-31`)."""
+        self.assertEqual(
+            [f.wire_name for f in HostedAppAction.FIELDS], ["Nonce", "ActorID", "Host"]
+        )
+
+    def test_go_s_bytes_and_json_round_trip(self):
+        for value, payload, as_json in HOSTED_APP_GO_VECTORS:
+            with self.subTest(payload=payload):
+                self.assertEqual(payload_bytes(value).hex(), payload)
+                back = HostedAppAction.read_payload(object_reader(bytes.fromhex(payload)))
+                self.assertEqual(back, value)
+                self.assertEqual(jsoncodec.marshal(value), as_json)
+                self.assertEqual(
+                    jsoncodec.unmarshal(HostedAppAction.ASTRAL_TYPE, as_json), value
+                )
+
+    def test_a_constrained_permit_is_refused(self):
+        """`ApplyConstraints` refuses any constraint, so a permit that carries
+        one allows nothing (`hosted_app_action.go:26-27,44`)."""
+        action = HostedAppAction()
+        self.assertTrue(Permit(action=HostedAppAction.ASTRAL_TYPE).allows(action))
+        self.assertTrue(action.apply_constraints(None))
+        self.assertTrue(action.apply_constraints(Bundle([])))
+        self.assertFalse(action.apply_constraints(DISCOVERY_PERMIT.constraints))
+        self.assertFalse(DISCOVERY_PERMIT.allows(action))
+
+    def test_the_contract_text_names_it_hosted_app(self):
+        """The word `Contract.signable_text` shows for the permit is the
+        `PermitWord` astral-go declares (`hosted_app_action.go:36`)."""
+        self.assertEqual(auth_module._action_word(HostedAppAction.ASTRAL_TYPE), "hosted_app")
+
+    def test_the_cited_lines_land(self):
+        """`HostedAppAction`'s citations at astral-go `9fb021e`, and the
+        withdrawal's at astrald `63c94b69`."""
+        path = "api/apphost/hosted_app_action.go"
+        withdraw = "mod/apphost/src/op_withdraw_hosted_app.go"
+        for repo, rev, source, number, fragment in (
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 10,
+             "// HostedAppAction asks whether Host hosts Actor, an app"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 14,
+             '"<node> grants <app> hosted_app depth 0 until <t>"'),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 16,
+             "A peer asks it before it admits a query the node relays"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 21, "of the node's power."),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 23,
+             "No contract request may ask for the permit"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 24, "mints or registers the app."),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 26,
+             "The action evaluates no constraints"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 27, "refused."),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 28, "type HostedAppAction struct {"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 29, "auth.Action"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 30, "Host        *astral.Identity"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 31, "}"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, path, 44,
+             "ApplyConstraints(cs *astral.Bundle) bool { return noConstraints(cs) }"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 18,
+             "OpWithdrawHostedApp takes back, on this node, every hosted_app contract"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 22, "queries."),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 35,
+             "if q.Origin() == astral.OriginNetwork {"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 39, "AdminManageAppsAction"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 40,
+             "return ch.Send(auth.ErrNotPermitted)"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 48,
+             "mod.Auth.WithdrawContractsTo(identity, &apphost.HostedAppAction{})"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 54,
+             'astral.NewError("hosted_app contract not found")'),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, withdraw, 55, "}"),
+            (reference.ASTRALD, HOSTED_APP_ASTRALD_REV, "mod/apphost/src/op_hosts.go", 54,
+             "an app may hold several active hosted_app contracts from one node"),
+        ):
+            with self.subTest(citation=f"{source}:{number}@{rev}"):
+                try:
+                    line = reference.cited_line(repo, source, number, rev)
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
@@ -1466,6 +1592,8 @@ class SecurityNoteTest(unittest.TestCase):
     # At the pin. The ops that ask an action before they touch what they guard.
     TOKEN = {"create_token", "delete_token", "list_tokens"}
     # `withdraw_relay` takes back an app's relay contract and has no client here.
+    # astrald `63c94b69` renames it `withdraw_hosted_app`; moving the pin
+    # re-counts it under that name.
     ADMIN_MANAGE_APPS = TOKEN | {"withdraw_relay"}
     SERVE_APPS = {"register_handler"}
     # The ops with a client here.
@@ -1729,6 +1857,15 @@ class RegisterCitationTest(unittest.TestCase):
              "Register provisions a fresh guest identity end to end: once the"),
             (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 24,
              "identity's RelayFor contract to the node"),
+            # What a registration gives the app from astral-go `9fb021e` on.
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, "api/apphost/client/register.go", 22,
+             "Register provisions a fresh guest identity end to end: once the"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, "api/apphost/client/register.go", 24,
+             "identity its hosted_app contract, which both sign"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, "api/apphost/register_request.go", 14,
+             "request asks for no permits: registration gives the app the host's"),
+            (reference.ASTRAL_GO, HOSTED_APP_GO_REV, "api/apphost/register_request.go", 15,
+             "hosted_app contract alone"),
             (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 29,
              "Register asks for no permits; an app asks for them with RequestContract."),
             (reference.ASTRAL_GO, go, "api/apphost/client/register.go", 33,

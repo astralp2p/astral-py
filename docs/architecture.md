@@ -2140,3 +2140,29 @@ output; `test_join_and_adopt_take_no_tier` reads the two ops' argument structs a
 `63c94b69`.
 
 This supersedes 11.16's statement that `join` sends the tier. 11.16's other amendments stand.
+
+## 11.21 Sections 11.12 and 11.15 — a host issues its app a hosted_app contract (AMENDED, implemented)
+
+astral-go `9fb021e` deletes `mod.nodes.relay_for_action` and adds
+`mod.apphost.hosted_app_action` (`api/apphost/hosted_app_action.go` there). Registration gives
+the app the host's hosted_app contract alone: the node is the issuer, the app the subject, one
+permit with delegation 0, and both sign it (`api/apphost/register_request.go:13-16` and
+`api/apphost/client/register.go:22-24` there). A peer asks the action before it admits a query
+the host relays for the app, and the authority allows only when the contract's issuer is the
+host. astrald `63c94b69` renames `apphost.withdraw_relay` to `apphost.withdraw_hosted_app`,
+which takes back this node's hosted_app contracts behind the same origin and
+`mod.auth.admin_manage_apps_action` guards and answers `hosted_app contract not found` when it
+finds none (`mod/apphost/src/op_withdraw_hosted_app.go` there).
+
+**Amendment: `astral.api.apphost` declares `HostedAppAction`, and `astral.api.nodes` no
+longer declares `RelayForAction`.** `HostedAppAction` carries `auth.Action`'s fields and
+`Host`, a `Ptr(identity)`, and refuses any constraint. `Contract.signable_text` shows its
+permit as `hosted_app`; `tests/vectors/contract_text.json` holds that text as astral-go
+`9fb021e` prints it. `test_api_apphost.HostedAppActionTest` holds the action's bytes and JSON to
+that revision's output and reads its citations there, and the withdrawal's at astrald
+`63c94b69`. The SDK has no client for the withdrawal, as it had none for `withdraw_relay`.
+The apphost census stays at the pin, which carries `withdraw_relay`.
+
+This supersedes 11.15's statement that registration gives the app its `RelayFor` contract.
+11.12's census, which names `apphost.withdraw_relay`, stays a statement about the pin. The
+other amendments of both stand.

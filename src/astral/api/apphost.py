@@ -56,9 +56,10 @@ a property of astrald rather than an omission here:
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
 pins, astrald `6974d9e7` and astral-go `1ec701ca`, except the register
-request's, which are read at astral-go `8bfa2352` (see `RegisterRequest`).** An
-identity argument travels under the key `identity` and `apphost.cancel`'s nonce
-under `query_id`.
+request's, which are read at astral-go `8bfa2352` (see `RegisterRequest`), and
+the hosted_app contract's, which are read at astral-go `9fb021e` and astrald
+`63c94b69` (see `HostedAppAction`).** An identity argument travels under the
+key `identity` and `apphost.cancel`'s nonce under `query_id`.
 
 **Every op accepts the query before it refuses one.** A refused caller reads an
 `error_message` inside the accepted stream, which surfaces as `RemoteError`, and
@@ -122,11 +123,17 @@ alone refuses no network origin. `create_token` and `list_tokens` ask
 `mod.auth.admin_manage_apps_action`, and so do `delete_token` and
 `withdraw_relay`, which have no client here; `withdraw_relay` takes back the
 `mod.nodes.relay_for_action` contract of an app or a mailbox on this node
-(`op_withdraw_relay.go:17-25,32-38`). `sys.register_manager` is served by
-mod/sys, not apphost. One asks `mod.auth.serve_apps_action`: `register_handler`
-(`op_register_handler.go:33`). One asks `mod.user.see_swarm_action`: `hosts`
-(`op_hosts.go:35`), which names the nodes that host an app, finds them through
-their `mod.nodes.relay_for_action` contracts and has no client here. One asks
+(`op_withdraw_relay.go:17-25,32-38`). astrald `63c94b69` renames it
+`apphost.withdraw_hosted_app`: it takes back every hosted_app contract this
+node issued to an app or a mailbox, behind the same two guards, and answers
+`hosted_app contract not found` when there is none
+(`op_withdraw_hosted_app.go:18-22,35-40,48-55` there). `sys.register_manager`
+is served by mod/sys, not apphost. One asks `mod.auth.serve_apps_action`:
+`register_handler` (`op_register_handler.go:33`). One asks
+`mod.user.see_swarm_action`: `hosts` (`op_hosts.go:35`), which names the nodes
+that host an app, finds them through their `mod.nodes.relay_for_action`
+contracts, through their hosted_app contracts from astrald `63c94b69` on, and
+has no client here. One asks
 `mod.auth.store_objects_action`: `hold_object` (`op_hold_object.go:36`).
 `bind` and `cancel` reach the action through `mayManageApps`. The other four
 -- `list_held_objects`, `register`, `unhold_object` and `whoami` -- ask no
@@ -209,6 +216,7 @@ from ..session import (
 from ..spec import Primitive, Ptr, Spec
 from ..stream import Stream
 from ..types import Duration, Identity, Nonce, ObjectID, Time, Zone
+from .auth import Action
 from .base import ModuleClient
 
 __all__ = [
@@ -223,6 +231,7 @@ __all__ = [
     "ErrorMsg",
     "HandleQueryMsg",
     "HostInfoMsg",
+    "HostedAppAction",
     "IncomingQueryMsg",
     "OP_BIND",
     "OP_CANCEL",
@@ -347,9 +356,12 @@ class RegisterRequest:
     it (`api/apphost/register_request.go:9-27` there).
 
     `name` is the app's own claim and the node does not verify it. The request
-    asks for no permits: registration gives the app its `RelayFor` contract to
-    the host alone, and the app asks for other permits with
-    `apphost.request_contract` (`register_request.go:13-16`).
+    asks for no permits: registration gives the app one contract alone, and the
+    app asks for other permits with `apphost.request_contract`
+    (`register_request.go:13-16`). That contract is the host's hosted_app
+    contract to the app from astral-go `9fb021e` on (`register_request.go:14-15`
+    there, `HostedAppAction`); `8bfa2352` names the app's `RelayFor` contract
+    to the host.
 
     `vfs` asks the node to create a VFS for the app, and `evaluator` asks it to
     name the app the evaluator of that VFS. Each is a `Ptr(bool)`: `None` is
@@ -370,6 +382,42 @@ class RegisterRequest:
     name: str = wire("Name", Primitive("string8"))
     vfs: bool | None = wire("Vfs", Ptr("bool"))
     evaluator: bool | None = wire("Evaluator", Ptr("bool"))
+
+
+# --- the hosted_app action ------------------------------------------------
+#
+# A string a `mod.auth.permit` names, not an object any op here exchanges. It
+# is read ahead of the pins, at astral-go `9fb021e`
+# (`api/apphost/hosted_app_action.go`), which astrald `63c94b69` requires.
+
+
+@record("mod.apphost.hosted_app_action")
+class HostedAppAction(Action):
+    """Whether `host` hosts the actor, an app: whether `host` issued the app an
+    active hosted_app contract.
+
+    That contract has the node as issuer, the app as subject, and one permit
+    for this action with delegation 0 and no constraints; both sign it, and
+    its signable text reads `<node> grants <app> hosted_app depth 0 until <t>`
+    (`api/apphost/hosted_app_action.go:10-14` at astral-go `9fb021e`). A host
+    issues it when it registers or mints the app, in place of the app's
+    `RelayFor` contract to the host, and no contract request may ask for it
+    (`hosted_app_action.go:23-24`). A peer asks the action before it admits a
+    query the host relays for the app. The authority walks from the app to the
+    contract's issuer and allows only when that issuer is `host`, so the
+    contract attests that the node hosts the app and gives the app none of the
+    node's power (`hosted_app_action.go:16-21`).
+
+    `auth.Action`'s fields come first, then `Host` behind its presence flag
+    (`hosted_app_action.go:28-31`), so the zero payload is ten bytes.
+    """
+
+    host: Identity | None = wire("Host", Ptr("identity"))
+
+    def apply_constraints(self, constraints: Any) -> bool:
+        """astral-go's `ApplyConstraints`: any constraint at all refuses
+        (`hosted_app_action.go:26-27,44`)."""
+        return constraints is None or len(constraints) == 0
 
 
 # --- argument coercion ---------------------------------------------------
@@ -574,11 +622,12 @@ class Apphost(ModuleClient):
         EOF. **Mutates.**
 
         Once the registration is approved, the node generates a key pair,
-        signs the new identity's `RelayFor` contract to the node and answers
-        with the token, so this is the bootstrap an app with no credentials
-        starts from. The request asks for no permits; an app asks for them
-        with `apphost.request_contract` (`api/apphost/client/register.go:22-29`
-        at astral-go `8bfa2352`). The default gate admits it on an unclaimed
+        issues the new identity its hosted_app contract, which both sign, and
+        answers with the token (`api/apphost/client/register.go:22-24` at
+        astral-go `9fb021e`), so this is the bootstrap an app with no
+        credentials starts from. The request asks for no permits; an app asks
+        for them with `apphost.request_contract`
+        (`api/apphost/client/register.go:22-29` at astral-go `8bfa2352`). The default gate admits it on an unclaimed
         or claimed node, to a session with a token or without, and denies it
         on a fresh one, where `sys.register_manager` is the first app
         (`mod/apphost/src/config.go:85-111`). `name` is the app's own claim
@@ -831,6 +880,7 @@ APPHOST_TYPES: Final[Sequence[type]] = (
     ErrorMsg,
     HandleQueryMsg,
     HostInfoMsg,
+    HostedAppAction,
     IncomingQueryMsg,
     PingMsg,
     QueryAcceptedMsg,
