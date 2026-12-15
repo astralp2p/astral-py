@@ -40,10 +40,12 @@ two user ops the chain deleted after that: `user.accept_contract` and
 Membership. `user.adopt` and `user.introduce` are the two exceptions, since
 decisions D124 and D125 (2026-12-10). `User.adopt` is the inviting side of the
 join, sent as `join` is (`node`) to the member that carries it. `User.introduce(node)` makes
-this node present its membership to `node` in one read of `node`'s SwarmState
-and answers once this node counts `node` as a member; it pushes no contract.
-Both are read from astrald `84d76155` (`mod/user/src/op_adopt.go` and
-`op_introduce.go`). The pin's `user.adopt` took `identity=` and pushed a
+this node and `node` exchange memberships in one query this node makes
+(`user.exchange_membership`) and answers once this node counts `node` as a
+member; it pushes no contract. `adopt` is read from astrald `84d76155`
+(`mod/user/src/op_adopt.go`), `introduce` from astrald `84f6ad75`
+(`mod/user/src/op_introduce.go`). `Info.user` is the swarm user, read at
+astral-go `9fb021e`; `Info.user_id` returns it, not the contract's issuer. The pin's `user.adopt` took `identity=` and pushed a
 contract, and the pin's `user.introduce` pushed the active contract, which this
 SDK does not drive.
 

@@ -13,8 +13,9 @@ must agree:
   and `user.bootstrap` answering the user the BIP-39 test words derive, read
   raw after hand-framed words. From an isolated astrald built from `5b4dde12`
   with the default gate: `user.info` in each of the three node states, and
-  `user.bootstrap` called by the manager. `mod.user.info` is also pinned
-  against astral-go `2481dd7a`'s own output in `INFO_GO_VECTORS`.
+  `user.bootstrap` called by the manager; they predate `Info.User`, and the
+  tests decode them with it appended. `mod.user.info` is also pinned against
+  astral-go `9fb021e`'s own output in `INFO_GO_VECTORS`.
 - **Tier B** pins the eleven ops against `MockApphost`: the query string each
   one builds, the answer each one accepts, the two body-input ops' frame order
   and their absent terminator, and the guards that keep an empty target from
@@ -34,6 +35,7 @@ of every swarm read.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import pathlib
@@ -215,36 +217,37 @@ answered on that node, identical to `astral.BlueprintOf` at astral-go
 `2481dd7a`."""
 
 # Name -> (value, payload hex, JSON, text line, ObjectID), each string astral-go
-# `2481dd7a`'s output for the Go struct literal the value mirrors, from a program
+# `9fb021e`'s output for the Go struct literal the value mirrors, from a program
 # linked against it printing `hex.EncodeToString` of what `WriteTo` wrote,
 # `json.Marshal` of the value, the line `channel.TextSender` wrote, and
-# `astral.ResolveObjectID`. `info_claimed` is astral-go `12592999`'s output
-# instead: the program read `furry-bolt`'s claimed `user.info` (as `2481dd7a`
-# wrote it) into `user.Info`, kept its aliases, issuer, subject and expiry,
-# replaced the permits with one neutral `mod.objects.read_object_action`,
-# dropped both signatures, set `ContractID` to the edited contract's ID, and
-# wrote the four forms, which carry the contract's nil `ApprovalID`. astral-go
-# `91639546` read that payload back and wrote the same payload, text line and
-# ObjectID; its JSON, given here, names the field `RequestID`. The contract is
-# unsigned, so it pins the codec, not an authorization; its manager is the
-# secp256k1 base point.
+# `astral.ResolveObjectID`. The program read each payload of the earlier
+# generation (astral-go `2481dd7a`'s output; `info_claimed` astral-go
+# `12592999`'s, read back by `91639546`) into a struct of `Info`'s six older
+# fields, wrote that struct's payload, text line and ObjectID back byte for
+# byte, then wrote the four forms of a `user.Info` with the same six fields
+# and `User`: nil, save `info_claimed`'s, which is its contract's issuer.
+# `info_claimed`'s source was `furry-bolt`'s claimed `user.info` with the
+# permits replaced by one neutral `mod.objects.read_object_action`, both
+# signatures dropped and `ContractID` set to the edited contract's ID. The
+# contract is unsigned, so it pins the codec, not an authorization; its manager
+# is the secp256k1 base point.
 INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
     "info_fresh": (
-        "0000000005667265736800",
+        "000000000566726573680000",
         '{"NodeAlias":"","UserAlias":"","ContractID":null,"Contract":null,'
-        '"State":"fresh","Manager":null}',
-        "#[mod.user.info]:AAAAAAVmcmVzaAA=",
-        "data1b5af5ka33nb65jte6b8tgxtgp5bg631g8djfyz4e6fic6hqaqhfms",
+        '"State":"fresh","Manager":null,"User":null}',
+        "#[mod.user.info]:AAAAAAVmcmVzaAAA",
+        "data1b7ay943wnti6uhxghcndac5d1ouud6ftnwxqhggefkbqmnwbkd39e",
     ),
     "info_unclaimed": (
         "0000000009756e636c61696d6564010279be667ef9dcbbac55a06295ce870b07029bfc"
-        "db2dce28d959f2815b16f81798",
+        "db2dce28d959f2815b16f8179800",
         '{"NodeAlias":"","UserAlias":"","ContractID":null,"Contract":null,'
         '"State":"unclaimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bf'
-        'cdb2dce28d959f2815b16f81798"}',
+        'cdb2dce28d959f2815b16f81798","User":null}',
         "#[mod.user.info]:AAAAAAl1bmNsYWltZWQBAnm+Zn753LusVaBilc6HCwcCm/zbLc4o2Vny"
-        "gVsW+BeY",
-        "data1rrjr6e7kk3yfsa8o9coht8btgqaa47suqse9ynmndagph7ppwc7qu",
+        "gVsW+BeYAA==",
+        "data1rgzdnwkofxey68isjg1x36acx7hrttbgyoihwcxwm17m5mgfe8qw5",
     ),
     "info_claimed": (
         "0a66757272792d626f6c741130336134303239303a3833396639343164010000000000"
@@ -253,7 +256,8 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
         "1d0103b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1"
         "00000001011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f"
         "6e00011935f826fb049d7400000007636c61696d6564010279be667ef9dcbbac55a062"
-        "95ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "95ce870b07029bfcdb2dce28d959f2815b16f817980103a40290fa01b9127b06f3dd99"
+        "0219939274e2e61afab7445f608ad652839f941d",
         '{"NodeAlias":"furry-bolt","UserAlias":"03a40290:839f941d","ContractID":"'
         'data1j8ux64bxuk8zajnxy3cuecbu83ozazkur85arkdyimsdb1sp1d1on","Contract":{'
         '"Contract":{"ExpiresAt":"2027-07-26T19:41:11.017692532Z","Issuer":"03a4'
@@ -262,22 +266,40 @@ INFO_GO_VECTORS: dict[str, tuple[str, str, str, str]] = {
         'tion":1}],"RequestID":null,"Subject":"03b2704948bb2e4603ccb1bcd5f01f5df9'
         'aa52cbf94b6b54a3978df81185bd7ae1"},"IssuerSig":null,"SubjectSig":null},"'
         'State":"claimed","Manager":"0279be667ef9dcbbac55a06295ce870b07029bfcdb2d'
-        'ce28d959f2815b16f81798"}',
+        'ce28d959f2815b16f81798","User":"03a40290fa01b9127b06f3dd990219939274e2e6'
+        '1afab7445f608ad652839f941d"}',
         "#[mod.user.info]:CmZ1cnJ5LWJvbHQRMDNhNDAyOTA6ODM5Zjk0MWQBAAAAAAAAAJPN/tBfNR7"
         "4SJ4MsmhgZnzC+LqmQ+8EUMFV2GGVmyHKAgEBAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9gitZ"
         "Sg5+UHQEDsnBJSLsuRgPMsbzV8B9d+apSy/lLa1Sjl434EYW9euEAAAABAR5tb2Qub2JqZWN0cy5"
         "yZWFkX29iamVjdF9hY3Rpb24AARk1+Cb7BJ10AAAAB2NsYWltZWQBAnm+Zn753LusVaBilc6HCwc"
-        "Cm/zbLc4o2VnygVsW+BeY",
-        "data1x18jh4cya7hr8hquh77x63x1kwrbmafjcsb6p8yp88pf3ns1ch8j7",
+        "Cm/zbLc4o2VnygVsW+BeYAQOkApD6AbkSewbz3ZkCGZOSdOLmGvq3RF9gitZSg5+UHQ==",
+        "data1tsprkuwpooo4n5f68kxybzorrfjdr77potjz7hbdas64tokyg8qdg",
     ),
     "info_zero": (
-        "000000000000",
+        "00000000000000",
         '{"NodeAlias":"","UserAlias":"","ContractID":null,"Contract":null,'
-        '"State":"","Manager":null}',
-        "#[mod.user.info]:AAAAAAAA",
-        "data1boheqd85ns3wmowdhx7crka45ugnqsienmyfxfk6ar9p1aix9xa65",
+        '"State":"","Manager":null,"User":null}',
+        "#[mod.user.info]:AAAAAAAAAA==",
+        "data1b1fn3o9xqzwcfywfo535apiqewdfes4jtkejx3hmka8q9519othp5",
     ),
 }
+
+GO_INFO_BLUEPRINT = (
+    "000d6d6f642e757365722e696e666f000000070100094e6f6465416c6961731f61737472"
+    "616c2e626c75657072696e742e7072696d69746976655f737065630007737472696e6738"
+    "01000955736572416c6961731f61737472616c2e626c75657072696e742e7072696d6974"
+    "6976655f737065630007737472696e673801000a436f6e747261637449441961737472616c"
+    "2e626c75657072696e742e7074725f7370656300106f626a6563745f69642e7368613235"
+    "36010008436f6e74726163741961737472616c2e626c75657072696e742e7074725f7370"
+    "656300186d6f642e617574682e7369676e65645f636f6e74726163740100055374617465"
+    "1f61737472616c2e626c75657072696e742e7072696d69746976655f7370656300077374"
+    "72696e67380100074d616e616765721961737472616c2e626c75657072696e742e707472"
+    "5f7370656300086964656e74697479010004557365721961737472616c2e626c75657072"
+    "696e742e7074725f7370656300086964656e746974790000"
+)
+"""The payload of `astral.BlueprintOf(&user.Info{})` at astral-go `9fb021e`,
+written by the same program: `LIVE_INFO_NODE_BLUEPRINT`'s six fields, then
+`User`."""
 
 LIVE_NEW_NODE_CONTRACT_BODY = bytes.fromhex(
     "116d6f642e617574682e636f6e7472616374000000b0"  # frame: mod.auth.contract, 176 B
@@ -383,8 +405,32 @@ def with_nil_request_id(body: bytes, expires_at: str) -> bytes:
     return bytes([len(name)]) + name + len(payload).to_bytes(4, "big") + payload
 
 
-INFO_CLAIMED_BODY = with_nil_request_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653")
-"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `RequestID`."""
+def with_user(body: bytes, user: Identity | None) -> bytes:
+    """One captured `user.info` frame as astral-go `9fb021e` writes it.
+
+    The captures predate `User`, which astral-go `9fb021e` appends to
+    `user.Info` after `Manager` (`api/user/info.go:49` there), so they no
+    longer decode. The derived form is the capture with `User`'s nil flag, or
+    its presence byte and identity, after the payload and a frame length that
+    much greater. It is derived, not captured.
+    """
+    (type_name, payload), = frames_of(body)
+    payload += b"\x00" if user is None else b"\x01" + user.key
+    name = type_name.encode()
+    return bytes([len(name)]) + name + len(payload).to_bytes(4, "big") + payload
+
+
+INFO_FRESH_BODY = with_user(LIVE_INFO_FRESH_BODY, None)
+"""`LIVE_INFO_FRESH_BODY` with a nil `User`."""
+
+INFO_UNCLAIMED_BODY = with_user(LIVE_INFO_UNCLAIMED_BODY, None)
+"""`LIVE_INFO_UNCLAIMED_BODY` with a nil `User`."""
+
+INFO_CLAIMED_BODY = with_user(
+    with_nil_request_id(LIVE_INFO_CLAIMED_BODY, "19549323c0d33653"), BOOTSTRAP_USER
+)
+"""`LIVE_INFO_CLAIMED_BODY` with the contract's nil `RequestID` and with
+`User`, the user the node's contract names as its issuer."""
 
 NEW_NODE_CONTRACT_BODY = with_nil_request_id(
     LIVE_NEW_NODE_CONTRACT_BODY, "1945d65912793c2a"
@@ -484,18 +530,28 @@ class LiveCaptureTest(unittest.TestCase):
         return Info.read_payload(object_reader(payload)), payload
 
     def test_a_fresh_node_answers_its_state_and_nothing_else(self):
-        info, payload = self.info(LIVE_INFO_FRESH_BODY)
+        info, payload = self.info(INFO_FRESH_BODY)
         self.assertEqual(info, Info(state=STATE_FRESH))
         self.assertIsNone(info.manager)
         self.assertIsNone(info.contract)
+        self.assertIsNone(info.user)
         self.assertIsNone(info.user_id)
         self.assertEqual(payload_bytes(info), payload)
         self.assertEqual(payload.hex(), INFO_GO_VECTORS["info_fresh"][0])
 
     def test_an_unclaimed_node_answers_its_state_and_its_manager(self):
-        info, payload = self.info(LIVE_INFO_UNCLAIMED_BODY)
+        info, payload = self.info(INFO_UNCLAIMED_BODY)
         self.assertEqual(info, Info(state=STATE_UNCLAIMED, manager=LIVE_MANAGER))
         self.assertEqual(payload_bytes(info), payload)
+
+    def test_the_captures_without_user_are_refused(self):
+        """Each capture stops where `User`'s presence byte belongs, so it does
+        not decode, as astral-go `9fb021e` reads it as a truncated frame."""
+        for body in (LIVE_INFO_FRESH_BODY, LIVE_INFO_UNCLAIMED_BODY):
+            with self.subTest(body=body[-8:].hex()):
+                (_, payload), = frames_of(body)
+                with self.assertRaises(ShortRead):
+                    Info.read_payload(object_reader(payload))
 
     def test_the_claimed_info_frame_decodes_to_a_typed_info(self):
         info, _ = self.info(INFO_CLAIMED_BODY)
@@ -505,14 +561,24 @@ class LiveCaptureTest(unittest.TestCase):
         # astrald's DisplayName falls back to a short form for an identity the
         # directory has no alias for, so the user's "alias" is not a name.
         self.assertEqual(info.user_alias, "02ea6286:8832fcd2")
+        self.assertEqual(info.user, BOOTSTRAP_USER)
         self.assertEqual(info.user_id, BOOTSTRAP_USER)
         self.assertEqual(info.node_id, LIVE_NODE)
+
+    def test_the_user_is_user_and_not_the_contract_s_issuer(self):
+        """On a node a ManageSwarm holder brought in, the holder issued the
+        Membership; `user_id` reads `User`, which names the swarm user."""
+        info, _ = self.info(INFO_CLAIMED_BODY)
+        held = dataclasses.replace(info, user=OTHER)
+        self.assertEqual(held.contract.contract.issuer, BOOTSTRAP_USER)
+        self.assertEqual(held.user_id, OTHER)
+        self.assertIsNone(dataclasses.replace(info, user=None).user_id)
 
     def test_the_claimed_info_payload_re_encodes_to_the_bytes_it_arrived_as(self):
         """Decode then encode is the identity over the whole nested graph: an
         `Info`, a `SignedContract`, a `Contract`, three `Permit` elements each
-        with its own presence byte, two `Signature` pointers, then `State` and
-        the `Manager` pointer."""
+        with its own presence byte, two `Signature` pointers, then `State`, the
+        `Manager` pointer and the `User` pointer."""
         info, payload = self.info(INFO_CLAIMED_BODY)
         self.assertEqual(payload_bytes(info), payload)
 
@@ -671,7 +737,7 @@ class RoundTripTest(unittest.TestCase):
 
 
 class InfoGoVectorTest(unittest.TestCase):
-    """`mod.user.info` against astral-go `2481dd7a`'s own output, every form."""
+    """`mod.user.info` against astral-go `9fb021e`'s own output, every form."""
 
     def value(self, name: str) -> Info:
         payload = INFO_GO_VECTORS[name][0]
@@ -695,11 +761,13 @@ class InfoGoVectorTest(unittest.TestCase):
         self.assertEqual((claimed.state, claimed.manager), (STATE_CLAIMED, manager))
         self.assertEqual(claimed.node_alias, FURRY_BOLT_ALIAS)
         self.assertIsNone(claimed.contract.contract.request_id)
+        self.assertEqual(claimed.user, USER_ID)
+        self.assertEqual(claimed.user_id, claimed.contract.contract.issuer)
 
-    def test_state_and_manager_follow_the_four_older_fields(self):
+    def test_state_manager_and_user_follow_the_four_older_fields(self):
         """Appended in Go field order: the claimed payload is the four older
         fields' bytes, then `string8(state)`, then the manager's presence byte
-        and its 33 bytes."""
+        and its 33 bytes, then the user's."""
         payload = bytes.fromhex(INFO_GO_VECTORS["info_claimed"][0])
         claimed = self.value("info_claimed")
         head = payload_bytes(
@@ -710,9 +778,9 @@ class InfoGoVectorTest(unittest.TestCase):
                 contract=claimed.contract,
             )
         )
-        self.assertEqual(head[-2:], b"\x00\x00", "zero State, nil Manager")
-        tail = b"\x07claimed\x01" + claimed.manager.key
-        self.assertEqual(payload, head[:-2] + tail)
+        self.assertEqual(head[-3:], b"\x00\x00\x00", "zero State, nil Manager and User")
+        tail = b"\x07claimed\x01" + claimed.manager.key + b"\x01" + claimed.user.key
+        self.assertEqual(payload, head[:-3] + tail)
 
     def test_the_go_json_decodes_and_the_sdk_marshals_it(self):
         for name, (_, go_json, _, _) in INFO_GO_VECTORS.items():
@@ -734,18 +802,31 @@ class InfoGoVectorTest(unittest.TestCase):
             with self.subTest(vector=name):
                 self.assertEqual(str(object_id(self.value(name))), oid)
 
-    def test_the_declaration_is_the_node_s_blueprint(self):
-        """`objects.get_blueprint` on the isolated `5b4dde12` node, decoded."""
+    def test_the_declaration_is_astral_go_s_blueprint(self):
+        """`astral.BlueprintOf` at astral-go `9fb021e`, decoded: the
+        declaration field for field, `User` last."""
+        name = b"astral.blueprint"
+        go = decode(bytes([len(name)]) + name + bytes.fromhex(GO_INFO_BLUEPRINT))
+        self.assertEqual(str(go.type), Info.ASTRAL_TYPE)
+        self.assertEqual(
+            [(str(f.name), spec_of(f.spec)) for f in go.fields],
+            [(f.wire_name, f.spec) for f in Info.FIELDS],
+        )
+        self.assertEqual(Info.FIELDS[-1].wire_name, "User")
+        self.assertEqual(
+            [(f.name, spec_of(f.spec)) for f in blueprint_of(Info).fields],
+            [(f.wire_name, f.spec) for f in Info.FIELDS],
+        )
+
+    def test_the_node_s_blueprint_is_the_declaration_before_user(self):
+        """`objects.get_blueprint` on the isolated `5b4dde12` node, decoded:
+        every field but `User`, which that node predates."""
         name = b"astral.blueprint"
         node = decode(bytes([len(name)]) + name + bytes.fromhex(LIVE_INFO_NODE_BLUEPRINT))
         self.assertEqual(str(node.type), Info.ASTRAL_TYPE)
         self.assertEqual(
             [(str(f.name), spec_of(f.spec)) for f in node.fields],
-            [(f.wire_name, f.spec) for f in Info.FIELDS],
-        )
-        self.assertEqual(
-            [(f.name, spec_of(f.spec)) for f in blueprint_of(Info).fields],
-            [(f.wire_name, f.spec) for f in Info.FIELDS],
+            [(f.wire_name, f.spec) for f in Info.FIELDS[:-1]],
         )
 
     def test_the_state_constants_are_astral_go_s(self):
@@ -812,11 +893,14 @@ class BlueprintParityTest(unittest.TestCase):
 
     APPENDED = {
         "mod.user.expulsion": [("RequestID", "ptr:object_id.sha256")],
+        "mod.user.info": [("User", "ptr:identity")],
     }
     """Fields astral-go appends after the node's own, read ahead of the pins:
-    `Expulsion.RequestID` at astral-go `a338ea87`, which `furry-bolt`
-    predates. `test_the_expulsion_declaration_equals_astral_go_s_blueprint`
-    reads the whole schema from Go's own blueprint."""
+    `Expulsion.RequestID` at astral-go `a338ea87` and `Info.User` at astral-go
+    `9fb021e`, which `furry-bolt` predates.
+    `test_the_expulsion_declaration_equals_astral_go_s_blueprint` and
+    `InfoGoVectorTest.test_the_declaration_is_astral_go_s_blueprint` read the
+    whole schemas from Go's own blueprints."""
 
     GO_EXPULSION_BLUEPRINT = (
         "00126d6f642e757365722e657870756c73696f6e00000004010006497373756572"
@@ -1303,8 +1387,8 @@ class InfoOpTest(UserCase):
         """At the pin `user.info` answers in every state, so the probe is
         `state` and not `no active contract`."""
         for body, state in (
-            (LIVE_INFO_FRESH_BODY, STATE_FRESH),
-            (LIVE_INFO_UNCLAIMED_BODY, STATE_UNCLAIMED),
+            (INFO_FRESH_BODY, STATE_FRESH),
+            (INFO_UNCLAIMED_BODY, STATE_UNCLAIMED),
         ):
             with self.subTest(state=state):
                 api = await self.serving({OP_INFO: Accept(objects=[self.info_frame(body)])})
@@ -2176,6 +2260,29 @@ class CitationTest(unittest.TestCase):
     """The lines `Expulsion` cites at astral-go `a338ea87`, ahead of the pin:
     `RequestID` is the struct's last field, after `ExpelledAt`."""
 
+    INFO_USER_REV = "9fb021e"
+    ASTRAL_GO_LINES_INFO_USER = {
+        ("api/user/info.go", 26): "NodeAlias, UserAlias, ContractID, Contract and User are empty",
+        ("api/user/info.go", 27): "is StateClaimed.",
+        ("api/user/info.go", 29): "User is the swarm user the node belongs to: the root issuer",
+        ("api/user/info.go", 30): "Read the user from User, not from Contract.Issuer",
+        ("api/user/info.go", 31): "node that a ManageSwarmAction holder brought in, the holder",
+        ("api/user/info.go", 32): "Membership.",
+        ("api/user/info.go", 45): "this decoder reads an older binary Info as a truncated",
+        ("api/user/info.go", 46): "frame (io.EOF)",
+        ("api/user/info.go", 48): "a nil User.",
+        ("api/user/info.go", 49): "User *astral.Identity",
+        ("api/user/info.go", 50): "}",
+    }
+    """The lines `Info.user` cites at astral-go `9fb021e`, ahead of the pin
+    (astral-go pull request #236, not merged yet): `User` is the struct's last
+    field, after `Manager`."""
+
+    SWARM_USER_REV = "84f6ad75"
+    """The astrald revision whose `user.info` names the swarm user and whose
+    `user.introduce` exchanges memberships (astrald pull request stack
+    #815 to bundle E, not merged yet). The pin predates both."""
+
     def assert_lands(self, repo: str, anchors: dict, rev: str | None = None) -> None:
         for (path, number), expected in anchors.items():
             with self.subTest(file=path, line=number):
@@ -2194,6 +2301,48 @@ class CitationTest(unittest.TestCase):
     def test_every_astral_go_anchor_ahead_of_the_pin_lands_on_its_claim(self):
         self.assert_lands(reference.ASTRAL_GO, self.ASTRAL_GO_LINES_AHEAD, self.AHEAD_REV)
 
+    def test_every_info_user_anchor_lands_on_its_claim(self):
+        self.assert_lands(
+            reference.ASTRAL_GO, self.ASTRAL_GO_LINES_INFO_USER, self.INFO_USER_REV
+        )
+
+    def test_info_names_the_swarm_user_and_introduce_exchanges_memberships(self):
+        """`Info.user` and `User.introduce` say what `SWARM_USER_REV` does:
+        `user.info` sets `User` to the module's user and names it in
+        `UserAlias`, and `user.introduce` exchanges memberships through
+        `user.exchange_membership` under one 30-second bound."""
+        try:
+            info = reference.read(
+                reference.ASTRALD, "mod/user/src/op_info.go", self.SWARM_USER_REV
+            )
+            introduce = reference.read(
+                reference.ASTRALD, "mod/user/src/op_introduce.go", self.SWARM_USER_REV
+            )
+            exchange = reference.read(
+                reference.ASTRALD,
+                "mod/user/src/op_exchange_membership.go",
+                self.SWARM_USER_REV,
+            )
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        self.assertIn("info.User = mod.Identity()", info)
+        self.assertIn("mod.Dir.DisplayName(info.User)", info)
+        self.assertIn("mod.Dir.DisplayName(ac.Subject)", info)
+        for needle in (
+            "func (mod *Module) exchangeMembership(",
+            "func (mod *Module) awaitMember(",
+            ").ExchangeMembership(",
+            "introduceWait = 30 * time.Second",
+            'errors.New("the peer answered no membership of its own")',
+            '"wait for the membership of %v: %w"',
+            "astral.NewErrOriginNotAllowed(q.Origin())",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, introduce)
+        self.assertNotIn("presentMembership", introduce)
+        self.assertIn("func (mod *Module) OpExchangeMembership(", exchange)
+        self.assertIn("func (mod *Module) admitCallerMembership(", exchange)
+
     def test_the_module_cites_no_line_this_test_does_not_check(self):
         """A citation the suite does not read is a citation nobody re-reads."""
         source = pathlib.Path(user_module.__file__).read_text(encoding="utf-8")
@@ -2201,7 +2350,10 @@ class CitationTest(unittest.TestCase):
         checked = {
             (path, str(number))
             for path, number in [
-                *self.ASTRALD_LINES, *self.ASTRAL_GO_LINES, *self.ASTRAL_GO_LINES_AHEAD
+                *self.ASTRALD_LINES,
+                *self.ASTRAL_GO_LINES,
+                *self.ASTRAL_GO_LINES_AHEAD,
+                *self.ASTRAL_GO_LINES_INFO_USER,
             ]
         }
         self.assertEqual(cited - checked, set())

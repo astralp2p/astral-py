@@ -2166,3 +2166,31 @@ The apphost census stays at the pin, which carries `withdraw_relay`.
 This supersedes 11.15's statement that registration gives the app its `RelayFor` contract.
 11.12's census, which names `apphost.withdraw_relay`, stays a statement about the pin. The
 other amendments of both stand.
+
+## 11.22 Sections 11.9 and 11.17 — `user.info` names the swarm user; `user.introduce` exchanges memberships (AMENDED, implemented)
+
+astral-go `9fb021e` (pull request #236, not merged yet) appends `User *astral.Identity` to
+`mod.user.info` after `Manager` (`api/user/info.go:49` there): the swarm user, the root issuer
+of the node's Membership chain, empty unless the node is claimed. On a node that a
+`mod.user.manage_swarm_action` holder brought in, the holder issued the Membership, so the
+contract's issuer is not the user. An `Info` payload without `User` is a truncated frame there.
+astrald `84f6ad75` (bundle E of the stack on astrald pull request #815, not merged yet) sets
+`User` on a claimed node and names it in `UserAlias` (`mod/user/src/op_info.go`), and its
+`user.introduce` exchanges memberships with the node named in one query this node makes,
+`user.exchange_membership`: this node sends its membership first, the node admits it and answers
+its own, which this node admits; both nodes then follow each other's SwarmState
+(`mod/user/src/op_introduce.go`, `op_exchange_membership.go`). The 30-second bound and the
+refusals of 11.17 stand; the node answers `the peer answered no membership of its own` when the
+exchange returns none.
+
+**Amendment: `Info.user` and `Info.user_id`.** `Info` declares `user`, a `Ptr(identity)` after
+`manager`, and `user_id` returns it rather than the active contract's issuer. The captured
+`user.info` answers predate the field and no longer decode; the tests decode them with `User`
+appended (`test_api_user.with_user`). `INFO_GO_VECTORS` and `GO_INFO_BLUEPRINT` are astral-go
+`9fb021e`'s output. `User.introduce`'s docstring describes the exchange; the SDK has no client
+for `user.exchange_membership`, a query one node makes to another as itself.
+`test_info_names_the_swarm_user_and_introduce_exchanges_memberships` reads both ops at astrald
+`84f6ad75`.
+
+This supersedes 11.17's statement that `user.introduce` makes one presenting read, and 11.9's
+field list of `mod.user.info`. The other amendments of both stand.

@@ -7,11 +7,13 @@ isolated astrald built from `5f17900d`, each verified there, and the argument na
 alone (`mod/user/src/op_contract.go:24`). `user.join` changed after that node: it
 waits for the user, and from astrald `63c94b69` on neither it nor `user.adopt`
 takes a `tier`. `user.adopt` and `user.introduce` returned
-after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. The three are
-read from astrald `84d76155`, a later revision of the SwarmState chain:
-`mod/user/src/op_join.go`, `mod/user/src/op_adopt.go` and
-`mod/user/src/op_introduce.go` there. The invitation rule of `join` is from
-`c767c007` on; `2a42b5ab` admits an invitation of any origin.
+after astrald `411e9fce` (decisions D124 and D125) as SwarmState ops. `join` and
+`adopt` are read from astrald `84d76155`, a later revision of the SwarmState chain:
+`mod/user/src/op_join.go` and `mod/user/src/op_adopt.go` there. `introduce` is
+read from astrald `84f6ad75`, where it exchanges memberships through
+`user.exchange_membership` (`mod/user/src/op_introduce.go` there). The
+invitation rule of `join` is from `c767c007` on; `2a42b5ab` admits an
+invitation of any origin.
 `test_adopt_and_introduce_arguments_astrald_declares` reads the arguments of
 `adopt` and `introduce` and the texts `ERR_NODE_ALREADY_MEMBER` and
 `ERR_INTRODUCE_SELF` at astrald `2a42b5ab` and at the astral-go it requires.
@@ -58,8 +60,9 @@ The field order below is the node's own, read from
 `objects.get_blueprint?type=mod.user.info` on `furry-bolt`. The same query answered for
 `mod.user.expulsion`, `mod.user.signed_expulsion` and `mod.users.swarm_member`,
 and every field order below is that answer, save the `RequestID` that
-`Expulsion` appends ahead of the pins; `mod.user.bootstrap_result`'s is the
-same query's answer on an isolated astrald built from `5f17900d`.
+`Expulsion` and the `User` that `Info` append ahead of the pins;
+`mod.user.bootstrap_result`'s is the same query's answer on an isolated
+astrald built from `5f17900d`.
 The
 action types are **refused** by that op -- `BlueprintFromType …Action: type
 auth.Action does not implement Object and is not a supported container` -- which
@@ -379,9 +382,23 @@ class Info:
     `0000000005667265736800` from a fresh node, and the unclaimed and claimed
     answers that `tests/test_api_user.py` pins as byte vectors.
 
-    `node_alias` and `user_alias` are the
-    directory's **display names** for the contract's subject and issuer at the
-    moment of the query, so neither is a stable identifier and neither is part
+    **`user` is the swarm user, read ahead of the pins.** astral-go `9fb021e`
+    appends `User *astral.Identity` after `Manager` (`api/user/info.go:49`
+    there), empty unless `state` is `STATE_CLAIMED` (`api/user/info.go:26-27`
+    there): the root issuer of the node's Membership chain. On a node that a
+    `mod.user.manage_swarm_action` holder brought in, the holder issued the
+    Membership, so the contract's issuer is the holder and `user` is the user
+    (`api/user/info.go:29-32` there). astrald `84f6ad75` sets it on a claimed
+    node to the user the module keeps apart from the active contract (`OpInfo`
+    in `mod/user/src/op_info.go` there). The field is appended, so a payload
+    without it ends where its presence byte belongs and does not decode here,
+    as astral-go `9fb021e` reads it as a truncated frame
+    (`api/user/info.go:45-46` there); a node older than the field cannot be
+    read.
+
+    `node_alias` and `user_alias` are the directory's **display names** for
+    the contract's subject and the swarm user at the moment of the query
+    (astrald `84f6ad75`), so neither is a stable identifier and neither is part
     of the contract. `Dir.DisplayName` is an alias when there is one, else a
     resolver's name, else the identity's fingerprint -- eight hex characters, a
     colon, eight hex characters (`astrald/mod/dir/src/module.go:105`); the zero
@@ -403,13 +420,17 @@ class Info:
     )
     state: str = wire("State", Primitive("string8"))
     manager: Identity | None = wire("Manager", Ptr("identity"))
+    user: Identity | None = wire("User", Ptr("identity"))
 
     @property
     def user_id(self) -> Identity | None:
-        """The user this node belongs to: the active contract's issuer."""
-        if self.contract is None or self.contract.contract is None:
-            return None
-        return self.contract.contract.issuer
+        """The user this node belongs to: `user`, the root issuer of its
+        Membership chain.
+
+        Not the active contract's issuer, which is a
+        `mod.user.manage_swarm_action` holder on a node the holder brought in.
+        """
+        return self.user
 
     @property
     def node_id(self) -> Identity | None:
@@ -781,20 +802,23 @@ class User(ModuleClient):
         SwarmState. RR, one `ack`. **Mutates.**
 
         For two members that no member links yet, such as two nodes that share
-        no peer. This node finds a route to `node` and makes one presenting
-        read: it reads `node`'s SwarmState (`user.follow_swarm_state`) as
-        itself and sends its own membership as the first object of that read.
-        `node` admits the membership by its signatures and the user's anchor,
-        then serves the read. This node follows `node`'s SwarmState until it
-        holds `node`'s membership, and `node`, which now counts this node as a
-        member, follows this node's in turn. Only this node presents a
-        membership. **No contract is pushed** (decision D125): every entry a
-        node admits arrives through a read.
+        no peer: each holds none of the other's membership, so each would
+        refuse the other's read of its SwarmState. This node finds a route to
+        `node` and exchanges memberships with it in one query it makes as
+        itself, `user.exchange_membership`: it sends its own membership as the
+        query's first object, `node` adds it to its SwarmState, which admits it
+        by its signatures and the user's anchor, and `node` answers its own
+        membership, which this node adds the same way. This node then follows
+        `node`'s SwarmState (`user.follow_swarm_state`) until it counts `node`
+        as a member, and `node`, which now counts this node as a member,
+        follows this node's in turn. **No contract is pushed** (decision
+        D125): both memberships travel in the one query this node makes, and
+        each node admits the other's as it admits every entry.
 
         The `ack` arrives once this node counts `node` as a member. The route,
-        the presenting read and that wait share one bound of 30 seconds; past
-        it the node answers an error that starts with `wait for the membership
-        of`. `timeout` bounds the whole call (`Client.call_one`).
+        the exchange and that wait share one bound of 30 seconds; past it the
+        node answers an error that starts with `wait for the membership of`.
+        `timeout` bounds the whole call (`Client.call_one`).
 
         The op adds no node without an active contract to the swarm: such a
         node enters through `join` or `adopt`. A node restored from the user's
@@ -810,13 +834,18 @@ class User(ModuleClient):
         (`not permitted`; the user holds the action), an active contract past
         its expiry (`contract expired`), and a `node` the user has expelled
         (`ERR_EXPELLED`). After the checks it answers `route not found` when it
-        finds no route to `node`, `node`'s refusal of the read, and the
-        `wait for the membership of` error above. Each is a `RemoteError`
-        whose message is the node's text.
+        finds no route to `node`, `node`'s refusal of the exchange, an error
+        that starts with `the peer answered no membership of its own` when
+        `node`'s answer is not its own membership, and the `wait for the
+        membership of` error above. Each is a `RemoteError` whose message is
+        the node's text.
 
-        Sourced from astrald `84d76155`: `mod/user/src/op_introduce.go`
-        (`OpIntroduce`, `introduce`, `awaitMember`) and `presentMembership` in
-        `mod/user/src/swarm_sync.go`.
+        Sourced from astrald `84f6ad75`: `mod/user/src/op_introduce.go`
+        (`OpIntroduce`, `introduce`, `exchangeMembership`, `awaitMember`) and
+        `mod/user/src/op_exchange_membership.go` (`OpExchangeMembership`,
+        `admitCallerMembership`). The SDK has no client for
+        `user.exchange_membership`: a node makes that query to another node,
+        as itself.
 
         **`node`, not `target`.** `node` is a directory name or an identity,
         sent under the wire key `identity` for the node to resolve, as `expel`
