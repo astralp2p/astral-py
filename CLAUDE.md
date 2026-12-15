@@ -10,20 +10,24 @@ section numbers below cite it. Section 11 holds
 amendments that supersede the sections they name. **Section 11.4 is deferred**:
 the wire core's `Any`/nil behaviour stays as it is.
 
-Authorities, in precedence order: the live node, astral-go
-(`../astral-go/main` @ `cb72c2ce`, main with the interim ports, which carries
-the register and manager requests and the `RequestID` fields below), astrald
-(`411e9fce`, the tip of the SwarmState chain, astrald pull request #774, which
-requires astral-go `cb72c2ce` at `go.mod:7`), astral-docs (`.ai/system` @
-`280d6dff`, the pin of that tip). The SDK supports the node at the tip and no
-older one.
+Authorities, in precedence order: the live node, astral-go (`9fb021e`, the
+pushed head of astral-go pull request #236, which carries the register and
+manager requests, the `RequestID` fields below and the contracts of the
+SwarmState bundles), astrald (`84f6ad75`, the pushed head of the astrald stack
+that pull requests #815 and #816 start, which requires astral-go `9fb021e` at
+`go.mod:7`), astral-docs (`.ai/system` @ `98c75e07`, the pushed head of
+astral-docs pull request #263). None of the three is merged yet; re-pin to the
+merges once they land. The SDK supports the node at the tip and no older one.
 
-**The test pins have not moved.** `tests/reference.py` still reads every
-`path:line` citation in `astral/api/*.py` at astrald `6974d9e7` and astral-go
-`1ec701ca`, the revisions the package was last read at in full; only the claims
-that name `411e9fce` or an interim revision are read there. A citation read at
-a pin is a claim about that pin, not about the tip, and moving the pins is a
-re-read of the whole package. `astral.api.auth.Contract.signable_text` is read
+**The astrald test pin is the head of the contracts stack.** `tests/reference.py`
+reads every `path:line` citation in `astral/api/*.py` at astrald `84f6ad75`,
+the pushed head of the astrald stack that pull requests #815 and #816 start
+(none merged yet), and astral-go `1ec701ca`; the claims that name
+`411e9fce` or an interim revision are read there. astrald `84f6ad75` requires
+astral-go `9fb021e` (`go.mod:7`), and the astral-go pin was not moved: a
+claim read ahead of it names its revision. A citation read at a pin is a
+claim about that pin, and moving a pin is a re-read of the whole package.
+Re-pin astrald to the merge of that stack once it lands. `astral.api.auth.Contract.signable_text` is read
 at astral-go `9fb021e`, whose `SignableText` is the line astrald `63c94b69`
 checks; `test_api_auth.ContractTextGoVectorTest` holds it to astral-go's own
 output (`tests/vectors/contract_text.json`).

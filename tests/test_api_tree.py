@@ -1086,7 +1086,7 @@ class CitationTest(unittest.TestCase):
         # ST+follow is a real mode and `tree.get` is not in it.
         "mod/services/src/op_discover.go:39": "An eos ends the initial attempt",
         "mod/services/src/op_discover.go:41": "with follow it carries later views",
-        "mod/services/src/op_discover.go:260": "return s.send(&astral.EOS{})",
+        "mod/services/src/op_discover.go:299": "return s.send(&astral.EOS{})",
     }
 
     def check(self, repo: str, citations: dict[str, str]) -> None:

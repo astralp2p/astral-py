@@ -16,8 +16,8 @@ All four generate or derive and store nothing, on the node's side and on this
 one. No action gates any of the four (the comment above each `Op` method in
 `astrald/mod/bip137sig/src/op_*.go`). The apphost gate decides who reaches
 them: none is on the default tokenless list, the fresh list or the unclaimed
-list, and the claimed list is `*` (`astrald/mod/apphost/src/config.go:85-111`
-at `6974d9e7`), so under the defaults a session with a token reaches them on a
+list, and the claimed list is `*` (`astrald/mod/apphost/src/config.go:94-122`
+at `84f6ad75`), so under the defaults a session with a token reaches them on a
 claimed node, and a session without one, or any session on a node that is not
 claimed, is denied.
 
@@ -30,7 +30,7 @@ wallet's master secret and the node op sends them across the socket to another
 process. `bip137sig.seed` takes the passphrase as a **query argument**. astrald
 writes the query string of every routed query to its log at the default
 verbosity (`astrald/core/router.go:83`), and replaces the value of a
-`passphrase` argument there with `<redacted>` (`astrald/core/query_log.go:12`),
+`passphrase` argument there with `<redacted>` (`astrald/core/query_log.go:14`),
 so the routed-query log line does not carry the passphrase. `seed_local` sends
 nothing.
 
@@ -472,7 +472,7 @@ class Bip137Sig(ModuleClient):
 
         **The passphrase crosses the socket as a query argument.** astrald
         logs every routed query string with the `passphrase` value redacted
-        (`astrald/core/query_log.go:12`); `seed_local` is the same computation
+        (`astrald/core/query_log.go:14`); `seed_local` is the same computation
         with nothing on the socket.
 
         The mnemonic is validated here before it is sent, by the same rules the

@@ -909,14 +909,14 @@ class AstraldParityTest(unittest.TestCase):
         logged at verbosity zero, and the logged form redacts `passphrase`.
 
         The line numbers are asserted as well as the text, because the module
-        cites `core/router.go:83` and `core/query_log.go:12`, and a citation
+        cites `core/router.go:83` and `core/query_log.go:14`, and a citation
         nothing reads is a citation nobody re-reads. The pin is
         `reference.PINS`, so upstream drift is a deliberate bump here rather
         than a red suite on somebody else's pull."""
         lines = self.source(reference.ASTRALD, "core/router.go").splitlines()
         self.assertIn('Infov(0, "%v routed in %v", logged, d)', lines[82])
         redaction = self.source(reference.ASTRALD, "core/query_log.go").splitlines()
-        self.assertIn('"passphrase": true', redaction[11])
+        self.assertIn('"passphrase": true', redaction[13])
 
 
 # --- Tier C: the live node ------------------------------------------------

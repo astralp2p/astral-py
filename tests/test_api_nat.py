@@ -742,7 +742,7 @@ class ReferenceClaimTest(unittest.TestCase):
         src = self.source(reference.ASTRALD, "mod/nat/src/op_punch.go")
         self.assertIn('Identity string `query:"required"`', src)
         self.assertIn("mod.Dir.ResolveIdentity(args.Identity)", src)
-        self.assertIn("client.NodePunch(ctx, target, localIP, puncher)", src)
+        self.assertIn("client.NodePunch(ctx, target, localIP, puncher,", src)
 
     def test_the_two_dropped_ops_need_a_puncher(self):
         """Both astral-go clients take a `nat.Puncher`, or drive a handshake

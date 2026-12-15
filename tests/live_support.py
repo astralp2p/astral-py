@@ -58,7 +58,7 @@ def token() -> str | None:
     """The token every live client presents, or `None` for a token-less one.
 
     astrald's apphost gate confines a session without a token to the ops
-    `gate.tokenless` lists (`mod/apphost/src/gate.go:24-26` at `6974d9e7`), and
+    `gate.tokenless` lists (`mod/apphost/src/gate.go:24-26` at `84f6ad75`), and
     the read-only ops this tier runs are not on the default list, so a run
     against a node at the pin sets `ASTRAL_TEST_NODE_TOKEN` to a token the node
     maps to its own identity, which is the caller the tier's assertions call

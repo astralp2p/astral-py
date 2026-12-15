@@ -1672,9 +1672,9 @@ class LiveAuthTest(live_support.LiveCase):
         `type auth.Action does not implement Object and is not a supported
         container`. `5b1d282` added both, and `specFromType` probes
         `tryObjectType` ahead of its container dispatch, so the embedded field
-        now yields a `RefSpec` naming `mod.auth.action`. astrald `6974d9e7`
-        requires `1ec701ca`, the SDK's own astral-go pin, which is past
-        `5b1d282`.
+        now yields a `RefSpec` naming `mod.auth.action`. astrald `84f6ad75`
+        requires `9fb021e`, which is past `5b1d282`, as the SDK's own
+        astral-go pin `1ec701ca` is.
         """
         async with await self.client() as client:
             for name in (
@@ -1770,23 +1770,17 @@ class ReaderSourceTest(unittest.TestCase):
             (19, 'Where("starts_at <= ?", now)'),
             (20, 'Where("expires_at > ?", now)'),
             (21, 'Where("withdrawn_at IS NULL")'),
-            (67, "withdrawContracts marks every unexpired, unwithdrawn contract"),
-            (82, 'Update("withdrawn_at", now)'),
-            (84, "}"),
+            (86, "withdrawContractsTo marks every unexpired, unwithdrawn contract"),
+            (101, 'Update("withdrawn_at", now)'),
+            (103, "}"),
         ):
             with self.subTest(line=number):
                 self.assertIn(fragment, lines[number - 1])
-        withdraw = self.source(reference.ASTRALD, "mod/apphost/src/op_withdraw_relay.go")
-        self.assertIn("mod.Auth.WithdrawContracts(identity, &nodes.RelayForAction{})", withdraw)
-        # astrald `63c94b69` renames the op, and it withdraws hosted_app contracts.
-        try:
-            renamed = reference.read(
-                reference.ASTRALD, "mod/apphost/src/op_withdraw_hosted_app.go", "63c94b69"
-            )
-        except reference.Unavailable as exc:  # pragma: no cover
-            self.skipTest(str(exc))
+        withdraw = self.source(
+            reference.ASTRALD, "mod/apphost/src/op_withdraw_hosted_app.go"
+        )
         self.assertIn(
-            "mod.Auth.WithdrawContractsTo(identity, &apphost.HostedAppAction{})", renamed
+            "mod.Auth.WithdrawContractsTo(identity, &apphost.HostedAppAction{})", withdraw
         )
 
     def test_batch_mirrors_an_explicit_terminator_and_not_an_eof(self):

@@ -10,7 +10,7 @@ client below.
 ## Where the citations point
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
-pins, astrald `6974d9e7` and astral-go `1ec701ca`**, which carry `mod/sys`
+pins, astrald `84f6ad75` and astral-go `1ec701ca`**, which carry `mod/sys`
 and `api/sys` (`tests/test_api_sys.py`, `CitationTest`), **except the
 manager request's, which are read at astral-go `8bfa2352`** (see
 `RegisterManagerRequest`). The protocol text is astral-docs
@@ -27,13 +27,14 @@ permits in `ContractPermits` alone
 (`api/sys/register_manager_request.go:31-44` there). The op provisions a new
 App identity as `apphost.register` does, holding the permits the request asks
 for, writes the manager record last and answers the access token
-(`mod/sys/src/op_register_manager.go:38-63`, `OpRegisterManager`;
-`appointManager`, `:67-88`). The request's `Policies` field stays on the wire,
+(`mod/sys/src/op_register_manager.go:33-58`, `OpRegisterManager`;
+`appointManager`, `:62-81`). The request's `Policies` field stays on the wire,
 and this client always sends it empty. The op refuses a network origin
-(`mod/sys/src/op_register_manager.go:43-45`), then answers an invalid permit
-with an `error_message` (`validateManagerRequest`,
-`mod/sys/src/op_register_manager.go:93-118`), and a node that is not fresh
-with `node is not fresh` (`api/sys/errors.go:7`, `ErrNotFresh`).
+(`mod/sys/src/op_register_manager.go:38-40`), then answers with an
+`error_message` a request that names a policy binding (`validateManagerRequest`,
+`mod/sys/src/op_register_manager.go:83-94`, `policies are removed: send no
+Policies`), a node that is not fresh (`node is not fresh`, `api/sys/errors.go:7`,
+`ErrNotFresh`) and a permit provisioning refuses.
 
 The node stores the manager at `/mod/sys/manager`, and a node with no record
 there reads the one at `/mod/apphost/manager`, where an apphost-appointed
@@ -44,20 +45,24 @@ manager is appointed or a user owned the node before; else fresh
 
 **The gate.** The default gate lists `sys.register_manager` on
 `gate.tokenless` and on `gate.states.fresh`
-(`mod/apphost/src/config.go:89,95`). So a fresh node admits the op to a
+(`mod/apphost/src/config.go:98,104`). So a fresh node admits the op to a
 session with a token or without, an unclaimed node's list does not name it and
 denies it, and a claimed node's `*` admits it and the op answers
 `node is not fresh`.
 
 **The manager holds `mod.auth.configure_node_state_action` in every node state,
-claimed included** (`mod/sys/src/authorizers.go:16-18,39-42`,
-`AuthorizeConfigureNodeState` and `isManager`). It also holds `mod.vfs.manage_action` and
-`mod.vfs.read_action` over every VFS of the node, in every node state, and no
-`mod.vfs.write_action` (`mod/sys/src/authorizers.go:20-36`,
-`AuthorizeVFSManage` and `AuthorizeVFSRead`; astral-go
-`api/vfs/actions.go:16,54`). The manager may claim the node with
-`user.bootstrap` or `user.join` (`mayClaim`,
-`mod/user/src/op_bootstrap.go:198-204`).
+claimed included** (`mod/sys/src/authorizers.go:11-20,71-75`,
+`AuthorizeConfigureNodeState` and `isManager`). It also holds
+`mod.vfs.manage_action` and `mod.vfs.read_action` over every VFS of the node,
+in every node state, and no `mod.vfs.write_action`
+(`mod/sys/src/authorizers.go:22-38`, `AuthorizeVFSManage` and
+`AuthorizeVFSRead`; astral-go `api/vfs/actions.go:16,54`),
+`mod.auth.register_signer_action` while the node is unclaimed, and
+`mod.auth.admin_manage_apps_action` for a query that originates on the node
+(`mod/sys/src/authorizers.go:40-69`, `AuthorizeRegisterSigner` and
+`AuthorizeAdminManageApps`). The manager may claim the node with
+`user.bootstrap` or `user.join` (`isNodeOrManager`,
+`mod/user/src/op_bootstrap.go:298-303`).
 
 **What was verified, and against which node.** The answers
 `tests/test_api_sys.py` pins were captured from `apphost.register_manager` on
@@ -104,7 +109,7 @@ ERR_NOT_FRESH: Final = "node is not fresh"
 
 Sent as an `error_message` after the op accepts, which surfaces as
 `RemoteError` with this `message` (`api/sys/errors.go:7`, `ErrNotFresh`, sent by
-`appointManager`, `mod/sys/src/op_register_manager.go:72`). An unclaimed node
+`appointManager`, `mod/sys/src/op_register_manager.go:67`). An unclaimed node
 under the default gate denies the query instead, which surfaces as `Denied`.
 """
 
@@ -138,14 +143,16 @@ class RegisterManagerRequest:
     `policies` is a wire field the node refuses when it is not empty; this
     SDK always sends it empty.
 
-    **A node at the astrald pin cannot read this request.** astrald
-    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has
+    **A node at the astrald pin reads this request; astral-go's pin does not
+    declare it.** astrald `84f6ad75` reads the type astral-go `9fb021e`
+    declares (`go.mod:7` there), `Name`, `ContractPermits` and `Policies`, as
+    `8bfa2352` does. astral-go `1ec701ca`, the astral-go pin, declares
     `GrantPermits` between `Name` and `ContractPermits`
-    (`api/sys/register_manager_request.go:36-41` at `1ec701ca`), so it reads
-    the contract permits as grant permits, the empty `Policies` as the
-    contract permits, and then finds no `Policies` left to read (inferred
-    from the two field lists). Moving the pins onto astral-go `8bfa2352` and
-    an astrald built on it ends that.
+    (`api/sys/register_manager_request.go:36-41` at `1ec701ca`), so a node built
+    on it reads the contract permits as grant permits, the empty `Policies` as
+    the contract permits, and then finds no `Policies` left to read (inferred
+    from the two field lists). Moving the astral-go pin onto `9fb021e` ends the
+    read ahead.
     """
 
     name: str = wire("Name", Primitive("string8"))
@@ -179,7 +186,7 @@ class Sys(ModuleClient):
         The node provisions the identity as `apphost.register` does, records
         the appointment last and answers the manager's token
         (`api/sys/client/register_manager.go:26-42`,
-        `mod/sys/src/op_register_manager.go:67-88`). The node is then unclaimed,
+        `mod/sys/src/op_register_manager.go:62-81`). The node is then unclaimed,
         `user.info` names the manager, and the manager may claim the node with
         `user.bootstrap` or `user.join`.
 
@@ -191,16 +198,17 @@ class Sys(ModuleClient):
         through to the query keywords, which refuse it with `TypeError`. The
         query carries no argument and the request travels on the channel as
         one object, as astral-go's client sends it, here even when every field
-        is empty. A node at the astrald pin cannot read the request (see
+        is empty. A node at the astrald pin reads the request (see
         `RegisterManagerRequest`).
 
         The default gate admits the op on a fresh node, to a session with a
         token or without, and denies it on an unclaimed node, which surfaces
-        as `Denied` (`mod/apphost/src/config.go:93-109`). Past
-        the gate the node accepts, then answers a network origin, an invalid
-        permit and a node that is not fresh
-        (`ERR_NOT_FRESH`) with an `error_message`, each a `RemoteError`
-        (`mod/sys/src/op_register_manager.go:43-58`).
+        as `Denied` (`mod/apphost/src/config.go:102-119`). Past
+        the gate the node accepts, then answers a network origin, a request
+        that names a policy binding, a node that is not fresh
+        (`ERR_NOT_FRESH`) and a permit provisioning refuses with an
+        `error_message`, each a `RemoteError`
+        (`mod/sys/src/op_register_manager.go:38-53`).
         """
         req = RegisterManagerRequest(
             name=_app_name(name, OP_REGISTER_MANAGER) or "",

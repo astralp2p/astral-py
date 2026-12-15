@@ -245,7 +245,7 @@ REGISTER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
 
 # `astral.BlueprintOf` at astral-go `8bfa2352`, the function a node's
 # `objects.get_blueprint` answers with (`mod/objects/src/module.go:238-256` at
-# astrald `6974d9e7`), decoded.
+# astrald `84f6ad75`), decoded.
 REGISTER_BLUEPRINTS = {
     "mod.apphost.register_request": [
         ("Name", Primitive("string8")),
@@ -475,19 +475,19 @@ class RegisterRequestTypesTest(unittest.TestCase):
              "func (mod *Module) GetBlueprint(typeName string)"),
             (reference.ASTRALD, None, "mod/objects/src/module.go", 255,
              "astral.BlueprintOf(proto)"),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 251,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 486,
              'refuseRemovedArgs(queryString, "name", "grant_permits", "contract_permits")'),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 255,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 490,
              "var req *apphostapi.RegisterRequest"),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 258, "}"),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 56,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 493, "}"),
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 106,
              "identities minted over a link"),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 58,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 108,
              "NewErrOriginNotAllowed"),
-            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 59, "}"),
-            (reference.ASTRALD, None, "mod/apphost/src/validate_permits.go", 25,
+            (reference.ASTRALD, None, "mod/apphost/src/op_register.go", 109, "}"),
+            (reference.ASTRALD, None, "mod/apphost/src/refuse_removed_args.go", 9,
              "refuseRemovedArgs returns an error"),
-            (reference.ASTRALD, None, "mod/apphost/src/validate_permits.go", 31,
+            (reference.ASTRALD, None, "mod/apphost/src/refuse_removed_args.go", 15,
              "func refuseRemovedArgs"),
         )
         for repo, rev, path, number, fragment in cites:
@@ -1182,9 +1182,9 @@ class GateCitationTest(unittest.TestCase):
 
     def test_every_anchor_lands_on_its_claim(self):
         cites = (
-            (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 196,
-             "mayClaim reports whether caller may claim this node"),
-            (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 204, "}"),
+            (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 298,
+             "isNodeOrManager reports whether caller is this node or its manager"),
+            (reference.ASTRALD, "mod/user/src/op_bootstrap.go", 303, "}"),
         )
         for repo, path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}"):
@@ -1591,10 +1591,9 @@ class SecurityNoteTest(unittest.TestCase):
 
     # At the pin. The ops that ask an action before they touch what they guard.
     TOKEN = {"create_token", "delete_token", "list_tokens"}
-    # `withdraw_relay` takes back an app's relay contract and has no client here.
-    # astrald `63c94b69` renames it `withdraw_hosted_app`; moving the pin
-    # re-counts it under that name.
-    ADMIN_MANAGE_APPS = TOKEN | {"withdraw_relay"}
+    # `withdraw_hosted_app` takes back an app's hosted_app contracts and has no
+    # client here; astrald `63c94b69` renamed it from `withdraw_relay`.
+    ADMIN_MANAGE_APPS = TOKEN | {"withdraw_hosted_app"}
     SERVE_APPS = {"register_handler"}
     # The ops with a client here.
     CLIENTS = {
@@ -1756,6 +1755,7 @@ class SecurityNoteTest(unittest.TestCase):
                 "apphost.register_handler",
                 "apphost.cancel",
                 "nodes.resolve_endpoints",
+                "crypto.register_signer",
             ],
         )
         self.assertIn("Claimed: []string{gateAny}", defaults)
@@ -1777,20 +1777,24 @@ class SecurityNoteTest(unittest.TestCase):
         """
         admin = "AdminManageAppsAction"
         cites = (
-            (f"{self.SRC}/op_list_tokens.go", 24, "OriginNetwork"),
-            (f"{self.SRC}/op_list_tokens.go", 30, admin),
-            (f"{self.SRC}/op_create_token.go", 21, "OriginNetwork"),
-            (f"{self.SRC}/op_create_token.go", 25, admin),
-            (f"{self.SRC}/op_delete_token.go", 23, "OriginNetwork"),
-            (f"{self.SRC}/op_delete_token.go", 27, admin),
+            (f"{self.SRC}/op_list_tokens.go", 25, "OriginNetwork"),
+            (f"{self.SRC}/op_list_tokens.go", 31, admin),
+            (f"{self.SRC}/op_create_token.go", 22, "OriginNetwork"),
+            (f"{self.SRC}/op_create_token.go", 26, admin),
+            (f"{self.SRC}/op_delete_token.go", 24, "OriginNetwork"),
+            (f"{self.SRC}/op_delete_token.go", 28, admin),
             (f"{self.SRC}/op_cancel.go", 35, "OriginNetwork"),
             (f"{self.SRC}/op_cancel.go", 37, "}"),
             (f"{self.SRC}/op_cancel.go", 41, "answers as a missing one"),
             (f"{self.SRC}/op_cancel.go", 45, "}"),
-            (f"{self.SRC}/op_cancel.go", 62, "func (mod *Module) mayCancel"),
+            (f"{self.SRC}/op_cancel.go", 63, "func (mod *Module) mayCancel"),
+            (f"{self.SRC}/op_cancel.go", 69, "}"),
             (f"{self.SRC}/op_register_handler.go", 33, "ServeAppsAction"),
-            (f"{self.SRC}/authorize_admin_manage_apps.go", 19, "func (mod *Module) mayManageApps"),
-            (f"{self.SRC}/authorize_admin_manage_apps.go", 24, "AdminManageAppsAction"),
+            (f"{self.SRC}/authorize_admin_manage_apps.go", 23, "func (mod *Module) mayManageApps"),
+            (f"{self.SRC}/authorize_admin_manage_apps.go", 24, "if principal.IsZero() {"),
+            (f"{self.SRC}/authorize_admin_manage_apps.go", 26, "}"),
+            (f"{self.SRC}/authorize_admin_manage_apps.go", 28, "AdminManageAppsAction"),
+            (f"{self.SRC}/authorize_admin_manage_apps.go", 31, "}"),
             (f"{self.SRC}/guest.go", 148, "The gate admits the query"),
             (f"{self.SRC}/guest.go", 149, "guest.mod.gateAdmits(ctx, q, !guest.isAuthenticated())"),
             (f"{self.SRC}/guest.go", 150, "ErrCodeDenied"),
@@ -1801,34 +1805,45 @@ class SecurityNoteTest(unittest.TestCase):
             (f"{self.SRC}/guest.go", 157, "}"),
             (f"{self.SRC}/guest.go", 270, "isAuthenticated()"),
             (f"{self.SRC}/guest.go", 272, "}"),
-            (f"{self.SRC}/http_query_handler.go", 80, "q := launchHTTPQuery(request, query.New("),
-            (f"{self.SRC}/http_query_handler.go", 84, "srv.gateAdmits(ctx, q.Query, false)"),
-            (f"{self.SRC}/http_query_handler.go", 85, "http.StatusForbidden"),
-            (f"{self.SRC}/http_query_handler.go", 87, "}"),
+            (f"{self.SRC}/http_query_handler.go", 81, "q := launchHTTPQuery(request, query.New("),
+            (f"{self.SRC}/http_query_handler.go", 85, "srv.gateAdmits(ctx, q.Query, false)"),
+            (f"{self.SRC}/http_query_handler.go", 86, "http.StatusForbidden"),
+            (f"{self.SRC}/http_query_handler.go", 88, "}"),
             (f"{self.SRC}/gate.go", 20, "func (mod *Module) gateAdmits("),
             (f"{self.SRC}/gate.go", 24, "if tokenless && (!toNode"),
             (f"{self.SRC}/gate.go", 30, "mod.config.Gate.States.forState(mod.Sys.NodeState(ctx))"),
             (f"{self.SRC}/gate.go", 31, "}"),
-            (f"{self.SRC}/config.go", 26, "Gate lists the ops a session may call"),
-            (f"{self.SRC}/config.go", 41, "}"),
-            (f"{self.SRC}/config.go", 85, "Gate: Gate{"),
-            (f"{self.SRC}/config.go", 108, '"nodes.resolve_endpoints",'),
-            (f"{self.SRC}/config.go", 111, "},"),
-            ("mod/user/src/authorize_user_or_node.go", 12, "within apphost's gate"),
-            ("mod/user/src/authorize_user_or_node.go", 13, "a signed contract"),
-            ("mod/user/src/authorize_user_or_node.go", 17, "authorizeUserOrNode"),
-            ("mod/user/src/authorize_user_or_node.go", 21, "mod.node.Identity()"),
-            ("mod/user/src/authorize_serve_apps.go", 15, "AuthorizeServeApps"),
-            ("core/router.go", 45, "q.Caller == nil"),
-            ("core/router.go", 46, "q.Caller = r.node.identity"),
-            (f"{self.SRC}/op_hosts.go", 29, "OriginNetwork"),
-            (f"{self.SRC}/op_hosts.go", 35, "SeeSwarmAction"),
-            (f"{self.SRC}/op_withdraw_relay.go", 17, "OpWithdrawRelay takes back the relay contract"),
-            (f"{self.SRC}/op_withdraw_relay.go", 25, "identity's access tokens"),
-            (f"{self.SRC}/op_withdraw_relay.go", 32, "OriginNetwork"),
-            (f"{self.SRC}/op_withdraw_relay.go", 36, admin),
-            (f"{self.SRC}/op_withdraw_relay.go", 38, "}"),
-            (f"{self.SRC}/op_hosts.go", 48, "RelayForAction"),
+            (f"{self.SRC}/config.go", 37, "Gate lists the ops a session may call"),
+            (f"{self.SRC}/config.go", 52, "}"),
+            (f"{self.SRC}/config.go", 94, "Gate: Gate{"),
+            (f"{self.SRC}/config.go", 117, '"nodes.resolve_endpoints",'),
+            (f"{self.SRC}/config.go", 118, '"crypto.register_signer",'),
+            (f"{self.SRC}/config.go", 122, "},"),
+            ("mod/user/src/authorize_user_or_node.go", 14, "within apphost's gate"),
+            ("mod/user/src/authorize_user_or_node.go", 15, "a signed contract"),
+            ("mod/user/src/authorize_user_or_node.go", 26, "authorizeUserOrNode"),
+            ("mod/user/src/authorize_user_or_node.go", 30, "mod.node.Identity()"),
+            ("mod/user/src/authorize_user_or_node.go", 31, "}"),
+            ("mod/user/src/authorize_serve_apps.go", 16, "AuthorizeServeApps"),
+            ("core/router.go", 47, "q.Caller == nil"),
+            ("core/router.go", 48, "q.Caller = r.node.identity"),
+            ("core/router.go", 49, "}"),
+            (f"{self.SRC}/op_hosts.go", 32, "OriginNetwork"),
+            (f"{self.SRC}/op_hosts.go", 38, "SeeSwarmAction"),
+            (f"{self.SRC}/op_register.go", 192, "func (mod *Module) selfApprovedApp("),
+            (f"{self.SRC}/op_register.go", 194, "if !mod.Auth.Authorize(ctx, approve) {"),
+            (f"{self.SRC}/op_register.go", 196, "}"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 18,
+             "OpWithdrawHostedApp takes back, on this node, every hosted_app contract"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 19, "issued to an app or a mailbox"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 22, "queries."),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 35, "OriginNetwork"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 39, admin),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 41, "}"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 48,
+             "mod.Auth.WithdrawContractsTo(identity, &apphost.HostedAppAction{})"),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 54, '"hosted_app contract not found"'),
+            (f"{self.SRC}/op_withdraw_hosted_app.go", 55, "}"),
             (f"{self.SRC}/op_hold_object.go", 36, "StoreObjectsAction"),
             (f"{self.SRC}/op_hold_object.go", 37, "auth.ErrNotPermitted"),
         )
@@ -1843,8 +1858,7 @@ class SecurityNoteTest(unittest.TestCase):
 
 class RegisterCitationTest(unittest.TestCase):
     """Every `path:line` the register prose cites: astral-go's at `8bfa2352`,
-    where the register request is read, and astrald's at the pin, bar the
-    nonce's redaction, which is read at astrald `411e9fce`."""
+    where the register request is read, and astrald's at the pin."""
 
     SRC = "mod/apphost/src"
 
@@ -1889,10 +1903,8 @@ class RegisterCitationTest(unittest.TestCase):
             (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/client.go", 73,
              "if client.registrant == nonce {"),
             (reference.ASTRAL_GO, "91d12dae", "api/apphost/client/client.go", 76, "}"),
-            (reference.ASTRALD, None, "core/query_log.go", 12,
-             'var secretArgs = map[string]bool{"token": true, "passphrase": true}'),
-            (reference.ASTRALD, "411e9fce", "core/query_log.go", 14,
-             '"passphrase": true, "nonce": true}'),
+            (reference.ASTRALD, None, "core/query_log.go", 14,
+             'var secretArgs = map[string]bool{"token": true, "passphrase": true, "nonce": true}'),
             # The VFS switches: astral-go's declaration and what astrald does with them.
             (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 18,
              "Vfs asks the node to create a VFS for the app"),
@@ -1908,17 +1920,25 @@ class RegisterCitationTest(unittest.TestCase):
             (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 36,
              "r.RequestsVFS() && (r.Evaluator == nil || bool(*r.Evaluator))"),
             (reference.ASTRAL_GO, go, "api/apphost/register_request.go", 37, "}"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 90,
-             "mod.provisionAppVFS(req, token.Identity)"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 92, "}"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 280,
-             "provisionAppVFS creates the VFS of a new app"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 293, "if !req.RequestsVFS()"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 299,
-             "if !req.RequestsEvaluator()"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 303,
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 140,
+             "mod.provisionAppVFS(filed, app)"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 142, "}"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 497,
+             "provisionAppVFS creates the VFS of a new app when the request r asks for"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 504,
+             "why the request and not the call: the approver approved the asks of the"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 512, "if !r.RequestsVFS {"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 518,
+             "if !r.RequestsEvaluator {"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 522,
              "mod.VFS.SetEvaluator(app, appEvaluatorEndpoint(app))"),
-            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 304, "}"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 523, "}"),
+            # A node no user has claimed files no request.
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 87,
+             "On a node no user has claimed, the op files no request: it mints the app"),
+            (reference.ASTRALD, None, f"{self.SRC}/op_register.go", 90,
+             "contract to SwarmState."),
+
         )
         for repo, rev, path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}@{rev or 'pin'}"):

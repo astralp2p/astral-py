@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import os
 import pathlib
+import re
 import unittest
 
 import astral
@@ -1121,7 +1122,8 @@ class AstraldParityTest(unittest.TestCase):
         """Both halves of the module docstring's access claim. The op asks no
         authorizer, and apphost's gate confines a session without a token,
         IPC and WebSocket alike, to `gate.tokenless`, and no default list but
-        the claimed node's `*` names a `crypto.*` op."""
+        the claimed node's `*` names `crypto.public_key`: the unclaimed list
+        names `crypto.register_signer`, the one `crypto.*` op any names."""
         body = self.source(f"{self.ASTRALD}/op_public_key.go")
         self.assertIn("no named action guards this op", body)
         self.assertNotIn("Authorize", body)
@@ -1129,9 +1131,13 @@ class AstraldParityTest(unittest.TestCase):
         self.assertIn("gateLists(mod.config.Gate.Tokenless, op)", lines[23])
         source = self.source("mod/apphost/src/config.go")
         gate = source.split("Gate: Gate{")[1].split("Claimed: []string{gateAny}")[0]
-        self.assertNotIn('"crypto.', gate)
-        self.assertEqual(source.splitlines()[84].strip(), "Gate: Gate{")
-        self.assertEqual(source.splitlines()[110].strip(), "},")
+        self.assertEqual(
+            set(re.findall(r'"(crypto\.\w+)"', gate)), {"crypto.register_signer"}
+        )
+        unclaimed = gate.split("Unclaimed: []string{")[1]
+        self.assertIn('"crypto.register_signer"', unclaimed)
+        self.assertEqual(source.splitlines()[93].strip(), "Gate: Gate{")
+        self.assertEqual(source.splitlines()[121].strip(), "},")
 
     def test_the_signer_fallback_and_register_signer_lines_land(self):
         """The module docstring's `register_signer` paragraph, read at the pin."""
@@ -1149,15 +1155,15 @@ class AstraldParityTest(unittest.TestCase):
         """Why `sign_text` keeps its text off the query string. The hook in
         `lib/routing/op.go` is a red herring -- nothing in astrald sets
         `Op.LogFunc` -- and the real logging is the core router's, at verbosity
-        zero, which is on by default. The router redacts `token` and
-        `passphrase` alone, so `text` is logged."""
+        zero, which is on by default. The router redacts `token`,
+        `passphrase` and `nonce` alone, so `text` is logged."""
         lines = self.source("core/router.go").splitlines()
         self.assertIn('Infov(0, "%v routed in %v", logged, d)', lines[82])
-        self.assertIn("var logged = loggedQuery(q.Query)", lines[69])
+        self.assertIn("var logged = loggedQuery(q.Query)", lines[68])
         redaction = self.source("core/query_log.go").splitlines()
         self.assertIn(
-            'var secretArgs = map[string]bool{"token": true, "passphrase": true}',
-            redaction[11],
+            'var secretArgs = map[string]bool{"token": true, "passphrase": true, "nonce": true}',
+            redaction[13],
         )
 
     def test_both_sign_ops_build_their_signer_per_signature(self):

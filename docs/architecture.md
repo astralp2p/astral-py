@@ -16,8 +16,8 @@ document states the resolution, and the resolution is binding.
 |---|---|---|
 | 1 | Live node | `tcp:127.0.0.1:8625`, `unix:~/.apphost.sock`, alias `furry-bolt`, identity `03b2704948bb…ae1` |
 | 1 | astral-go | `/home/intern0/work/astralp2p/astral-go/main` @ `1ec701ca` (the merge of astral-go pull request #180, which adds `Vfs` and `Evaluator` to `mod.apphost.register_request`) |
-| 2 | astrald server | `/home/intern0/work/astralp2p/astrald/master` @ `6974d9e7` (the merge of astrald pull request #476; it requires astral-go `1ec701ca`, `go.mod:7`; the clients of the ops the swarm-state model removed are gone, 11.14) — authoritative for session semantics the client never exercises |
-| 3 | astral-docs | `/home/intern0/work/astralp2p/astral-docs/master` @ `87e6bf06`, the commit `.ai/system` pins (the merge of astral-docs pull request #187). The Tier A corpus reads astral-docs at its own frozen `1d6787c` (`tests/vectors/README.md`) and does not move with this row. |
+| 2 | astrald server | `/home/intern0/work/astralp2p/astrald/master` @ `84f6ad75` (the pushed head of the astrald stack of pull requests #815 and #816, not merged yet; it requires astral-go `9fb021e`, `go.mod:7`, which the astral-go row predates, 11.23; the clients of the ops the swarm-state model removed are gone, 11.14) — authoritative for session semantics the client never exercises |
+| 3 | astral-docs | `/home/intern0/work/astralp2p/astral-docs/master` @ `98c75e07`, the commit `.ai/system` pins (the pushed head of astral-docs pull request #263, not merged yet). The Tier A corpus reads astral-docs at its own frozen `1d6787c` (`tests/vectors/README.md`) and does not move with this row. |
 | — | Legacy astral-py | `/home/intern0/work/astralp2p/astral-py/master` — **reference only, code discarded** |
 
 When 1 and 3 disagree, 1 wins and the disagreement is filed in §9. When astral-go
@@ -2194,3 +2194,34 @@ for `user.exchange_membership`, a query one node makes to another as itself.
 
 This supersedes 11.17's statement that `user.introduce` makes one presenting read, and 11.9's
 field list of `mod.user.info`. The other amendments of both stand.
+
+## 11.23 Section 0 — the astrald pin moves to the head of the contracts stack (AMENDED, implemented)
+
+The astrald pin moves from `6974d9e7` to `84f6ad75`, the pushed head of the astrald stack that
+pull requests #815 and #816 start (bundle E, branch `grzegorz/dev/ss-authority`). None of the
+stack is merged; re-pin to its merge once it lands. astrald `84f6ad75` requires astral-go
+`9fb021e` (`go.mod:7`), the pushed head of astral-go pull request #236; the astral-go pin stays
+at `1ec701ca`, so its citations are not re-read, and a claim read ahead of it names its revision.
+`.ai/system` pins astral-docs `98c75e07`, the pushed head of astral-docs pull request #263.
+
+**Amendment: every astrald `path:line` that names no other revision is read at `84f6ad75`.**
+The moved lines are renumbered, and the claims the stack changed are rewritten: the gate's
+unclaimed list names `crypto.register_signer`; the query log redacts `nonce` beside `token` and
+`passphrase`; `user.bootstrap` signs three contracts, asks no signer rule, keeps the words for
+`user.mnemonic` and admits the node or the manager (`isNodeOrManager`); `see_swarm_action`
+passes the user, this node, the manager, every member and every
+`mod.user.manage_swarm_action` holder, and `admin_swarm_action` the user and every holder other
+than this node; `user.adopt` asks `mod.user.adopt_node_action`; the manager holds
+`mod.auth.register_signer_action` while the node is unclaimed and
+`mod.auth.admin_manage_apps_action` for a local query; `sys.register_manager` refuses a request
+that names a policy binding; a services discovery shows open offerings to the user and to apps
+hosted on this node or on a holder, a node sees what its discovery permits allow, and a binding
+whose asks go unanswered ends; `apphost.withdraw_hosted_app` replaces `withdraw_relay` in the
+guard census, `apphost.hosts` reads hosted_app contracts, and `apphost.register` on an unclaimed
+node files no request and declines unless `register_self_approve` is on. astrald `089386f2`
+deleted `MinimalContractLength`, so `astral.api.user` no longer declares
+`MINIMAL_CONTRACT_LENGTH`. The claims 11.22 read at astrald `84f6ad75` are read at the pin; the
+claims that name astrald `63c94b69`, which the pin carries, keep that revision.
+
+This supersedes 11.13's pin and every amendment's statement that a claim is read at astrald
+`6974d9e7`. Their other amendments stand.

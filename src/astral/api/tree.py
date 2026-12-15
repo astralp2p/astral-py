@@ -44,7 +44,7 @@ The row is right about its other two members and wrong only about this one:
 and keeps the channel open for later views and removals
 (`astrald/mod/services/src/op_discover.go:39`,
 `astrald/mod/services/src/op_discover.go:41`, sent at
-`astrald/mod/services/src/op_discover.go:260`). ST+follow is therefore a real
+`astrald/mod/services/src/op_discover.go:299`). ST+follow is therefore a real
 mode with a real member, and `tree.get` is not in it.
 
 **A node with no value answers `nil`, not `mod.tree.err_no_value`.** astrald

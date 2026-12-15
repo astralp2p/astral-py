@@ -23,7 +23,7 @@ and `bip137sig.seed` ops answer the same values (verified byte for byte against
 `furry-bolt`), and they take the mnemonic on the channel body and the passphrase
 in the **query string**. astrald writes every routed query string to its log at
 the default verbosity (`astrald/core/router.go:83`) with the `passphrase` value
-replaced by `<redacted>` (`astrald/core/query_log.go:12`); the mnemonic and the
+replaced by `<redacted>` (`astrald/core/query_log.go:14`); the mnemonic and the
 passphrase still cross the socket to the node's process.
 
 **Normalisation is not decoration.** BIP-39 requires the mnemonic and the

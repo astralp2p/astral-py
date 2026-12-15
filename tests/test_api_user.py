@@ -56,7 +56,6 @@ from astral.api.user import (
     ERR_NO_ACTIVE_CONTRACT,
     Expulsion,
     Info,
-    MINIMAL_CONTRACT_LENGTH,
     OP_ADOPT,
     OP_BOOTSTRAP,
     OP_CONTRACT,
@@ -1196,11 +1195,20 @@ class ExpulsionGoVectorTest(unittest.TestCase):
 
 
 class ContractValidityTest(unittest.TestCase):
-    """The validity constants."""
+    """The validity constant."""
 
-    def test_the_validity_constants_read_as_go_durations(self):
+    def test_the_validity_constant_reads_as_a_go_duration(self):
         self.assertEqual(DEFAULT_CONTRACT_VALIDITY.text(), "8760h0m0s")
-        self.assertEqual(MINIMAL_CONTRACT_LENGTH.text(), "1h0m0s")
+
+    def test_the_pin_declares_no_minimal_contract_length(self):
+        """astrald `089386f2` deleted `MinimalContractLength`; the SDK names
+        no constant the pin does not declare."""
+        self.assertFalse(hasattr(user_module, "MINIMAL_CONTRACT_LENGTH"))
+        try:
+            module = reference.read(reference.ASTRALD, "mod/user/module.go")
+        except reference.Unavailable as exc:  # pragma: no cover
+            self.skipTest(str(exc))
+        self.assertNotIn("MinimalContractLength", module)
 
 
 # Texts astral-go still declares in `api/user/errors.go` that this SDK does not
@@ -1444,7 +1452,7 @@ class ListSiblingsOpTest(UserCase):
     @bounded()
     async def test_a_zone_goes_to_the_op_argument_and_to_the_routing_zone(self):
         """One scope, two levers, as `Objects` does it. The op's own argument is
-        inert on astrald `6974d9e7` -- the context it builds is never used --
+        inert on astrald `84f6ad75` -- the context it builds is never used --
         and the routing zone is not, so sending only one of them is wrong
         whichever one it is."""
         api = await self.serving(
@@ -2052,7 +2060,7 @@ class LiveUserTest(live_support.LiveCase):
     the probe. On a node that is not claimed every swarm read is refused, and
     the assertions there are the refusals rather than the answers: the
     apphost gate denies a query to the node that the state's list does not
-    name (`mod/apphost/src/gate.go:30` at astrald `6974d9e7`), which arrives as
+    name (`mod/apphost/src/gate.go:30` at astrald `84f6ad75`), which arrives as
     `Denied`, and a gate configured to admit the read leaves the refusal to
     astrald's swarm authorizers, which refuse without an active contract.
     """
@@ -2085,7 +2093,7 @@ class LiveUserTest(live_support.LiveCase):
     async def require_claimed(self, client: astral.Client) -> None:
         """Skip unless the node is claimed: the default gate names none of the
         reads below for a fresh or unclaimed node
-        (`mod/apphost/src/config.go:93-109` at astrald `6974d9e7`)."""
+        (`mod/apphost/src/config.go:102-119` at astrald `84f6ad75`)."""
         if await self.unclaimed(client):
             self.skipTest("the node is not claimed, and the default gate denies this op")
 
@@ -2171,48 +2179,60 @@ class CitationTest(unittest.TestCase):
 
     ASTRALD_LINES = {
         ("mod/user/src/op_list_siblings.go", 27): "IncludeZone(args.Zone)",
-        ("mod/user/module.go", 23): "MinimalContractLength = time.Hour",
-        ("mod/user/module.go", 27): "DefaultContractValidity = 365 * 24 * time.Hour",
-        ("mod/user/module.go", 16): "why the Coldcard path",
-        ("mod/user/module.go", 18): 'UserKeyPath = "m/1791\'/0\'/0\'/0/0"',
-        ("mod/user/src/authorizers.go", 24): "ac := mod.ActiveContract()",
-        ("mod/user/src/authorizers.go", 27): "}",
-        ("mod/user/src/authorizers.go", 57): "return ac != nil && a.Actor().IsEqual(ac.Issuer)",
+        ("mod/user/module.go", 19): "DefaultContractValidity is the validity of the claim contracts",
+        ("mod/user/module.go", 21): "counted from its FiledAt.",
+        ("mod/user/module.go", 22): "DefaultContractValidity = 365 * 24 * time.Hour",
+        ("mod/user/module.go", 15): "why the Coldcard path",
+        ("mod/user/module.go", 17): 'UserKeyPath = "m/1791\'/0\'/0\'/0/0"',
+        ("mod/user/src/authorizers.go", 22): "AuthorizeSeeSwarm allows the swarm's user, this node and every",
+        ("mod/user/src/authorizers.go", 25): "AuthorizeManagerSeeSwarm the appointed manager.",
+        ("mod/user/src/authorizers.go", 39): "return mod.ActiveContract() != nil && mod.authorizeUserNodeOrSwarmManager(",
+        ("mod/user/src/authorizers.go", 57): "return mod.IsSwarmMember(a.Actor())",
+        ("mod/user/src/authorizers.go", 60): "AuthorizeAdminSwarm allows the swarm's user and every ManageSwarmAction",
+        ("mod/user/src/authorizers.go", 62): "(authorizeUserOrSwarmManager).",
+        ("mod/user/src/authorizers.go", 79): "return mod.ActiveContract() != nil && mod.authorizeUserOrSwarmManager(",
         ("mod/user/src/op_info.go", 29): "info := &user.Info{",
         ("mod/user/src/op_info.go", 34): "ac := mod.ActiveContract()",
         ("mod/user/src/op_info.go", 37): "}",
         ("mod/user/src/op_info.go", 39): "SeeSwarmAction",
         ("mod/user/src/op_info.go", 41): "}",
-        ("mod/user/src/op_info.go", 47): "return ch.Send(info)",
+        ("mod/user/src/op_info.go", 48): "return ch.Send(info)",
         ("mod/user/src/op_derive_identity.go", 20): "OpDeriveIdentity answers",
         ("mod/user/src/op_derive_identity.go", 22): "and changes no state",
         ("mod/user/src/op_derive_identity.go", 48): "user.DeriveIdentityResult{",
         ("mod/user/src/op_derive_identity.go", 51): "}",
         ("mod/dir/src/module.go", 56): 'if s == "" || s == "anyone"',
         ("mod/dir/src/module.go", 105): "return identity.Fingerprint()",
-        ("mod/user/src/op_bootstrap.go", 47): "q.Accept(",
-        ("mod/user/src/op_bootstrap.go", 60): "if !mod.mayClaim(q.Caller())",
-        ("mod/user/src/op_bootstrap.go", 62): "}",
-        ("mod/user/src/op_bootstrap.go", 69): "why the node as claim caller",
-        ("mod/user/src/op_bootstrap.go", 71): "mod.bootstrap(ctx, mod.node.Identity(), words",
-        ("mod/user/src/op_bootstrap.go", 79): "mod.Apphost.CreateAccessToken(userID",
-        ("mod/user/src/op_bootstrap.go", 85): "if args.Generate {",
-        ("mod/user/src/op_bootstrap.go", 87): "}",
-        ("mod/user/src/op_bootstrap.go", 96): "bip137sig.MaxEntropyBits",
-        ("mod/user/src/op_bootstrap.go", 104): "channel.Expect(&phrase), channel.FailOnEOF()",
-        ("mod/user/src/op_bootstrap.go", 124): "mod.signClaim(ctx, caller, &key)",
-        ("mod/user/src/op_bootstrap.go", 139): "mod.claim(ctx, signed)",
-        ("mod/user/src/op_bootstrap.go", 172): "NewNodeContract(userID, mod.node.Identity(), true",
-        ("mod/user/src/op_bootstrap.go", 177): "mod.Auth.IsNodeClaim(ctx, caller, contract)",
-        ("mod/user/src/op_bootstrap.go", 196): "mayClaim reports whether caller may claim",
-        ("mod/user/src/op_bootstrap.go", 204): "}",
-        ("mod/apphost/src/config.go", 86): "Tokenless: []string{",
-        ("mod/apphost/src/config.go", 91): "},",
-        ("mod/apphost/src/config.go", 93): "Fresh: []string{",
-        ("mod/apphost/src/config.go", 97): "},",
-        ("mod/apphost/src/config.go", 101): '"user.derive_identity"',
-        ("mod/apphost/src/config.go", 102): '"user.bootstrap"',
-        ("mod/apphost/src/config.go", 110): "Claimed: []string{gateAny}",
+        ("mod/user/src/op_bootstrap.go", 40): "OpBootstrap claims this unclaimed node",
+        ("mod/user/src/op_bootstrap.go", 44): "and a signer of the key signs the claim (bootstrapKey).",
+        ("mod/user/src/op_bootstrap.go", 54): "func (mod *Module) OpBootstrap(",
+        ("mod/user/src/op_bootstrap.go", 68): "if !mod.isNodeOrManager(q.Caller())",
+        ("mod/user/src/op_bootstrap.go", 70): "}",
+        ("mod/user/src/op_bootstrap.go", 80): "mod.Apphost.CreateAccessToken(result.Identity",
+        ("mod/user/src/op_bootstrap.go", 114): "if args.Generate {",
+        ("mod/user/src/op_bootstrap.go", 116): "}",
+        ("mod/user/src/op_bootstrap.go", 124): "bip137sig.NewEntropy(bip137sig.MaxEntropyBits)",
+        ("mod/user/src/op_bootstrap.go", 132): "channel.Expect(&phrase), channel.FailOnEOF()",
+        ("mod/user/src/op_bootstrap.go", 144): "why the words are kept: the user reads them back through user.mnemonic",
+        ("mod/user/src/op_bootstrap.go", 146): "they never sync to sibling nodes.",
+        ("mod/user/src/op_bootstrap.go", 151): "func (mod *Module) bootstrap(",
+        ("mod/user/src/op_bootstrap.go", 186): "}",
+        ("mod/user/src/op_bootstrap.go", 238): "signClaim builds the claim: a Membership, a ManageSwarmAction and a",
+        ("mod/user/src/op_bootstrap.go", 243): "stores nothing; a Coldcard asks three presses.",
+        ("mod/user/src/op_bootstrap.go", 245): "why not auth.sign_contract: its signer rule admits a caller that signs as",
+        ("mod/user/src/op_bootstrap.go", 247): "claim of this node and asks no signer rule.",
+        ("mod/user/src/op_bootstrap.go", 277): "claimContracts returns the unsigned claim of node for userID",
+        ("mod/user/src/op_bootstrap.go", 296): "}",
+        ("mod/user/src/op_bootstrap.go", 298): "isNodeOrManager reports whether caller is this node or its manager.",
+        ("mod/user/src/op_bootstrap.go", 301): "func (mod *Module) isNodeOrManager(",
+        ("mod/user/src/op_bootstrap.go", 303): "}",
+        ("mod/apphost/src/config.go", 95): "Tokenless: []string{",
+        ("mod/apphost/src/config.go", 100): "},",
+        ("mod/apphost/src/config.go", 102): "Fresh: []string{",
+        ("mod/apphost/src/config.go", 106): "},",
+        ("mod/apphost/src/config.go", 110): '"user.derive_identity"',
+        ("mod/apphost/src/config.go", 111): '"user.bootstrap"',
+        ("mod/apphost/src/config.go", 120): "Claimed: []string{gateAny}",
         ("mod/user/src/op_contract.go", 24): "func (mod *Module) OpContract(",
         ("mod/user/src/op_contract.go", 28): "if !mod.Nodes.IsLinked(q.Caller()) {",
         ("mod/user/src/op_contract.go", 37): "return ch.Send(ac)",
@@ -2222,13 +2242,13 @@ class CitationTest(unittest.TestCase):
         ("mod/sys/src/state.go", 52): "if mod.User.WasOwned() {",
         ("mod/sys/src/state.go", 54): "}",
         ("mod/sys/src/state.go", 60): "}",
-        ("mod/user/src/op_bootstrap.go", 202): "manager := mod.Sys.Manager()",
+
         ("mod/apphost/src/gate.go", 24): "if tokenless && (!toNode || !gateLists(mod.config.Gate.Tokenless, op))",
         ("mod/apphost/src/gate.go", 26): "}",
         ("mod/apphost/src/gate.go", 30): "gateLists(mod.config.Gate.States.forState(mod.Sys.NodeState(ctx)), op)",
-        ("core/router.go", 45): "if q.Caller == nil {",
+        ("core/router.go", 47): "if q.Caller == nil {",
         ("core/router.go", 83): '"%v routed in %v", logged',
-        ("core/query_log.go", 12): '"passphrase": true',
+        ("core/query_log.go", 14): '"passphrase": true, "nonce": true',
     }
 
     ASTRAL_GO_LINES = {
@@ -2278,11 +2298,6 @@ class CitationTest(unittest.TestCase):
     (astral-go pull request #236, not merged yet): `User` is the struct's last
     field, after `Manager`."""
 
-    SWARM_USER_REV = "84f6ad75"
-    """The astrald revision whose `user.info` names the swarm user and whose
-    `user.introduce` exchanges memberships (astrald pull request stack
-    #815 to bundle E, not merged yet). The pin predates both."""
-
     def assert_lands(self, repo: str, anchors: dict, rev: str | None = None) -> None:
         for (path, number), expected in anchors.items():
             with self.subTest(file=path, line=number):
@@ -2307,21 +2322,15 @@ class CitationTest(unittest.TestCase):
         )
 
     def test_info_names_the_swarm_user_and_introduce_exchanges_memberships(self):
-        """`Info.user` and `User.introduce` say what `SWARM_USER_REV` does:
-        `user.info` sets `User` to the module's user and names it in
-        `UserAlias`, and `user.introduce` exchanges memberships through
+        """`Info.user` and `User.introduce` say what the pin does: `user.info`
+        sets `User` to the module's user and names it in `UserAlias`, and
+        `user.introduce` exchanges memberships through
         `user.exchange_membership` under one 30-second bound."""
         try:
-            info = reference.read(
-                reference.ASTRALD, "mod/user/src/op_info.go", self.SWARM_USER_REV
-            )
-            introduce = reference.read(
-                reference.ASTRALD, "mod/user/src/op_introduce.go", self.SWARM_USER_REV
-            )
+            info = reference.read(reference.ASTRALD, "mod/user/src/op_info.go")
+            introduce = reference.read(reference.ASTRALD, "mod/user/src/op_introduce.go")
             exchange = reference.read(
-                reference.ASTRALD,
-                "mod/user/src/op_exchange_membership.go",
-                self.SWARM_USER_REV,
+                reference.ASTRALD, "mod/user/src/op_exchange_membership.go"
             )
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
@@ -2361,7 +2370,7 @@ class CitationTest(unittest.TestCase):
     NO_TIER_REV = "63c94b69"
     """The astrald revision that drops the tiers (astrald pull request #815,
     not merged yet): `user.join` and `user.adopt` take `node` and no `tier`,
-    and the tier refusal is gone. The pin predates it."""
+    and the tier refusal is gone. The pin carries it."""
 
     def test_join_and_adopt_take_no_tier(self):
         """`User.join` and `User.adopt` send `node` alone because the ops'
@@ -2383,8 +2392,8 @@ class CitationTest(unittest.TestCase):
 
     ADOPT_REV = "2a42b5ab"
     """The astrald revision whose `user.adopt` and `user.introduce` are the
-    SwarmState ops `User.adopt` and `User.introduce` drive. The pin carries
-    earlier ops of those names, with other arguments."""
+    SwarmState ops `User.adopt` and `User.introduce` drive, with the
+    arguments the pin's ops still declare."""
 
     ADOPT_GO_REV = "36f6ebef"
     """The astral-go revision astrald `ADOPT_REV` requires (`go.mod:7` there)."""
@@ -2422,8 +2431,9 @@ class CitationTest(unittest.TestCase):
         """A census rather than a list: an op constant the pin does not
         carry names an op that does not exist.
 
-        A subset, not an equality: the pin still carries the ops the
-        swarm-state model removed, and this module declares none of them.
+        A subset, not an equality: the pin carries ops this module declares
+        no client for, `user.answer_request`, `user.carry_join` and
+        `user.exchange_membership` among them.
         Counted by `Op` method, not by file: the router names an op after its
         method (`mod/user/src/loader.go`, `AddStructPrefix(mod, "Op")`).
         """

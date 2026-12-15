@@ -98,7 +98,7 @@ the identity it resolves and answers the zero identity with `zero identity`
 and a name that does not resolve with `unknown identity` (`op_expel.go`).
 The argument is mandatory here and an empty name is refused client-side.
 
-**`user.list_siblings`'s `zone` is inert on astrald `6974d9e7`.** It builds a
+**`user.list_siblings`'s `zone` is inert on astrald `84f6ad75`.** It builds a
 context the op then never uses -- `mod.getSiblings()` takes none
 (`astrald/mod/user/src/op_list_siblings.go:27`). It is still sent when the caller
 names one, because a declared argument is the op's own statement of its
@@ -115,15 +115,19 @@ target on `expel`, `introduce`, `join` and `adopt`.
 `not permitted` answers an unauthorized caller on every op that authorizes, and
 on `bootstrap` and `join` a caller that is neither the node itself nor the
 manager. 
-**Every read authorizes `mod.user.see_swarm_action` and every write
-`mod.user.admin_swarm_action`.** `info`,
-`list_siblings`, `list_expelled` and `swarm_status` ask the first, and
-`expel`, `introduce` and `adopt` ask the second.
-The user and the swarm's members pass, and anyone else needs the permit.
-`bootstrap`, `join` and `derive_identity` authorize
-neither. Both authorizers refuse when
-the node has no active contract (`astrald/mod/user/src/authorizers.go:24-27,57`),
-so the order of the checks decides which text an unclaimed node answers:
+**Every read authorizes `mod.user.see_swarm_action`, and `expel` and
+`introduce` authorize `mod.user.admin_swarm_action`.** `info`,
+`list_siblings`, `list_expelled` and `swarm_status` ask the first. The first
+passes the user, this node, every `mod.user.manage_swarm_action` holder of the
+swarm, every member acting as itself and the manager; the second passes the
+user and every holder other than this node
+(`astrald/mod/user/src/authorizers.go:22-25,60-62`). Anyone else needs the
+permit. `adopt` asks `mod.user.adopt_node_action` over the node it brings in
+(`OpAdopt` in `mod/user/src/op_adopt.go`), and `bootstrap`, `join` and
+`derive_identity` authorize nothing. Both authorizers refuse when the node has
+no active contract, and the member clause finds no member then
+(`astrald/mod/user/src/authorizers.go:39,57,79`), so the order of the checks
+decides which text an unclaimed node answers:
 `list_expelled`, `swarm_status` and `expel` test the contract first
 and answer `no active contract`, while `list_siblings` authorizes first and
 answers `not permitted`. Verified on an
@@ -147,34 +151,34 @@ declares a parameter to put it in.
 
 **`user.bootstrap` claims an unclaimed node in one call.** The node derives the
 user's key from BIP-39 words along `m/1791'/0'/0'/0/0`, the path a Coldcard
-derives its Astral key on (`mod/user/module.go:16-18`, `UserKeyPath`), signs
-the claim contract as that user and as itself, stores and indexes the user's
-key, then stores the contract and makes it active
-(`mod/user/src/op_bootstrap.go:124-139`), and answers with an access token it
-issues for the user (`mod/user/src/op_bootstrap.go:79`). The claim is valid for
-`DEFAULT_CONTRACT_VALIDITY` (`mod/user/src/op_bootstrap.go:172`). From astrald
-`63c94b69` on it is three contracts, the node's Membership (one
-`mod.user.member_action` permit) and its `mod.user.manage_swarm_action` and
-`mod.user.manage_user_data_action` contracts, one expiry for all three, and a
-signature that fails on any of them stores nothing. It passes the claim rule of
-`auth.sign_contract` before any signature (`mod/user/src/op_bootstrap.go:177`),
-with the node as the claim's caller whoever called the op
-(`mod/user/src/op_bootstrap.go:69-71`), and a user the rule refuses is
-answered `claim refused: the claim rule of auth.sign_contract refuses this
-user`.
+derives its Astral key on (`mod/user/module.go:15-17`, `UserKeyPath`), signs
+the claim as that user and as itself, stores and indexes the user's key, keeps
+the words, then claims the node (`mod/user/src/op_bootstrap.go:151-186`), and
+answers with an access token it issues for the user
+(`mod/user/src/op_bootstrap.go:80`). The claim is three contracts from the user
+to the node: its Membership (one `mod.user.member_action` permit) and its
+`mod.user.manage_swarm_action` and `mod.user.manage_user_data_action`
+contracts, one expiry `DEFAULT_CONTRACT_VALIDITY` away for all three
+(`mod/user/src/op_bootstrap.go:277-296`). A signature that fails on any of them
+stores nothing (`mod/user/src/op_bootstrap.go:238-243`). The op asks no signer
+rule, since it signs the claim of this node
+(`mod/user/src/op_bootstrap.go:245-247`). The node keeps the words for
+`user.mnemonic` to read back (`mod/user/src/op_bootstrap.go:144-146`); this
+SDK has no client for that op or for `user.forget_mnemonic`. With a `key`
+argument the node reads no words and a signer of that key signs the claim
+(`mod/user/src/op_bootstrap.go:40-44`); this SDK never sends `key`.
 
 **The words travel on the channel body, never in the query string.** astrald
 writes every routed query string to its log (`astrald/core/router.go:83`) and
-replaces the value of `token` and `passphrase` there and of nothing else
-(`astrald/core/query_log.go:12`; the chain tip `411e9fce` adds `nonce`), so the
-passphrase travels as the `passphrase` argument and the words as one `string16` the op reads off the
-channel (`mod/user/src/op_bootstrap.go:104`). With `generate=true` the node reads
-no input, generates 24 words from 256 bits of entropy
-(`mod/user/src/op_bootstrap.go:96`), and answers with them in
+replaces the value of `token`, `passphrase` and `nonce` there and of nothing
+else (`astrald/core/query_log.go:14`), so the passphrase travels as the `passphrase` argument and the words as one
+`string16` the op reads off the channel (`mod/user/src/op_bootstrap.go:132`).
+With `generate=true` the node reads no input, generates 24 words from 256 bits
+of entropy (`mod/user/src/op_bootstrap.go:124`), and answers with them in
 `mod.user.bootstrap_result`; words the caller sent never come back
-(`mod/user/src/op_bootstrap.go:85`). The node keeps no copy of generated words,
-so a reply lost after a generated claim leaves the node owned by a user whose
-words exist nowhere. Verified on an isolated astrald built from `5f17900d`: the
+(`mod/user/src/op_bootstrap.go:114`). The node keeps the words either way, so a
+reply lost after a generated claim leaves them on the node, for the user or the
+manager to read with `user.mnemonic`. Verified on an isolated astrald built from `5f17900d`: the
 node logged the routed queries as `user.derive_identity?passphrase=<redacted>`
 and `user.bootstrap?generate=true&passphrase=<redacted>`, and no word of the
 generated mnemonic appears in its log. **Only an omitted `words` asks the node to generate.**
@@ -188,11 +192,11 @@ admits.** It accepts, then answers a query of any origin other than local with
 `origin not allowed: <origin>`, an already-claimed node with
 `node already claimed`, and a caller that is neither the node identity nor the
 manager `sys.register_manager` appointed with `not permitted`, in that
-order (`mod/user/src/op_bootstrap.go:47-62,196-204`). The apphost gate decides
+order (`mod/user/src/op_bootstrap.go:54-70,298-303`). The apphost gate decides
 first which sessions reach the op at all: on an unclaimed node the default
-state list names `user.bootstrap` (`mod/apphost/src/config.go:102`), a fresh
-node's does not (`mod/apphost/src/config.go:93-97`), and the default tokenless
-list does not name it (`mod/apphost/src/config.go:86-91`), so a token-less
+state list names `user.bootstrap` (`mod/apphost/src/config.go:111`), a fresh
+node's does not (`mod/apphost/src/config.go:102-106`), and the default tokenless
+list does not name it (`mod/apphost/src/config.go:95-100`), so a token-less
 session is denied the op in every state (`mod/apphost/src/gate.go:24-26`).
 The manager reaches it with its App token and the node with the node's token. An app that authenticates with its
 own token and is not the manager is its own caller and is answered
@@ -201,13 +205,14 @@ the default gate: a token-less session was denied `user.derive_identity` on
 the fresh node, the manager's token claimed the unclaimed node with the
 BIP-39 test words and received a token for the user, and after the claim
 `apphost.register_manager` answered `node is not fresh`; that node predates the
-rename to `sys.register_manager`, and `mayClaim` now reads the manager from the
-sys module (`mod/user/src/op_bootstrap.go:202`). The browser path is
-inferred from the sources above.
+rename to `sys.register_manager`, and `isNodeOrManager` now reads the manager
+from the sys module (`mod/user/src/op_bootstrap.go:301-303`, `isManager` in
+`mod/user/src/authorize_answer_manager.go`). The browser path is inferred from
+the sources above.
 
 Reached as `client.user`, a `functools.cached_property` on `Client` built on
 first use (design section 5.1). Every `path:line` citation that names no other
-revision resolves at astrald `6974d9e7` and astral-go `1ec701ca`, the revisions
+revision resolves at astrald `84f6ad75` and astral-go `1ec701ca`, the revisions
 `tests/reference.py` pins; `tests/test_api_user.py` reads every `path:line` back
 and fails when it stops landing.
 """
@@ -243,7 +248,6 @@ __all__ = [
     "ERR_NODE_ALREADY_MEMBER",
     "Expulsion",
     "Info",
-    "MINIMAL_CONTRACT_LENGTH",
     "OP_ADOPT",
     "OP_BOOTSTRAP",
     "OP_CONTRACT",
@@ -282,18 +286,12 @@ OP_SWARM_STATUS: Final = "user.swarm_status"
 # --- the constants astrald fixes -----------------------------------------
 
 DEFAULT_CONTRACT_VALIDITY: Final = Duration(365 * 24 * 3600 * 1_000_000_000)
-"""One year, the validity of the membership `user.bootstrap` issues.
+"""One year, the validity of the three claim contracts `user.bootstrap` signs
+and of the membership that answers a join request (`astrald/mod/user/module.go:19-21`).
 
-`astrald/mod/user/module.go:27`, `365 * 24 * time.Hour`. Its text form is
+`astrald/mod/user/module.go:22`, `365 * 24 * time.Hour`. Its text form is
 `8760h0m0s`, which is what Go's `ParseDuration` reads back; there is no year
 unit in that syntax.
-"""
-
-MINIMAL_CONTRACT_LENGTH: Final = Duration(3600 * 1_000_000_000)
-"""One hour, the shortest remaining validity the node accepts on a membership.
-
-`astrald/mod/user/module.go:23`. The check is the node's and runs on the
-remaining validity, not on the contract's total span.
 """
 
 STATE_FRESH: Final = "fresh"
@@ -546,9 +544,10 @@ class BootstrapResult:
     `identity` is the user, the issuer of the node's new active contract.
     `mnemonic` is the BIP-39 words the node generated, separated by single
     spaces, and is empty when the caller sent the words
-    (`mod/user/src/op_bootstrap.go:85-87`). The node keeps no copy of generated
-    words, so this object holds the only one. `token` is an access token the
-    node issued for the user (`mod/user/src/op_bootstrap.go:79`): a session
+    (`mod/user/src/op_bootstrap.go:114-116`). The node keeps the words it
+    claimed with, generated or sent, for `user.mnemonic`. `token` is an access
+    token the node issued for the user (`mod/user/src/op_bootstrap.go:80`): a
+    session
     without a token reaches only the apphost gate's tokenless list
     (`mod/apphost/src/gate.go:24-26`), so the token is how the claiming app goes
     on as the user.
@@ -688,11 +687,12 @@ class User(ModuleClient):
         (`mod/user/src/op_info.go:29-37`). On a claimed node it carries the
         contract too, and a caller without `mod.user.see_swarm_action` is
         answered `not permitted`, a `RemoteError`
-        (`mod/user/src/op_info.go:39-47`). The user and every swarm sibling are
-        authorized implicitly. **`state` is the setup probe**: `no active
+        (`mod/user/src/op_info.go:39-48`). The user, every swarm sibling, every
+        `mod.user.manage_swarm_action` holder and the manager are authorized
+        implicitly. **`state` is the setup probe**: `no active
         contract` is not an answer this op gives at the pin. `user.info` is on
         the gate's default tokenless list and on every default state list
-        (`mod/apphost/src/config.go:86-110`), so a session without a token
+        (`mod/apphost/src/config.go:95-120`), so a session without a token
         reaches it in every state.
 
         Verified on an isolated astrald built from `5b4dde12`: a token-less
@@ -716,7 +716,7 @@ class User(ModuleClient):
 
         `zone` is sent as the op's argument **and** as the routing zone, the
         way `Objects` sends its one scope to both levers. The op's own
-        argument is inert on astrald `6974d9e7` -- the context built from it is
+        argument is inert on astrald `84f6ad75` -- the context built from it is
         never used (`mod/user/src/op_list_siblings.go:27`) -- and the routing
         zone is not.
 
@@ -887,10 +887,10 @@ class User(ModuleClient):
         object. **Mutates.**
 
         The node derives the user's key from `words` and `passphrase` along
-        `m/1791'/0'/0'/0/0`, signs the claim contract as that user and as
-        itself, stores and indexes the user's key, and makes the contract its
-        active contract. The answer names the user and carries an access token
-        the node issued for that user.
+        `m/1791'/0'/0'/0/0`, signs the three claim contracts as that user and
+        as itself, stores and indexes the user's key, keeps the words, and
+        makes the Membership its active contract. The answer names the user
+        and carries an access token the node issued for that user.
 
         **`words` travels on the channel body**, as one `string16`, and never in
         the query string, which astrald logs. It is validated here first by the
@@ -900,9 +900,9 @@ class User(ModuleClient):
 
         **`words=None` asks the node to generate**: the query carries
         `generate=true` and the body carries nothing. The node answers with 24
-        new words in `BootstrapResult.mnemonic`, the only copy anywhere; a reply
-        lost after that leaves the node owned by a user whose words exist
-        nowhere. An empty string, a blank one or an empty sequence is refused
+        new words in `BootstrapResult.mnemonic` and keeps them, so the user or
+        the manager reads them back with `user.mnemonic` after a lost reply.
+        An empty string, a blank one or an empty sequence is refused
         with `BadArgument` and no query is sent, so an empty form field cannot
         claim a node for words its caller never sees. astral-go's client
         generates on an empty string; this one does not.
@@ -915,13 +915,11 @@ class User(ModuleClient):
 
         Answers `origin not allowed: <origin>` for a query whose origin is not
         local, `node already claimed` when the node already has an active
-        contract, and `not permitted` when the caller is not the node itself. A
-        token-less session arrives as the node and reaches the op while the
-        node is unclaimed; an app authenticated with its own token is its own
-        caller. A user
-        the claim rule of `auth.sign_contract` refuses, words the node refuses,
-        a node without the `bip137sig` module, and a claim that completed first
-        are each an `error_message` and arrive as `RemoteError`.
+        contract, and `not permitted` when the caller is neither the node
+        itself nor the manager. An app authenticated with its own token that is
+        not the manager is its own caller. Words the node refuses, a node
+        without the `bip137sig` module, and a claim that completed first are
+        each an `error_message` and arrive as `RemoteError`.
         """
         if not isinstance(passphrase, str):
             raise BadArgumentType(
@@ -968,7 +966,7 @@ class User(ModuleClient):
         query whose origin is not local, and words the node refuses or a node
         without the `bip137sig` module are an `error_message`; each arrives as
         `RemoteError`. `user.derive_identity` is on the gate's default list
-        for an unclaimed node (`mod/apphost/src/config.go:101`) and on neither
+        for an unclaimed node (`mod/apphost/src/config.go:110`) and on neither
         the fresh list nor the tokenless one, so a session with a token reaches
         it while the node is unclaimed and a session without one never does
         (`mod/apphost/src/gate.go:24-30`). Verified on an isolated astrald built

@@ -14,21 +14,25 @@ verified on an isolated astrald built from `1286a469`.
 **A provider binds a fixed set of services for as long as its channel is open.**
 `services.advertise?services=a,b` names the set. The op accepts the query, then
 answers a network origin with `origin not allowed: network`
-(`astrald/mod/services/src/op_advertise.go:29`), asks
+(`astrald/mod/services/src/op_advertise.go:31`), asks
 `mod.auth.serve_apps_action` for the caller and answers `not permitted` when it
-is refused (`astrald/mod/services/src/op_advertise.go:35`), and answers a zero
+is refused (`astrald/mod/services/src/op_advertise.go:38`), and answers a zero
 caller and the node's own identity with `not permitted` too
-(`astrald/mod/services/src/op_advertise.go:43`). A session holding a token that
+(`astrald/mod/services/src/op_advertise.go:46`). A session holding a token that
 names the node is the node, so it is refused: verified on an isolated astrald
 built from `5f17900d`, `RemoteError` reading `not permitted`. A malformed service list and a name
 this provider already advertises are answered after accept with an
-`error_message` (`astrald/mod/services/src/op_advertise.go:50`,
-`astrald/mod/services/src/op_advertise.go:57`); the second carries the text
+`error_message` (`astrald/mod/services/src/op_advertise.go:53`,
+`astrald/mod/services/src/op_advertise.go:60`); the second carries the text
 `ERR_ADVERTISED`. Then the node sends `ack`, and after it one `services.ask` per
 caller and service it needs evaluated. The provider sends one `services.answer`
 per ask and a `services.change` whenever offerings may have changed; any other
 object, and closing the channel, ends the binding
-(`astrald/mod/services/src/op_advertise.go:67`). `advertise()` returns a
+(`astrald/mod/services/src/op_advertise.go:77`). The node ends a binding whose
+asks go unanswered too, and closes its channel
+(`astrald/mod/services/src/op_advertise.go:22-24`), and it re-checks a
+binding when its provider's authority changes (`mod/services/src/recheck.go`).
+`advertise()` returns a
 `Binding`, the counterpart of astral-go's (`api/services/client/advertise.go` at
 astral-go `1ec701ca`), and `async with` is its contract, because the open channel
 **is** the advertisement.
@@ -36,7 +40,7 @@ astral-go `1ec701ca`), and `async with` is its contract, because the open channe
 **A binding is open or private.** `services.advertise?open=false` binds a
 private provider, and an absent `open` binds an open one
 (`astrald/mod/services/src/op_advertise.go:13`,
-`astrald/mod/services/src/op_advertise.go:54`). `advertise(open=False)` sends
+`astrald/mod/services/src/op_advertise.go:57`). `advertise(open=False)` sends
 the argument, and `open=True`, the default, omits it, as astral-go's
 `AdvertiseOpen` does (`astral-go/api/services/client/advertise.go:42`). The
 node's field is a `*bool`, which the query parser allocates and then reads as
@@ -49,44 +53,50 @@ unavailable, so an ask is never left unanswered, which is astral-go's rule
 (`astral-go/api/services/client/advertise.go:93`). The answer always carries the asked
 name and no provider: the node refuses an answer whose name differs from the
 ask's and one naming another provider, and it sets the provider from the binding
-(`astrald/mod/services/src/coordinator/source_messages.go:47`,
-`astrald/mod/services/src/coordinator/source_messages.go:49`,
+(`astrald/mod/services/src/coordinator/source_messages.go:48`,
+`astrald/mod/services/src/coordinator/source_messages.go:50`,
 `astrald/mod/services/src/coordinator/source_messages.go:32`). One ask waits 10 s
-for its answer (`astrald/mod/services/src/coordinator/coordinator.go:45`).
+for its answer, the node asks a followed binding again every 60 s, and two asks
+in a row that go unanswered end the binding
+(`astrald/mod/services/src/coordinator/coordinator.go:50-52`).
 
 **A change that selects no caller fails the binding**
-(`astrald/mod/services/src/coordinator/source_messages.go:90`), so
+(`astrald/mod/services/src/coordinator/source_messages.go:96`), so
 `Binding.change()` with no callers sends nothing.
 
 **A consumer discovers services for itself, and permits decide what it sees.**
 `services.discover?services=a,b` names the services; with no `services` it
 discovers every service the node's providers advertise, and then it cannot
-follow (`astrald/mod/services/src/op_discover.go:129`,
-`astrald/mod/services/src/op_discover.go:157`). The list must parse and
+follow (`astrald/mod/services/src/op_discover.go:134`,
+`astrald/mod/services/src/op_discover.go:167`). The list must parse and
 `reach` must be `local` or `swarm`, or the op answers an `error_message`; a
 follow without names is answered `follow requires services`
 (`astrald/mod/services/src/op_discover.go:34`). Permits refuse no caller
-(`astrald/mod/services/src/op_discover.go:120`). A caller sees an open
-offering when it is the node's user, a node of its swarm, or an app hosted on
-one, and any offering of a service it holds
-`mod.services.service_discovery_action` for on the provider's node
-(`astrald/mod/services/src/visibility.go:14`,
-`astrald/mod/services/src/visibility.go:54`). The node itself is not a swarm
-caller, so a caller-less query sees permitted offerings alone
-(`astrald/mod/services/src/visibility.go:40`). A request that names services
+(`astrald/mod/services/src/op_discover.go:125`). A caller sees an open
+offering when it is the node's user, or an app hosted on this node or on a
+`mod.user.manage_swarm_action` holder of the swarm, and any offering of a
+service it holds `mod.services.service_discovery_action` for on the provider's
+node (`astrald/mod/services/src/visibility.go:14`,
+`astrald/mod/services/src/visibility.go:83`,
+`astrald/mod/services/src/visibility.go:106`). A node is no swarm caller: it
+sees what its discovery permits allow, and a holder's permit covers every
+offering, open or private (`astrald/mod/services/src/visibility.go:86-89`).
+The node itself is no swarm caller either, so a caller-less query sees
+permitted offerings alone (`astrald/mod/services/src/visibility.go:94`). A
+request that names services
 opens with one `services.not_granted` listing, sorted, the named services the
 caller holds no discovery permit for on at least one contributing node
-(`astrald/mod/services/src/op_discover.go:59`,
-`astrald/mod/services/src/visibility.go:88`). `reach=swarm` carries the
+(`astrald/mod/services/src/op_discover.go:60`,
+`astrald/mod/services/src/visibility.go:140`). `reach=swarm` carries the
 discovery to every member of the node's local swarm in the caller's name, and
 is accepted only from a local app
-(`astrald/mod/services/src/op_discover.go:32`).
+(`astrald/mod/services/src/op_discover.go:31`).
 
 **`services.tagged_update` reaches a node, not an app.** A member answers a
 carried discovery that asks for tags with one per offering, the provider's
 visibility beside the update; `tagged` is accepted only with `for`, and `for`
-only over a link (`astrald/mod/services/src/op_discover.go:140`,
-`astrald/mod/services/src/op_discover.go:172`). This module sends neither
+only over a link (`astrald/mod/services/src/op_discover.go:145`,
+`astrald/mod/services/src/op_discover.go:194`). This module sends neither
 argument. Its reader still accepts the object, as astral-go's reader does:
 `TaggedUpdate` is yielded as it arrives, and one without an update is a
 `ProtocolError` (`astral-go/api/services/client/services.go:176`).
@@ -99,7 +109,7 @@ did not resolve; a bare `eos` means the initial attempt completed. Without
 `follow` the channel closes after the `eos`; with `follow` it carries later views
 and removals (`astrald/mod/services/src/op_discover.go:39`,
 `astrald/mod/services/src/op_discover.go:41`). The node gives the initial attempt
-5 s (`astrald/mod/services/src/coordinator/coordinator.go:45`). This module turns
+5 s (`astrald/mod/services/src/coordinator/coordinator.go:49`). This module turns
 the `eos` into an `InitialOutcome` event, so a reader never sees the separator:
 `complete` true for a bare `eos`, false with the incomplete service names
 otherwise. A `services.not_granted` is yielded as the `NotGranted` it is, before
@@ -139,7 +149,7 @@ property design section 5.1 gives every module. Registration does not wait on
 it: `astral/__init__.py` imports the whole `api` package eagerly, so whether
 `services.update` decodes never depends on which property a caller touched.
 
-Line numbers cite astrald `6974d9e7` and astral-go `1ec701ca`, the revisions
+Line numbers cite astrald `84f6ad75` and astral-go `1ec701ca`, the revisions
 `tests/reference.py` pins, and `tests/test_api_services.py` reads each one back.
 """
 

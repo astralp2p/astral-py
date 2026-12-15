@@ -60,18 +60,23 @@ ASTRALD: Final = "astrald"
 ASTRAL_GO: Final = "astral-go"
 
 PINS: Final[dict[str, tuple[pathlib.Path, str]]] = {
-    # The revisions the modules were read against: astrald `6974d9e7`, the
-    # merge of astrald pull request #476, and astral-go `1ec701ca`, the
-    # merge of astral-go pull request #180 (`Vfs` and `Evaluator` on
-    # `mod.apphost.register_request`), which astrald `6974d9e7` requires
-    # (`go.mod:7`). Every `path:line` citation in `astral/api/*.py` resolves
-    # at one of these two and none names another revision. Bumping one means
-    # re-reading the citations that name it. The record of each earlier bump
-    # is this comment's history in `git log -p tests/reference.py`.
+    # The revisions the modules were read against: astrald `84f6ad75`, the
+    # pushed head of the astrald stack that pull requests #815 and #816 start
+    # (branch `grzegorz/dev/ss-authority`, none of it merged yet), and
+    # astral-go `1ec701ca`, the merge of astral-go pull request #180 (`Vfs`
+    # and `Evaluator` on `mod.apphost.register_request`). astrald `84f6ad75`
+    # requires astral-go `9fb021e` (`go.mod:7`), the pushed head of astral-go
+    # pull request #236, which the astral-go pin predates: the astral-go
+    # citations were not re-read there, and a claim read ahead of the
+    # astral-go pin passes `rev`. Every `path:line` citation in
+    # `astral/api/*.py` that names no other revision resolves at one of these
+    # two. Bumping one means re-reading the citations that name it; re-pin
+    # astrald to the merge of that stack once it lands. The record of each
+    # earlier bump is this comment's history in `git log -p tests/reference.py`.
     #
-    # The swarm-state model's removals left the pins in place, so the pins
-    # still carry ops this SDK no longer drives.
-    ASTRALD: (pathlib.Path("/home/intern0/work/astralp2p/astrald/master"), "6974d9e7"),
+    # The astrald pin serves none of the ops the swarm-state model removed,
+    # and the astral-go pin still declares their clients and types.
+    ASTRALD: (pathlib.Path("/home/intern0/work/astralp2p/astrald/master"), "84f6ad75"),
     ASTRAL_GO: (pathlib.Path("/home/intern0/work/astralp2p/astral-go/main"), "1ec701ca"),
 }
 

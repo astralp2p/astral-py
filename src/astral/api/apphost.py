@@ -55,7 +55,7 @@ a property of astrald rather than an omission here:
 ## Authorization
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
-pins, astrald `6974d9e7` and astral-go `1ec701ca`, except the register
+pins, astrald `84f6ad75` and astral-go `1ec701ca`, except the register
 request's, which are read at astral-go `8bfa2352` (see `RegisterRequest`), and
 the hosted_app contract's, which are read at astral-go `9fb021e` and astrald
 `63c94b69` (see `HostedAppAction`).** An identity argument travels under the
@@ -71,21 +71,21 @@ origin, `not permitted` for a caller the action check refuses
 **The gate decides which queries a session may send at all.** apphost's
 `gate` in `apphost.yaml` holds an op list for a session without a token and one
 op list per node state, and an entry `*` matches every op
-(`mod/apphost/src/config.go:26-41`). A session without a token reaches the node
+(`mod/apphost/src/config.go:37-52`). A session without a token reaches the node
 alone, and only the ops `gate.tokenless` lists. A query to the node, with a
 token or without, reaches only the ops `gate.states` lists for the node's
 state. A query with a token to another identity passes the gate
 (`mod/apphost/src/gate.go:20-31`). The gate runs before routing, IPC and
 WebSocket alike, and a refusal is `error_msg{denied}`, which surfaces as
 `Denied` (`mod/apphost/src/guest.go:148-151`); the HTTP handler applies the
-state lists and answers 403 (`mod/apphost/src/http_query_handler.go:80-87`).
+state lists and answers 403 (`mod/apphost/src/http_query_handler.go:81-88`).
 The defaults are `.spec`, `apphost.register`, `sys.register_manager` and
 `user.info` without a token; `.spec`, `sys.register_manager` and `user.info`
 on a fresh node; `.spec`, `user.info`, `user.derive_identity`,
 `user.bootstrap`, `user.join`, `apphost.register`, `apphost.bind`,
-`apphost.register_handler`, `apphost.cancel` and `nodes.resolve_endpoints` on
-an unclaimed node; and `*` on a claimed node
-(`mod/apphost/src/config.go:85-111`). `user.StateFresh`,
+`apphost.register_handler`, `apphost.cancel`, `nodes.resolve_endpoints` and
+`crypto.register_signer` on an unclaimed node; and `*` on a claimed node
+(`mod/apphost/src/config.go:94-122`). `user.StateFresh`,
 `StateUnclaimed` and `StateClaimed` are the states
 (`astral.api.user.STATE_FRESH`). The gate keys replaced `allow_anonymous` and
 `anonymous_allowlist`; the node no longer names those keys, so an
@@ -98,46 +98,46 @@ session with a token and `register` to one without.
 **`apphost.list_tokens` and `apphost.create_token` are administration, not
 introspection.** Each accepts, then answers a network origin and then asks
 `mod.auth.admin_manage_apps_action`, in that order, before it reads a token --
-`op_list_tokens.go:24,30` and `op_create_token.go:21,25`. Each op asks the
+`op_list_tokens.go:25,31` and `op_create_token.go:22,26`. Each op asks the
 action itself, through `mod.Auth.Authorize` on an `AdminManageAppsAction`
-built from `q.Caller()`; there is no shared helper between the op and the
-authority. The action's name is astral-go's
+built from `q.Caller()`, with the query's origin on the context; there is no
+shared helper between the op and the authority. The origin decides whether the
+appointed manager holds the action: a local query only
+(`AuthorizeAdminManageApps` in `mod/sys/src/authorizers.go`). The action's name is astral-go's
 `AdminManageAppsAction.ObjectType()`,
 `api/auth/admin_manage_apps_action.go:19`.
 
-`apphost.delete_token` carries the same pair (`op_delete_token.go:23,27`) and
+`apphost.delete_token` carries the same pair (`op_delete_token.go:24,28`) and
 has no client here. `apphost.cancel` refuses the network origin too
 (`op_cancel.go:35`) and authorizes on ownership instead:
 a session cancels what it launched, and the action is the way past that
-(`op_cancel.go:62-68`).
+(`op_cancel.go:63-69`).
 
 **The two questions are not the same question.** `apphost.bind` and
 `apphost.cancel` reach the action through `mayManageApps`
-(`authorize_admin_manage_apps.go:19-27`), which refuses a zero principal before
-it asks the authority (`authorize_admin_manage_apps.go:20-22`) and takes the
-session's authenticated identity rather than `q.Caller()`. The token ops do
-not use it.
+(`authorize_admin_manage_apps.go:23-31`), which refuses a zero principal before
+it asks the authority (`authorize_admin_manage_apps.go:24-26`) and takes the
+session's authenticated identity rather than `q.Caller()`, with the query's
+origin. The token ops do not use it.
 
-**The guards, read at `6974d9e7`.** Of the ops with a client here, `whoami`
+**The guards, read at `84f6ad75`.** Of the ops with a client here, `whoami`
 alone refuses no network origin. `create_token` and `list_tokens` ask
 `mod.auth.admin_manage_apps_action`, and so do `delete_token` and
-`withdraw_relay`, which have no client here; `withdraw_relay` takes back the
-`mod.nodes.relay_for_action` contract of an app or a mailbox on this node
-(`op_withdraw_relay.go:17-25,32-38`). astrald `63c94b69` renames it
-`apphost.withdraw_hosted_app`: it takes back every hosted_app contract this
-node issued to an app or a mailbox, behind the same two guards, and answers
-`hosted_app contract not found` when there is none
-(`op_withdraw_hosted_app.go:18-22,35-40,48-55` there). `sys.register_manager`
-is served by mod/sys, not apphost. One asks `mod.auth.serve_apps_action`:
+`withdraw_hosted_app`, which have no client here. `withdraw_hosted_app`, the
+op astrald `63c94b69` renamed from `apphost.withdraw_relay`, takes back every
+hosted_app contract this node issued to an app or a mailbox, behind the same
+two guards, and answers `hosted_app contract not found` when there is none
+(`op_withdraw_hosted_app.go:18-22,35-41,48-55`). `sys.register_manager` is
+served by mod/sys, not apphost. One asks `mod.auth.serve_apps_action`:
 `register_handler` (`op_register_handler.go:33`). One asks
-`mod.user.see_swarm_action`: `hosts` (`op_hosts.go:35`), which names the nodes
-that host an app, finds them through their `mod.nodes.relay_for_action`
-contracts, through their hosted_app contracts from astrald `63c94b69` on, and
-has no client here. One asks
-`mod.auth.store_objects_action`: `hold_object` (`op_hold_object.go:36`).
-`bind` and `cancel` reach the action through `mayManageApps`. The other four
--- `list_held_objects`, `register`, `unhold_object` and `whoami` -- ask no
-action.
+`mod.user.see_swarm_action`: `hosts` (`op_hosts.go:38`), which names the nodes
+that host an app, finds them through their hosted_app contracts, and has no
+client here. One asks `mod.auth.store_objects_action`: `hold_object`
+(`op_hold_object.go:36`). `bind` and `cancel` reach the action through
+`mayManageApps`. The other four -- `list_held_objects`, `register`,
+`unhold_object` and `whoami` -- ask no action of their caller; `register` on a
+node no user has claimed asks whether this node may approve the registration
+itself (`op_register.go:192-196`).
 
 **The manager appointment is the sys protocol's.** `sys.register_manager`
 replaces `apphost.register_manager`, `mod.sys.register_manager_request` and
@@ -151,24 +151,24 @@ query carries one argument, the registrant `nonce`, and
 and no permit. astral-go `8bfa2352` sends both: its client presents one nonce
 per client and sends the object even when it is empty
 (`api/apphost/client/register.go:32-36,48-49,56` there). A node at the astrald
-pin cannot read that request (see `RegisterRequest`).
+pin reads that request (see `RegisterRequest`).
 
 **The node reads the object and refuses the removed query arguments.** It
-reads its object and fails on EOF (`op_register.go:255-258`), and refuses a
+reads its object and fails on EOF (`op_register.go:490-493`), and refuses a
 query that still names `name`, `grant_permits` or `contract_permits`
-(`op_register.go:251`) with an `error_message`, so a caller sending the old
+(`op_register.go:486`) with an `error_message`, so a caller sending the old
 form is answered rather than left waiting for an object
-(`validate_permits.go:25-31`). The op answers a network origin with
-`origin not allowed: network` (`op_register.go:56-59`).
+(`refuse_removed_args.go:9-15`). The op answers a network origin with
+`origin not allowed: network` (`op_register.go:106-109`).
 
 **A session holding a token that names the node passes every action check.**
-`mod/user/src/authorize_user_or_node.go:17-22` allows the user identity and the
+`mod/user/src/authorize_user_or_node.go:26-31` allows the user identity and the
 node's own identity and nobody else; any other identity reaches the action
 through a signed contract permit
-(`authorize_user_or_node.go:12-13`). An authenticated session's empty caller
+(`authorize_user_or_node.go:14-15`). An authenticated session's empty caller
 is its own identity (`mod/apphost/src/guest.go:153-157`), and a token-less
 session's nil caller is rewritten to the node's identity by
-`core/router.go:45-47` -- but such a session reaches no op outside
+`core/router.go:47-49` -- but such a session reaches no op outside
 `gate.tokenless`, and none of the token ops is on the default list. **Whoever
 holds the node's token reads every access token on the node in plaintext and
 mints one for any identity it names.** The two guards stop the caller off a
@@ -347,7 +347,7 @@ class AccessToken:
 # astrald-interim line, whose field order is the wire order, and its field
 # list is `astral.BlueprintOf`'s answer there, which is what a node's
 # `objects.get_blueprint` sends (`mod/objects/src/module.go:238-256` at
-# astrald `6974d9e7`).
+# astrald `84f6ad75`).
 
 
 @record("mod.apphost.register_request")
@@ -369,14 +369,16 @@ class RegisterRequest:
     `0x01` then the `bool` byte. `evaluator` has no effect when `vfs` is false
     (`register_request.go:18-22,25-26,30-37`).
 
-    **A node at the astrald pin cannot read this request.** astrald
-    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has
-    `GrantPermits` and `ContractPermits` between `Name` and `Vfs`
-    (`api/apphost/register_request.go:24-30` at `1ec701ca`), so it reads the
-    bytes after `Name` as the length of a permit list and cannot decode the
-    request (inferred from the two field lists; design 11.12 records the same
-    break with the field counts the other way round). Moving the pins onto
-    astral-go `8bfa2352` and an astrald built on it ends that.
+    **A node at the astrald pin reads this request; astral-go's pin does not
+    declare it.** astrald `84f6ad75` reads the type astral-go `9fb021e`
+    declares (`go.mod:7` there), `Name`, `Vfs` and `Evaluator`, as `8bfa2352`
+    does. astral-go `1ec701ca`, the astral-go pin, declares `GrantPermits` and
+    `ContractPermits` between `Name` and `Vfs`
+    (`api/apphost/register_request.go:24-30` at `1ec701ca`), so a node built on
+    it reads the bytes after `Name` as the length of a permit list and cannot
+    decode the request (inferred from the two field lists; design 11.12 records
+    the same break with the field counts the other way round). Moving the
+    astral-go pin onto `9fb021e` ends the read ahead.
     """
 
     name: str = wire("Name", Primitive("string8"))
@@ -630,8 +632,12 @@ class Apphost(ModuleClient):
         (`api/apphost/client/register.go:22-29` at astral-go `8bfa2352`). The default gate admits it on an unclaimed
         or claimed node, to a session with a token or without, and denies it
         on a fresh one, where `sys.register_manager` is the first app
-        (`mod/apphost/src/config.go:85-111`). `name` is the app's own claim
-        and the node does not verify it.
+        (`mod/apphost/src/config.go:94-122`). `name` is the app's own claim
+        and the node does not verify it. A node no user has claimed files no
+        request: it registers the app when it may approve the registration
+        itself, which `register_self_approve` in `apphost.yaml` allows and
+        which is off by default, and declines the call otherwise
+        (`op_register.go:87-90`).
 
         Every call presents this module client's registrant nonce as the
         `nonce` argument: 128 random bits as 32 hex digits. A call after a
@@ -651,8 +657,7 @@ class Apphost(ModuleClient):
         query keyword is the query's correlator, not this nonce. The nonce is a
         bearer credential while the registration is open. astrald redacts the
         `nonce` argument in its query log, as it redacts `token` and
-        `passphrase` (`core/query_log.go:14` at astrald `411e9fce`); a node
-        at the pin redacts the other two alone (`:12`) and logs the nonce.
+        `passphrase` (`core/query_log.go:14`).
 
         `vfs` asks the node to create a VFS for the new identity, and
         `evaluator` asks it to name the app the evaluator of that VFS at
@@ -660,8 +665,9 @@ class Apphost(ModuleClient):
         which the node reads as true, so a request that names neither gets a
         VFS the app evaluates; `evaluator` has no effect when `vfs` is false
         (`api/apphost/register_request.go:18-22,30-37` at `8bfa2352`). The
-        node acts on them after it provisions the identity
-        (`op_register.go:90-92,280-304`).
+        node acts on the switches of the request it filed, which the approver
+        approved, once it has the app, so a call that re-attaches with other
+        switches gets the first call's (`op_register.go:140-142,497-523`).
 
         All three are keyword-only, and the request travels as one object even
         when every field is empty (`register.go:48-49` there). A `name` over 255
