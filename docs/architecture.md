@@ -417,6 +417,14 @@ uses the Go field name, which for an embedded field is its **type name**, so JSO
 **nested** under `"Action"` / `"Contract"`. The legacy SDK asserted JSON was flattened; it is
 not.
 
+*Amendment, astral-go `95921c24` (pull request #243).* The reflective JSON codec
+now flattens an embedded struct that has no JSON codec of its own, as
+`encoding/json` does, both ways; the action a role's `AuthorizesFor` carries is
+flat (`Nonce`, `ActorID`, then its own fields), where `7d6b9d6c` nested it under
+`"Check"`. A pointer embed (`*Contract` in `SignedContract`) stays nested, as it
+is not a struct kind to that codec. The binary is unchanged
+(`tests/vectors/auth_types.json`, `RoleFor`).
+
 No new spec kind is needed. A value embed is `Ref(type)` with `wire_name` set to the Go type
 name; a pointer embed is `Ptr(type)` with the same. An `embed(name, type, *, optional=False)`
 helper emits the right one and additionally installs forwarding properties so

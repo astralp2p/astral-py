@@ -45,8 +45,14 @@ astrald requires. Contracts there carry clauses (`mod.auth.clause`), each a
 role or an action type: `astral.api.auth` declares `Clause`, `Contract` and the
 `Check` and `RoleCheck` field bases, and `astral.api.user` the three swarm
 roles. The wire types this SDK shares with astral-go are checked against that
-revision's own output in `tests/vectors/`; no live node at `0254e00c` has run
-the Tier C suite yet.
+revision's own output in `tests/vectors/`, except the JSON of an action a role
+carries, which is read at astral-go `95921c24`: that revision flattens an
+embedded struct without a JSON codec of its own, as `encoding/json` does.
+
+**Verified against** astrald `0254e00c` + astral-go `95921c24` (astrald pull
+request #836), on 2026-12-18: the live interop check below passed against a
+node of that revision, with a swarm of two nodes. The Tier C suite has not run
+against it.
 
 The `astral-query` command has landed, in `cli.py`, and `[project.scripts]`
 declares it. It is also `python -m astral`, which needs only the package on
@@ -288,6 +294,28 @@ ASTRAL_TEST_ENDPOINT=unix:~/.apphost.sock \
 
 Tier C is read-only, bounded and closes every stream, because a leaked stream
 holds one of the node's 32 apphost workers until the node restarts.
+
+#### Live interop check
+
+`tests/test_live_interop.py` is a second opt-in, because it **mutates** the node:
+it registers an app, files a contract request for `mod.objects.read_object_action`
+and has the User approve it. It reads the SwarmState (members, entries decoded as
+`SignedContract` and learned record types), requests and reads back the signed
+contract, and finds both the request and the contract in the listings. It skips
+unless all three variables are set; the node is a claimed one that holds the
+User's key, such as astrald's `./tests/run --keep adopt-node` world makes
+(`world.json`: `nodes.node1.endpoint`, `nodes.node1.token`,
+`facts["bootstrap-user-software-key"].user_token`).
+
+```bash
+ASTRAL_LIVE_ENDPOINT=tcp:127.0.0.1:<port> \
+ASTRAL_LIVE_NODE_TOKEN=<node token> ASTRAL_LIVE_USER_TOKEN=<user token> \
+    PYTHONPATH=src python3 -m unittest discover -s tests -p test_live_interop.py -v
+```
+
+`user.follow_swarm_state`, `user.swarm_requests`, `user.answer_request` and
+`apphost.request_contract` have no module-client binding here, so the check
+sends them as raw queries and learns their types with `objects.learn`.
 
 ### What is not verified yet
 

@@ -95,7 +95,8 @@ asks an action of its own. `user.join` and `user.adopt` send `powers`, not
 and `mod.services.discover_service_action`, and no action type astral-go
 dropped. Every claim about that model names `0254e00c` or `7d6b9d6c`; the
 wire vectors are that revision's own output (`tests/vectors/auth_types.json`,
-`contract_text.json`, `request_id.json`), and the line citations of
+`contract_text.json`, `request_id.json`; the JSON of the action `RoleFor` carries
+is astral-go `95921c24`'s, flat), and the line citations of
 `api/auth/contract.go`, `api/user/roles.go` and the sys request are read
 there. `RegisterManagerRequest.ContractPermits` keeps its name and now holds
 clauses. Prose that cites the pins by `path:line` stays a claim about the pins;
@@ -320,6 +321,12 @@ stop the node; they have no effect, so configure `gate:` (design 11.8, 11.11).
 
 A citation to a sibling repository is read through `tests/reference.py`, which
 runs `git show <rev>:<path>`, so an upstream pull cannot turn this suite red.
+
+`tests/test_live_interop.py` is a fourth opt-in, `ASTRAL_LIVE_ENDPOINT`,
+`ASTRAL_LIVE_NODE_TOKEN` and `ASTRAL_LIVE_USER_TOKEN`, and it **mutates** (it
+registers an app and has the User answer a contract request), unlike Tier C. It
+is verified against astrald `0254e00c` + astral-go `95921c24` (astrald PR #836),
+2026-12-18.
 
 ### Live-node discipline
 
