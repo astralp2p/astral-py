@@ -1315,18 +1315,26 @@ class DivergenceTest(unittest.TestCase):
             jsoncodec.unmarshal("mod.auth.contract", GO_TYPE["mod.auth.contract"]["ZeroJSON"])
         Contract.read_payload(object_reader(bytes.fromhex(zero_binary("mod.auth.contract"))))
 
-    def test_the_action_a_role_carries_nests_its_check_in_astral_go_s_json(self):
-        """`RoleCheck.MarshalJSON` goes through astral-go's walker, which keys
-        the action's embedded `Check` by its type name; this SDK flattens the
-        action as `json.Marshal` of the action alone does. The binary is the
-        same (`RoleCheckBaseTest`)."""
+    def test_the_action_a_role_carries_is_flat_in_astral_go_s_json(self):
+        """`RoleCheck.MarshalJSON` goes through astral-go's walker. At
+        `7d6b9d6c` it keyed the action's embedded `Check` by its type name,
+        which `encoding/json` does not and the reader of an interface field
+        could not read back; astral-go `95921c24` (pull request #243) flattens
+        an embedded struct without a JSON codec of its own, so the action's
+        `Nonce` and `ActorID` sit beside `EntryID` and this SDK's flat form is
+        astral-go's. The binary is the same (`RoleCheckBaseTest`)."""
         vector = GO_TYPES["RoleFor"]
         theirs = vector["JSON"]["AuthorizesFor"]["Object"]
         role = decode(bytes.fromhex(vector["Encoded"]))
         mine = jsoncodec.marshal(role)["AuthorizesFor"]["Object"]
-        self.assertEqual(sorted(theirs), ["Check", "EntryID"])
-        self.assertEqual(sorted(mine), ["ActorID", "EntryID", "Nonce"])
-        self.assertEqual(mine["Nonce"], theirs["Check"]["Nonce"])
+        self.assertEqual(sorted(theirs), ["ActorID", "EntryID", "Nonce"])
+        self.assertEqual(mine, theirs)
+
+    def test_a_role_json_from_astral_go_decodes_with_its_action(self):
+        """The reading half of #243: the flat action carries its `Nonce`."""
+        vector = GO_TYPES["RoleFor"]
+        role = jsoncodec.unmarshal("mod.user.swarm_member_role", vector["JSON"])
+        self.assertEqual(role, decode(bytes.fromhex(vector["Encoded"])))
 
 
 # --- Tier B: the four ops, against the mock ------------------------------

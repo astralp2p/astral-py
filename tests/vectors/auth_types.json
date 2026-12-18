@@ -1,5 +1,5 @@
 {
- "Source": "astral-go 7d6b9d6c2bce61afbf938c5aae315239e9946f04 (main, the merge of astral-go pull request #242), which astrald 0254e00c requires. For each type a program linked against that tree, importing packages auth, user, services, sys, shell and objects, printed the payload of astral.BlueprintOf(astral.New(type)) as WriteTo writes it (Blueprint), WriteTo of astral.New(type) (ZeroBinary) and json.Marshal of it (ZeroJSON). RoleFor is mod.user.swarm_member_role with Nonce 7 whose AuthorizesFor is a mod.user.see_swarm_action with Nonce 9: WriteTo (Payload), astral.EncodeBytes (Encoded) and json.Marshal (JSON).",
+ "Source": "astral-go 95921c24a6b428108ee082db93c01507e79beec3 (main, the merge of astral-go pull request #243, on top of 7d6b9d6c, the merge of #242 that astrald 0254e00c requires; astrald PR #836 bumps to it). For each type a program linked against that tree, importing packages auth, user, services, sys, shell and objects, printed the payload of astral.BlueprintOf(astral.New(type)) as WriteTo writes it (Blueprint), WriteTo of astral.New(type) (ZeroBinary) and json.Marshal of it (ZeroJSON). RoleFor is mod.user.swarm_member_role with Nonce 7 whose AuthorizesFor is a mod.user.see_swarm_action with Nonce 9: WriteTo (Payload), astral.EncodeBytes (Encoded) and json.Marshal (JSON).",
  "Types": [
   {
    "Type": "mod.auth.clause",
@@ -156,11 +156,9 @@
    "AuthorizesFor": {
     "Type": "mod.user.see_swarm_action",
     "Object": {
-     "Check": {
-      "ActorID": null,
-      "Nonce": "9"
-     },
-     "EntryID": null
+     "ActorID": null,
+     "EntryID": null,
+     "Nonce": "9"
     }
    },
    "Nonce": "7"
