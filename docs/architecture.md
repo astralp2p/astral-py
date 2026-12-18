@@ -139,7 +139,7 @@ src/astral/
     dir.py               Tier 1. dir.* ops, mod.dir.alias_map (the map-kind proof).
     tree.py              Tier 1. tree.* ops, mod.tree.err_no_value.
     crypto.py            Tier 1. crypto.* ops + secp256k1.new + the four pure helpers.
-    auth.py              Tier 1. auth.* ops, contract/permit/action types.
+    auth.py              Tier 1. auth.* ops, contract/clause types, check bases.
     objects.py           Tier 1, largest. 25 ops, the Writer protocol, the search grammar.
     services.py          Tier 1. services.advertise/discover, the v1 Services types.
     user.py              Tier 2. 12 ops.
@@ -416,6 +416,14 @@ a pointer embed is a nil-flag plus the inlined payload. In JSON, `structValue.Ma
 uses the Go field name, which for an embedded field is its **type name**, so JSON is
 **nested** under `"Action"` / `"Contract"`. The legacy SDK asserted JSON was flattened; it is
 not.
+
+*Amendment, astral-go `95921c24` (pull request #243).* The reflective JSON codec
+now flattens an embedded struct that has no JSON codec of its own, as
+`encoding/json` does, both ways; the action a role's `AuthorizesFor` carries is
+flat (`Nonce`, `ActorID`, then its own fields), where `7d6b9d6c` nested it under
+`"Check"`. A pointer embed (`*Contract` in `SignedContract`) stays nested, as it
+is not a struct kind to that codec. The binary is unchanged
+(`tests/vectors/auth_types.json`, `RoleFor`).
 
 No new spec kind is needed. A value embed is `Ref(type)` with `wire_name` set to the Go type
 name; a pointer embed is `Ptr(type)` with the same. An `embed(name, type, *, optional=False)`
@@ -2119,3 +2127,48 @@ stay.
 
 This supersedes 11.15's statement that astral-go's client keeps its nonce and registers one
 app per client. 11.15's other amendments stand.
+
+## 11.20 Sections 4, 11.14 and 11.16 — contracts carry clauses, roles and per-op actions (AMENDED, implemented)
+
+astrald master `0254e00c`, the merge of astrald pull request #835, and astral-go
+`7d6b9d6c`, the merge of astral-go pull request #242, which it requires, replace the
+authorization vocabulary every earlier section names. `mod.auth.permit` is now
+`mod.auth.clause`, and its first field `Action` is `Type`; `mod.auth.contract`'s `Permits`
+is `Clauses`; the action field base `mod.auth.action` is `mod.auth.check`; a role embeds
+`mod.auth.role_check`, which is the check and `AuthorizesFor`, a polymorphic object. The
+binary layout of a contract is unchanged. A clause is a role at `Delegation` 0 or a
+registered action, and astrald refuses any other where it signs, indexes or finds a
+contract and where an app or a manager asks for one, as `invalid clause: <type>:
+<detail>`. A clause allows an action that does not decide on constraints itself only when
+it carries none. The coarse action types are gone, among them every `mod.auth.*` action
+earlier sections name, and each op asks an action of its own. The swarm's roles are
+`mod.user.swarm_member_role`, `mod.user.swarm_trusted_member_role` and
+`mod.user.swarm_manager_role`, and the clause words a contract's signable text shows are
+the roles' own: `member`, `manage_user_data`, `manage_swarm`. `user.join` and `user.adopt`
+take `powers`, a comma list of `manage_swarm` and `manage_user_data`, in place of `tier`.
+The manager request keeps the name `ContractPermits` for its list of clauses.
+
+**Amendment: the SDK speaks the clause model and declares no dropped type.**
+`astral.api.auth` declares `Clause`, `Contract` with `clauses`, `SignedContract`,
+`AuthorizerAssignment`, and the `Check` and `RoleCheck` field bases, which are not records
+for the reason section 4's action base was not. `Clause.allows` follows astral-go's new
+rule. `Contract.signable_text` names the roles by their words. `astral.api.user` declares
+`mod.user.see_swarm_action`, now with `EntryID`, and the three roles;
+`astral.api.services` declares `mod.services.discover_service_action`, the renamed
+discovery action. The SDK no longer declares `mod.user.admin_swarm_action`,
+`mod.nodes.relay_for_action` or `mod.objects.create_object_action`. `User.join` and
+`User.adopt` take `powers`, and a `tier` falls through to the query keywords, which refuse
+it. Where a module docstring names the action an op asks, it names the one the op asks at
+`0254e00c`.
+
+The evidence is astral-go `7d6b9d6c`'s own output: `tests/vectors/auth_types.json` holds
+the blueprint and zero values of each authorization type, and `contract_text.json` and
+`request_id.json` were generated again there. The tests read the clause model's citations,
+the role words, the manager request and the apphost action census at `7d6b9d6c` and
+`0254e00c` (`tests/reference.py`). astral-docs `69e02c5f` names the powers refusal
+`invalid powers: want manage_swarm or manage_user_data, each once`; the node sends
+astral-go's `ParsePowers` text, `"<word>" is not a power` or `power "<word>" named twice`,
+a disagreement for section 9.2.
+
+This supersedes every earlier section's action names and the tier argument of 11.16.
+The history above stays as it was written: it names the types of the revisions it records.

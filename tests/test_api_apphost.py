@@ -65,8 +65,8 @@ from astral.api.apphost import (
     _object_id,
     apphost_types,
 )
-from astral.api.auth import Permit
-from astral.api.services import DiscoveryRule, DiscoveryScope, ServiceDiscoveryAction
+from astral.api.auth import Clause
+from astral.api.services import DiscoverServiceAction, DiscoveryRule, DiscoveryScope
 from astral.blueprint import of as blueprint_of
 from astral.blueprint import spec_of
 from astral.client import Client, connect
@@ -143,10 +143,10 @@ def access_token_payload(
 
 TOKEN_FRAME = ("apphost.access_token", access_token_payload())
 
-# The permits `tests/test_api_sys.py` asks for in its manager request.
-CONTRACT_PERMIT = Permit(action="mod.auth.see_objects_action", delegation=1)
-DISCOVERY_PERMIT = Permit(
-    action=ServiceDiscoveryAction.ASTRAL_TYPE,
+# The clauses `tests/test_api_sys.py` asks for in its manager request.
+CONTRACT_CLAUSE = Clause(type="mod.objects.read_object_action", delegation=1)
+DISCOVERY_CLAUSE = Clause(
+    type=DiscoverServiceAction.ASTRAL_TYPE,
     constraints=Bundle([DiscoveryScope(rules=[DiscoveryRule(services=["inference"])])]),
 )
 
@@ -1451,23 +1451,42 @@ class NameResolutionTest(ApphostCase):
 
 
 class SecurityNoteTest(unittest.TestCase):
-    """The census this module's docstring states, counted at the pin.
+    """The census this module's docstring states, counted where it is read.
 
     The note began by saying `list_tokens` was "alone among its neighbours" in
     carrying no network-origin guard, which understated the exposure. It was
     then corrected to a census of thirteen ops, and **that** went stale the
     other way: astrald guarded the token ops and the docstring kept telling a
     caller they were open. A census is a claim with a shelf life, so it names
-    its revision and is read there: the pin, so moving the pin re-counts it.
+    its revision and is read there: astrald `0254e00c`, where every op asks an
+    action of its own.
     """
 
     SRC = "mod/apphost/src"
+    REV = "0254e00c"
 
-    # At the pin. The ops that ask an action before they touch what they guard.
+    # At `0254e00c`, each op that asks an action, and the astral-go action type
+    # it builds.
     TOKEN = {"create_token", "delete_token", "list_tokens"}
-    # `withdraw_relay` takes back an app's relay contract and has no client here.
-    ADMIN_MANAGE_APPS = TOKEN | {"withdraw_relay"}
-    SERVE_APPS = {"register_handler"}
+    ACTIONS = {
+        "create_token": "ManageTokenAction",
+        "delete_token": "ManageTokenAction",
+        "list_tokens": "ManageTokenAction",
+        "register_handler": "RegisterHandlerAction",
+        "hold_object": "HoldObjectAction",
+        "bind": "ManageHandlerAction",
+        "cancel": "CancelQueryAction",
+        "hosts": "SeeSwarmAction",
+    }
+    # The wire name the docstring gives each.
+    WIRE_NAMES = {
+        "ManageTokenAction": "mod.apphost.manage_token_action",
+        "RegisterHandlerAction": "mod.apphost.register_handler_action",
+        "HoldObjectAction": "mod.apphost.hold_object_action",
+        "ManageHandlerAction": "mod.apphost.manage_handler_action",
+        "CancelQueryAction": "mod.apphost.cancel_query_action",
+        "SeeSwarmAction": "mod.user.see_swarm_action",
+    }
     # The ops with a client here.
     CLIENTS = {
         "whoami",
@@ -1482,18 +1501,24 @@ class SecurityNoteTest(unittest.TestCase):
         "cancel",
     }
 
+    def read(self, path: str) -> str:
+        try:
+            return reference.read(reference.ASTRALD, path, self.REV)
+        except reference.Unavailable as exc:  # pragma: no cover -- may be absent
+            self.skipTest(str(exc))
+
     def ops(self) -> dict[str, str]:
-        """Every `op_*.go` at the pin, name to source.
+        """Every `op_*.go` at `0254e00c`, name to source.
 
         `_test.go` is excluded, and that is not cosmetic: `op_*_test.go` files
-        sit beside the ops at the pin, and counting them makes the census
-        larger than the op set.
+        sit beside the ops, and counting them makes the census larger than the
+        op set.
         """
         try:
-            names = reference.listdir(reference.ASTRALD, self.SRC)
+            names = reference.listdir(reference.ASTRALD, self.SRC, self.REV)
             return {
                 name[len("op_") : -len(".go")]: reference.read(
-                    reference.ASTRALD, f"{self.SRC}/{name}"
+                    reference.ASTRALD, f"{self.SRC}/{name}", self.REV
                 )
                 for name in names
                 if name.startswith("op_")
@@ -1503,8 +1528,8 @@ class SecurityNoteTest(unittest.TestCase):
         except reference.Unavailable as exc:  # pragma: no cover -- may be absent
             self.skipTest(str(exc))
 
-    def test_the_current_census_matches_the_pin(self):
-        """The census the docstring states at the pin, recounted from the source.
+    def test_the_current_census_matches_the_docstring(self):
+        """The census the docstring states, recounted from the source.
 
         Recounted rather than compared against a number in the prose: the prose
         is what goes stale, and a test that read its numbers out of the prose
@@ -1514,73 +1539,63 @@ class SecurityNoteTest(unittest.TestCase):
         self.assertLessEqual(self.CLIENTS, set(ops))
         guarded = {name for name in self.CLIENTS if "OriginNetwork" in ops[name]}
         self.assertEqual(self.CLIENTS - guarded, {"whoami"})
+        asking = {name for name, src in ops.items() if "Authorize(" in src}
+        self.assertEqual(asking - {"raise_app_request", "request_contract", "register"}, set(self.ACTIONS))
 
         # Unwrapped, because a line break inside a sentence is a formatting
         # choice and the claim is the sentence.
         doc = " ".join((apphost_module.__doc__ or "").split())
         self.assertNotIn("alone among its neighbours", doc)
-        self.assertIn(f"read at `{reference.PINS[reference.ASTRALD][1]}`", doc)
+        self.assertIn(f"**The guards, read at `{self.REV}`.**", doc)
         self.assertIn(
             "Of the ops with a client here, `whoami` alone refuses no network origin.",
             doc,
         )
 
-    def test_the_token_ops_ask_admin_manage_apps_before_they_answer(self):
+    def test_each_op_asks_its_own_action_after_the_origin(self):
         """The action guard, per op.
 
         Every op accepts first and answers a refusal inside the channel, so the
-        order that matters is the guards' among themselves and against the
-        work: the origin before the action, and the action before the op
-        resolves an identity, reads its request object or touches a store.
+        order that matters is the guards' among themselves: the origin before
+        the action, and for the token ops the action before the op reads or
+        issues a token.
         """
         ops = self.ops()
-        admin_action = "AdminManageAppsAction"
-        asked = {name for name in self.ADMIN_MANAGE_APPS if admin_action in ops[name]}
-        self.assertEqual(asked, self.ADMIN_MANAGE_APPS)
-        self.assertIn("ServeAppsAction", ops["register_handler"])
-
-        for name in sorted(self.ADMIN_MANAGE_APPS):
+        doc = " ".join((apphost_module.__doc__ or "").split())
+        for name, action in sorted(self.ACTIONS.items()):
             with self.subTest(op=name):
                 src = ops[name]
-                self.assertLess(src.index("q.Accept"), src.index(admin_action))
-                self.assertIn("return ch.Send(auth.ErrNotPermitted)", src)
-                action = src.index(admin_action)
-                self.assertLess(src.index("OriginNetwork"), action)
+                at = src.index(action + "{")
+                self.assertLess(src.index("OriginNetwork"), at)
+                self.assertIn(self.WIRE_NAMES[action], doc)
+        for name in sorted(self.TOKEN):
+            with self.subTest(op=name):
+                src = ops[name]
+                at = src.index("ManageTokenAction{")
+                self.assertIn("ErrNotPermitted", src[at:])
                 work = [
-                    src.index(marker, action)
-                    for marker in ("mod.Dir.ResolveIdentity", "AccessToken", "ch.Switch(")
-                    if marker in src[action:]
+                    src.index(marker, at)
+                    for marker in ("AccessToken", "DeleteAccessToken", "ch.Send(t")
+                    if marker in src[at:]
                 ]
                 self.assertTrue(work, "the op does no work the guard precedes")
-                self.assertLess(action, min(i for i in work if i > action))
-
-        doc = apphost_module.__doc__ or ""
-        self.assertIn("mod.auth.admin_manage_apps_action", doc)
-        self.assertIn("mod.auth.serve_apps_action", doc)
-        for name in ("list_tokens", "create_token", "delete_token"):
-            with self.subTest(op=name):
-                self.assertIn(name, doc)
+        self.assertIn("q.Caller().IsEqual(mod.node.Identity())", ops["register_handler"])
 
     def test_a_tokenless_session_reaches_no_token_op(self):
         """Why the action guard is the whole story for the token ops.
 
-        The user module allows the node's own identity, the core router hands
-        that identity to a caller who sent none, and apphost's gate denies a
-        token-less session every op outside `gate.tokenless` before it is
-        routed. None of the admin-action ops is on the default list, so the
-        identity that passes is the one a token names.
+        apphost allows the node's own identity the token action, the core
+        router hands that identity to a caller who sent none, and apphost's
+        gate denies a token-less session every op outside `gate.tokenless`
+        before it is routed. None of the action ops is on the default list, so
+        the identity that passes is the one a token names.
         """
-        try:
-            user_auth = reference.read(
-                reference.ASTRALD, "mod/user/src/authorize_user_or_node.go"
-            )
-            router = reference.read(reference.ASTRALD, "core/router.go")
-            gate = reference.read(reference.ASTRALD, f"{self.SRC}/gate.go")
-            config = reference.read(reference.ASTRALD, f"{self.SRC}/config.go")
-        except reference.Unavailable as exc:  # pragma: no cover -- may be absent
-            self.skipTest(str(exc))
+        authorizers = self.read(f"{self.SRC}/authorizers.go")
+        router = self.read("core/router.go")
+        gate = self.read(f"{self.SRC}/gate.go")
+        config = self.read(f"{self.SRC}/config.go")
 
-        self.assertIn("mod.node.Identity()", user_auth)
+        self.assertIn("authmod.Func[*apphost.ManageTokenAction](mod.isNode)", authorizers)
         self.assertIn("q.Caller = r.node.identity", router)
         self.assertIn("gateLists(mod.config.Gate.Tokenless, op)", gate)
         tokenless = config.split("Tokenless: []string{")[1].split("},")[0]
@@ -1588,7 +1603,7 @@ class SecurityNoteTest(unittest.TestCase):
             sorted(tokenless.replace('"', " ").replace(",", " ").split()),
             [".spec", "apphost.register", "sys.register_manager", "user.info"],
         )
-        for name in sorted(self.ADMIN_MANAGE_APPS | self.SERVE_APPS):
+        for name in sorted(self.ACTIONS):
             with self.subTest(op=name):
                 self.assertNotIn(f'"apphost.{name}"', tokenless)
 
@@ -1643,26 +1658,21 @@ class SecurityNoteTest(unittest.TestCase):
 
     def test_every_astrald_line_the_authorization_section_cites_lands(self):
         """`path:line` at the pin, each one read and matched against its claim.
+        The claims read at `0254e00c` cite files by name and are read by the
+        census above.
 
         A citation that names the wrong line is a reader sent to the wrong
         place, which is the failure this whole file exists to make loud.
         """
-        admin = "AdminManageAppsAction"
         cites = (
             (f"{self.SRC}/op_list_tokens.go", 24, "OriginNetwork"),
-            (f"{self.SRC}/op_list_tokens.go", 30, admin),
             (f"{self.SRC}/op_create_token.go", 21, "OriginNetwork"),
-            (f"{self.SRC}/op_create_token.go", 25, admin),
             (f"{self.SRC}/op_delete_token.go", 23, "OriginNetwork"),
-            (f"{self.SRC}/op_delete_token.go", 27, admin),
             (f"{self.SRC}/op_cancel.go", 35, "OriginNetwork"),
             (f"{self.SRC}/op_cancel.go", 37, "}"),
             (f"{self.SRC}/op_cancel.go", 41, "answers as a missing one"),
             (f"{self.SRC}/op_cancel.go", 45, "}"),
             (f"{self.SRC}/op_cancel.go", 62, "func (mod *Module) mayCancel"),
-            (f"{self.SRC}/op_register_handler.go", 33, "ServeAppsAction"),
-            (f"{self.SRC}/authorize_admin_manage_apps.go", 19, "func (mod *Module) mayManageApps"),
-            (f"{self.SRC}/authorize_admin_manage_apps.go", 24, "AdminManageAppsAction"),
             (f"{self.SRC}/guest.go", 148, "The gate admits the query"),
             (f"{self.SRC}/guest.go", 149, "guest.mod.gateAdmits(ctx, q, !guest.isAuthenticated())"),
             (f"{self.SRC}/guest.go", 150, "ErrCodeDenied"),
@@ -1686,23 +1696,8 @@ class SecurityNoteTest(unittest.TestCase):
             (f"{self.SRC}/config.go", 85, "Gate: Gate{"),
             (f"{self.SRC}/config.go", 108, '"nodes.resolve_endpoints",'),
             (f"{self.SRC}/config.go", 111, "},"),
-            ("mod/user/src/authorize_user_or_node.go", 12, "within apphost's gate"),
-            ("mod/user/src/authorize_user_or_node.go", 13, "a signed contract"),
-            ("mod/user/src/authorize_user_or_node.go", 17, "authorizeUserOrNode"),
-            ("mod/user/src/authorize_user_or_node.go", 21, "mod.node.Identity()"),
-            ("mod/user/src/authorize_serve_apps.go", 15, "AuthorizeServeApps"),
             ("core/router.go", 45, "q.Caller == nil"),
             ("core/router.go", 46, "q.Caller = r.node.identity"),
-            (f"{self.SRC}/op_hosts.go", 29, "OriginNetwork"),
-            (f"{self.SRC}/op_hosts.go", 35, "SeeSwarmAction"),
-            (f"{self.SRC}/op_withdraw_relay.go", 17, "OpWithdrawRelay takes back the relay contract"),
-            (f"{self.SRC}/op_withdraw_relay.go", 25, "identity's access tokens"),
-            (f"{self.SRC}/op_withdraw_relay.go", 32, "OriginNetwork"),
-            (f"{self.SRC}/op_withdraw_relay.go", 36, admin),
-            (f"{self.SRC}/op_withdraw_relay.go", 38, "}"),
-            (f"{self.SRC}/op_hosts.go", 48, "RelayForAction"),
-            (f"{self.SRC}/op_hold_object.go", 36, "StoreObjectsAction"),
-            (f"{self.SRC}/op_hold_object.go", 37, "auth.ErrNotPermitted"),
         )
         for path, number, fragment in cites:
             with self.subTest(citation=f"{path}:{number}"):

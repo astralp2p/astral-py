@@ -1,4 +1,4 @@
-"""The `nodes` module client, its eleven wire types, and the Tier 3 gate.
+"""The `nodes` module client, its ten wire types, and the Tier 3 gate.
 
 Three tiers in one file, because the same claim is made at each and the three
 must agree:
@@ -53,7 +53,6 @@ from astral.api.nodes import (
     NodeInfo,
     Nodes,
     ObservedEndpointMessage,
-    RelayForAction,
     SessionInfo,
     base62_decode,
     base62_encode,
@@ -493,14 +492,6 @@ class NodesWireTest(unittest.TestCase):
         closed = widths(LinkClosedEvent)
         self.assertEqual(created["LinkCount"], "uint32")
         self.assertEqual(closed["LinkCount"], "uint8")
-
-    def test_relay_for_action_flattens_the_action_fields_first(self):
-        """An `auth.Action` embed is a value embed: `Nonce` and `ActorID` come
-        first and flatten under their own names, which is Go's promotion order."""
-        self.assertEqual(
-            [f.wire_name for f in RelayForAction.FIELDS], ["Nonce", "ActorID", "ForID"]
-        )
-        self.assertEqual(payload_bytes(RelayForAction()), bytes(10))
 
 
 class NodesRegistryTest(unittest.TestCase):

@@ -1,6 +1,6 @@
-"""`auth`: contracts, permits and actions -- the node's authorization vocabulary.
+"""`auth`: contracts, clauses, checks and roles -- the node's authorization vocabulary.
 
-Tier 1, four ops, four wire types and one field base. One op signs contracts
+Tier 1, four ops, four wire types and two field bases. One op signs contracts
 and three administer external authorizers; the types are the largest
 part of the module, because
 `mod.auth.contract` and `mod.auth.signed_contract` are what two other modules
@@ -19,7 +19,58 @@ a per-op contract and is not discoverable from the wire):
 The four are the module's client surface. astrald `6974d9e7`'s
 `mod/auth/src` declares an `Op` method for each of the four and no other, and
 astral-go's `api/auth/module.go` declares one op-name constant for each of the
-four.
+four; astrald `0254e00c` declares the same four.
+
+## Where the claims point
+
+**The authorization model is read at astrald `0254e00c` and astral-go
+`7d6b9d6c`**, the merge of astrald pull request #835 and the astral-go it
+requires: contracts carry clauses, every op authorizes its own action, and a
+role is a clause that answers for the actions a module maps to it. Every
+claim below that names neither revision is read at the pins
+`tests/reference.py` holds; `tests/test_api_auth.py` reads the
+`api/auth/contract.go` lines at `7d6b9d6c`.
+
+## Clauses, checks and roles
+
+**A contract grants clauses.** `mod.auth.contract` carries `Clauses`, a slice
+of `mod.auth.clause` `{Type, Constraints, Delegation}`; `Type` is the object
+type of a role or an action (`api/auth/contract.go:15-44` at astral-go
+`7d6b9d6c`). `7d6b9d6c` renamed the element type, the slice and the element's
+first field and kept every width and the order, so a contract's bytes are what
+they were; only the blueprint and the JSON keys carry the new names, and a JSON
+contract under the earlier keys does not read here.
+
+**A clause is a role at `Delegation` 0 or a registered action.** astral-go's
+`ValidateClause` refuses any other clause as `invalid clause: <type>:
+<detail>`, among them a type the registry does not know, a bare
+`mod.auth.role_check`, a role with a nonzero `Delegation`, a role in a
+request, constraints on an action that takes none, and none on an action that
+needs them (`api/auth/validate_clause.go` and `api/auth/errors.go` at
+`7d6b9d6c`). astrald applies it when a contract is signed, indexed or found,
+and to the clauses an app or a manager asks for (`mod/auth/src/contracts.go`
+`IndexContract`, `mod/auth/src/contract_query.go`,
+`mod/auth/src/op_sign_contract.go`, `mod/apphost/src/op_request_contract.go`
+and `mod/apphost/src/provision_app.go` at `0254e00c`). A contract naming a type
+astrald dropped therefore grants nothing: there is no shim.
+
+**Every action embeds `auth.Check` by value.** `Check` is `{Nonce, ActorID}`
+and is registered as `mod.auth.check` (`api/auth/check.go` at `7d6b9d6c`). A
+role embeds `auth.RoleCheck`, registered as `mod.auth.role_check`, which is
+`Check` and `AuthorizesFor`, the action the role is asked to answer for, a
+polymorphic object (`api/auth/role_check.go`). Both bases flatten in binary,
+so a role's zero payload is ten bytes: a nonce, a nil flag and a zero-length
+type tag. `Check` and `RoleCheck` below are field bases and not wire types, for
+the reason the embed paragraph gives; this module declares neither name.
+
+**A clause allows an action when the types match and the constraints
+pass.** An action that implements `Constrainable` decides on the constraints
+itself, and any other action is allowed only by a clause without constraints
+(`api/auth/contract.go:57-65` at `7d6b9d6c`, `Allows`). A role's
+`ApplyConstraints` is the same rule. Before `7d6b9d6c` such an action was
+allowed whatever the constraints said.
+
+## The ops
 
 **An external authorizer is the last word on one action type.** The node asks
 its handlers, then the contract chain, and then the authorizer assigned to the
@@ -32,10 +83,11 @@ blanked (`astrald/mod/auth/src/op_list_authorizers.go`). The `endpoint` is an
 `http://` or `https://` URL or `astral://<identity-or-alias>:<op>`, and an
 astral endpoint naming the actor itself is refused
 (`astrald/mod/auth/src/authorizer_assignments.go`). All three accept the
-query, then authorize `mod.auth.admin_manage_apps_action` and answer
+query, then authorize `mod.auth.manage_authorizer_action` and answer
 `auth.ErrNotPermitted`, an `error_message` reading `not permitted`, when it is
-refused (`astrald/mod/auth/src/op_set_authorizer.go`,
-`op_remove_authorizer.go`, `op_list_authorizers.go`; the text is
+refused; `set_authorizer` and `remove_authorizer` name the `action` and the
+`actor` in it (`mod/auth/src/op_set_authorizer.go`, `op_remove_authorizer.go`,
+`op_list_authorizers.go` at astrald `0254e00c`; the text is
 `astral-go/api/auth/errors.go`).
 
 **The op that signs a contract does not store it.** `auth.sign_contract`
@@ -55,20 +107,19 @@ that is already set (`auth.ErrAlreadySigned`), which this op can never reach.
 A contract between two identities whose keys live on different nodes is signed
 one half at a time on each node, not here.
 
-**`auth.sign_contract` signs only for a caller entitled to both parties.** The
-op accepts the query and answers one whose origin is neither local nor empty, a
-link's and MCP's included, with an `error_message` reading `origin not allowed:
-<origin>` (`astrald/mod/auth/src/op_sign_contract.go:23-32`,
-`astral-go/astral/errors.go` `NewErrOriginNotAllowed`). It authorizes each
-contract before any key is touched (`op_sign_contract.go:37`): the caller passes
-crypto's signer rule for the issuer, then for the subject
-(`astrald/mod/auth/src/sign_contract_guard.go` `authorizeParties`). The rule is
-`AuthorizeSigner`'s (`astrald/mod/crypto/src/sign_guard.go`): sign as itself, or
-as an identity the caller holds `mod.auth.sudo_action` for, and never as the
-node's own key on the self branch. A refused contract is answered with an
-`error_message` opening `authorize issuer:` or `authorize subject:`. The one
-exception is the node's own session asking for the contract that claims this
-unclaimed node (`sign_contract_guard.go` `IsNodeClaim`).
+**`auth.sign_contract` signs only valid clauses, for a caller entitled to both
+parties.** The op accepts the query and answers one whose origin is neither
+local nor empty, a link's and MCP's included, with an `error_message` reading
+`origin not allowed: <origin>`. Then, for each contract, it answers
+`invalid contract` for an absent issuer or subject, the `invalid clause`
+refusal above for a clause `ValidateClause` refuses, and then the caller must
+pass crypto's signer rule for the issuer and then for the subject, or the
+answer opens `authorize issuer:` or `authorize subject:`
+(`mod/auth/src/op_sign_contract.go` at astrald `0254e00c`). The rule is
+`AuthorizeSigner`'s (`mod/crypto/src/sign_guard.go` there): sign as itself, or
+as an identity the caller holds `mod.shell.sudo_action` for, and never as the
+node's own key on the self branch. The node's own session has no exception for
+the contract that claims it: `user.bootstrap` signs that one.
 
 **`auth.sign_contract` is a batch op, and takes an `eos` that is not inferable
 from the wire.** Its reader is `channel.Batch`
@@ -86,18 +137,22 @@ contract rather than a protocol rule.
 is reachable, and no `sign_contract_many` is declared here: signing is
 privileged and every caller in this SDK signs one contract at a time.
 
+## Encoding
+
 **An embedded struct nests in JSON when it is a pointer and flattens when it is a
-value.** Both halves are verified live against `furry-bolt`:
+value.** `mod.auth.signed_contract` was verified live against `furry-bolt`, and
+`mod.shell.sudo_action` is astral-go `7d6b9d6c`'s `json.Marshal` of its zero
+value:
 
     mod.auth.signed_contract  {"Contract":null,"IssuerSig":null,"SubjectSig":null}
-    mod.auth.sudo_action      {"Nonce":"0","ActorID":null,"AsID":null}
+    mod.shell.sudo_action     {"Nonce":"0","ActorID":null,"AsID":null}
 
 `SignedContract` embeds `*Contract`, a pointer, and the contract's own keys
 are absent from the outer object -- the key is `Contract`, the embedded type's
-name. Every action type embeds `auth.Action` by value, and the base's two fields
+name. Every action type embeds `auth.Check` by value, and the base's two fields
 are promoted into the concrete type's key set. Binary flattens both: the signed
-contract's zero payload is `000000`, three nil flags, and the read-object
-action's is `00000000000000000000`, a nonce and two nil flags. So `Action` below
+contract's zero payload is `000000`, three nil flags, and the sudo action's
+is `00000000000000000000`, a nonce and two nil flags. So `Check` below
 is a **field base and not a wire type**, and `SignedContract.contract` is a
 declared pointer field.
 
@@ -108,44 +163,12 @@ immediate field by the Go field name -- an embedded field's name is its type's
 name (`astral-go/astral/struct_value.go:163`). No action type declares
 `MarshalJSON`, so every one of them is marshalled by `encoding/json`, which
 promotes anonymous fields. The nesting is astral-go's rule; the flattening is
-Go's default showing through a gap.
-
-**`auth.Action` is a registered astral object at the pin.**
-`api/auth/action.go` at astral-go `1ec701ca` declares
-`func (Action) ObjectType() string { return "mod.auth.action" }` (line 22) and
-registers it with `astral.MustAdd(&Action{})` (line 61).
-
-That changes what astral-go can derive. `specFromType` probes `tryObjectType`
-ahead of its container dispatch (`astral/blueprint_reflect.go` at `1ec701ca`), so
-an embedded `auth.Action` field now yields a `RefSpec` naming
-`mod.auth.action` rather than failing.
-
-**A node at the pin describes every action type and builds
-`mod.auth.action`.** Verified by `LiveAuthTest` on isolated astrald nodes built
-from `5f17900d`: `objects.get_blueprint` answers for `mod.auth.sudo_action`,
-`mod.objects.create_object_action` and `mod.user.admin_swarm_action`, and
-`objects.new?type=mod.auth.action` answers a nine-byte instance, a nonce and
-one nil pointer. `Action` below is a plain
-dataclass carrying the two field declarations, inherited by a concrete action
-record so the fields flatten under their own names. Declaring it as a record
-would nest the two fields in JSON under a key no node sends.
-
-**`mod.auth.sudo_action` exists, and astral-go's `api/auth` declares it.**
-astral-go `5923624` declares `SudoAction` in `api/auth/sudo_action.go` and
-registers it with `astral.Add`; astrald `09d9df87` stopped declaring it. The
-pins (astral-go `1ec701ca`, astrald `6974d9e7`) carry both commits, so
-`api/auth/sudo_action.go` is the one declaration and `mod/auth/sudo_action.go`
-does not exist there. A node answers `objects.new?type=mod.auth.sudo_action`
-with a ten-byte zero instance, verified on an isolated astrald built from
-`5f17900d`. astral-docs documents
-`protocols/auth/types/mod.auth.sudo_action.md`, and the op survey records it as
-having no counterpart in astral-go (D-27), which held at astral-go `221ce52` and
-does not hold at the pin. The type is `{Action, AsID *identity}`, and
-astrald's authorizer for it is `Actor().IsEqual(AsID)`
-(`astrald/mod/auth/src/authorizers.go`), i.e. it grants nothing that is not
-already the caller. It is **not declared here**: no op sends one. astrald
-`6974d9e7` builds one only to ask its authorizer (`mod/apphost/src/guest.go`,
-`mod/crypto/src/sign_guard.go`, `mod/shell/src/op_shell.go`).
+Go's default showing through a gap. `RoleCheck` declares one that keeps
+`Nonce`, `ActorID` and `AuthorizesFor` at the top level, and every role
+inherits it, so a role flattens too (`api/auth/role_check.go` at `7d6b9d6c`).
+The action inside `AuthorizesFor` goes through astral-go's walker and nests its
+`Check` under that key; this SDK flattens it. No op sends a role, and
+`test_api_auth.DivergenceTest` pins the difference.
 
 **`mod.crypto.signature` is declared by `astral.api.crypto`, not here.** Both
 signature fields are `Ptr("mod.crypto.signature")`, resolved by name through the
@@ -155,13 +178,12 @@ too; one carrying a signature raises `StreamCorrupted` naming the unregistered
 type until that module is imported. Importing `astral.api` imports both.
 
 **A contract's validity window is one field wide.** astrald's active-contract
-query is `starts_at <= now AND expires_at > now AND withdrawn_at IS NULL`
-(`astrald/mod/auth/src/db.go:16-21`), and `storeSignedContract` never assigns
-`starts_at`, so the lower bound is the Go zero time and always passes.
-`ExpiresAt` is the whole of the window the contract carries, and
-`Contract.expired` reads it. `withdrawn_at` is the node's own mark, set by
-`apphost.withdraw_relay` (`astrald/mod/auth/src/db.go:67-84`), and no object
-carries it.
+query is `starts_at <= now AND expires_at > now` (`mod/auth/src/db.go` at
+astrald `0254e00c`; the pin's added `withdrawn_at IS NULL`,
+`astrald/mod/auth/src/db.go:16-21`, a mark no object carries and `0254e00c`
+dropped), and `storeSignedContract` never assigns `starts_at`, so the lower
+bound is the Go zero time and always passes. `ExpiresAt` is the whole of the
+window the contract carries, and `Contract.expired` reads it.
 
 **The zero contract carries a timestamp astral-go cannot round-trip.**
 `astral.Time.WriteTo` writes `UnixNano()` and `ReadFrom` reads
@@ -171,7 +193,8 @@ carries it.
 `a1b203eb3d1a0000`, which is `1754-08-30T22:43:41.128654848Z`, while the same
 object in JSON says `0001-01-01T00:00:00Z`: the two façades disagree about the
 same value. The SDK reproduces the bytes exactly and reads the instant they
-encode. Verified live, both façades, this session.
+encode. Verified live, both façades, and astral-go `7d6b9d6c` writes the same
+bytes.
 
 Reached as `client.auth`, the property design section 5.1 specifies, or as
 `Auth(client)`, which constructs the same object; a test pins this docstring to
@@ -188,22 +211,23 @@ from ..errors import BadArgument, BadArgumentType, ProtocolError
 from ..object import Ack, Bundle
 from ..objectid import object_id
 from ..record import record, wire
-from ..spec import Primitive, Ptr, Slice, Spec
+from ..spec import AnySpec, Primitive, Ptr, Slice, Spec
 from ..types import Duration, Identity, Nonce, ObjectID, Time
 from .base import ModuleClient
 
 __all__ = [
     "AUTH_TYPES",
-    "Action",
     "Auth",
     "AuthorizerAssignment",
+    "Check",
+    "Clause",
     "Contract",
     "MAX_CONTRACT_TEXT_LEN",
     "OP_LIST_AUTHORIZERS",
     "OP_REMOVE_AUTHORIZER",
     "OP_SET_AUTHORIZER",
     "OP_SIGN_CONTRACT",
-    "Permit",
+    "RoleCheck",
     "SignedContract",
 ]
 
@@ -216,7 +240,7 @@ MAX_CONTRACT_TEXT_LEN: Final = 240 - 23
 """The longest `Contract.signable_text`, in bytes. A text signer such as a
 Coldcard signs at most 240 bytes, and the commitment prefix `[<20 base64
 characters>] ` takes 23 of them. astral-go's `MaxContractTextLen`
-(`api/auth/contract.go:100-103` at `951d5dbd`)."""
+(`api/auth/contract.go:96-99` at `7d6b9d6c`)."""
 
 # The parameter specs, so every value travels as the bare payload half of its
 # type's text encoding and nothing re-derives one (design section 5.1, rule 2).
@@ -229,40 +253,40 @@ _AUTHORIZER: Final[dict[str, Spec]] = {
 }
 
 
-# --- the action field base ------------------------------------------------
+# --- the field bases ------------------------------------------------------
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)
-class Action:
+class Check:
     """The two fields every concrete action type carries, and no wire type.
 
-    astral-go's `auth.Action` is embedded by value into `mod.auth.*_action`,
-    `mod.objects.*_action`, `mod.user.*_action`, `mod.nodes.relay_for_action` and
-    `mod.auth.sudo_action`. A value embed flattens in binary **and** in
-    JSON, so a concrete action inherits this class rather than referencing it:
+    astral-go's `auth.Check` is embedded by value into every action type,
+    `mod.user.see_swarm_action` and `mod.services.discover_service_action`
+    among them. A value embed flattens in binary **and** in JSON, so a concrete
+    action inherits this class rather than referencing it:
 
-        @record("mod.auth.see_objects_action")
-        class SeeObjectsAction(Action):
+        @record("mod.objects.read_object_action")
+        class ReadObjectAction(Check):
             object_id: ObjectID | None = wire("ObjectID", Ptr("object_id.sha256"))
             repo: str = wire("Repo", Primitive("string8"))
 
     `dataclasses.fields()` returns base fields first, which is Go's promotion
     order, so `FIELDS` is `Nonce, ActorID, ObjectID, Repo` and the payload is
     `0000000000000000000000` for the zero value -- eleven bytes: an eight-byte
-    nonce, two absent pointers and an empty `string8`. Verified against
-    astral-go's own encoder at `456347b`.
+    nonce, two absent pointers and an empty `string8`. astral-go `7d6b9d6c`
+    writes the same bytes (`tests/vectors/auth_types.json`).
 
-    Not decorated with `@record`: this SDK declares no `mod.auth.action`, and a
-    record would nest these two fields in JSON under a key nothing sends. The
-    name is astral-go's from `5b1d282` on; the SDK carries the fields inline, as
-    every concrete action inherits them.
+    Not decorated with `@record`: this SDK declares no `mod.auth.check`, and a
+    record would nest these two fields in JSON under a key nothing sends.
+    astral-go registers the name (`api/auth/check.go` at `7d6b9d6c`); the SDK
+    carries the fields inline, as every concrete action inherits them.
 
     `Nonce` is a fresh 64-bit value per action, not a query correlator.
-    `Nonce.random()` is what astral-go's `NewAction` calls; the zero value is a
+    `Nonce.random()` is what astral-go's `NewCheck` calls; the zero value is a
     zero nonce, and a caller that reuses one hands the node two actions it
     cannot tell apart.
 
-    astral-go's `ActionObject` interface -- `Id()`, `Actor()`, `SetActor()` --
+    astral-go's `Authorizable` interface -- `Id()`, `Actor()`, `SetActor()` --
     has no counterpart here: the two fields are public and mutable, so an
     accessor would be a second name for one of them.
     """
@@ -271,64 +295,89 @@ class Action:
     actor_id: Identity | None = wire("ActorID", Ptr("identity"))
 
 
+@dataclasses.dataclass(slots=True, kw_only=True)
+class RoleCheck(Check):
+    """`Check` and the action a role is asked to answer for, and no wire type.
+
+    astral-go's `auth.RoleCheck` is embedded by value into every role type,
+    `mod.user.swarm_member_role` among them (`api/auth/role_check.go` at
+    `7d6b9d6c`). `authorizes_for` is the action, written as a polymorphic
+    object: its type tag, then its payload, and a zero-length tag when absent.
+    A role's zero payload is therefore ten bytes, astral-go's too
+    (`tests/vectors/auth_types.json`).
+
+    Not a record, for the reason `Check` is not: this SDK declares no
+    `mod.auth.role_check`, which astral-go registers only to refuse a bare one
+    as a clause (`ValidateClause`).
+    """
+
+    authorizes_for: Any = wire("AuthorizesFor", AnySpec())
+
+    def apply_constraints(self, constraints: Any) -> bool:
+        """astral-go's `RoleCheck.ApplyConstraints`: a role clause carries no
+        constraints, so any constraint at all refuses."""
+        return _no_constraints(constraints)
+
+
 # --- wire types -----------------------------------------------------------
 
 
-@record("mod.auth.permit")
-class Permit:
-    """One grant: an action type, its constraints, and how far it delegates.
+@record("mod.auth.clause")
+class Clause:
+    """One grant: a role or an action type, its constraints, and how far it
+    delegates.
 
-    `action` is the **object type name** of an action, not a verb:
-    `mod.auth.see_objects_action`, `mod.user.admin_swarm_action`. A permit whose
-    action names a type the node does not know grants nothing, because
-    authorization matches on the string the concrete action reports.
+    `type` is the **object type name** of a role or an action, not a verb:
+    `mod.user.swarm_member_role`, `mod.objects.read_object_action`. A clause
+    whose type the node does not register is refused where the node validates
+    clauses, and grants nothing where it does not (module docstring).
 
     `constraints` is a `bundle` of arbitrary objects, interpreted by the action
-    type and by nothing else. astral-go's rule is that an action which does not
-    implement `Constrainable` is permitted **regardless** of the constraints
-    (`api/auth/action.go`), so constraints on a permit for such an action are
-    inert rather than restrictive.
+    type and by nothing else. An action that does not implement
+    `Constrainable` is allowed only by a clause without constraints
+    (`api/auth/contract.go:57-65` at astral-go `7d6b9d6c`).
 
     `delegation` is the number of hops allowed *below* a link carrying this
-    permit; 0 is non-delegable. astrald checks `int(p.Delegation) < hopsBelow`
-    at every link of the chain and constraints apply at every link too, so
-    authority attenuates and never widens (`astrald/mod/auth/src/authorize.go`).
+    clause; 0 is non-delegable, and a role is always 0. astrald checks
+    `int(p.Delegation) < hopsBelow` at every link of the chain and constraints
+    apply at every link too, so authority attenuates and never widens
+    (`astrald/mod/auth/src/authorize.go`).
+
+    Field order and widths are astral-go `7d6b9d6c`'s
+    (`api/auth/contract.go:40-44`), and so is the zero payload, `000000`.
     """
 
-    action: str = wire("Action", Primitive("string8"))
+    type: str = wire("Type", Primitive("string8"))  # noqa: A003
     constraints: Bundle | None = wire("Constraints", Ptr("bundle"))
     delegation: int = wire("Delegation", Primitive("uint8"))
 
     def allows(self, action: Any) -> bool:
-        """Whether this permit covers one concrete action object.
+        """Whether this clause covers one concrete action or role object.
 
-        astral-go's `Permit.Allows`, ported unchanged: the action's object type
-        must equal `action`, and an action that declares `apply_constraints` --
-        Go's `Constrainable` -- decides the rest for itself. An action type
-        that declares no such method is **allowed** whatever the constraints
-        say, which is Go's behaviour and is the trap it implies: a new action
-        type that forgets the method is unconstrained rather than refused.
+        astral-go's `Clause.Allows`: the object's type must equal `type`, an
+        object that declares `apply_constraints` -- Go's `Constrainable` --
+        decides on the constraints for itself, and any other object is allowed
+        only when the clause carries no constraint.
         """
-        if self.action != getattr(action, "ASTRAL_TYPE", ""):
+        if self.type != getattr(action, "ASTRAL_TYPE", ""):
             return False
         apply = getattr(action, "apply_constraints", None)
         if callable(apply):
             return bool(apply(self.constraints))
-        return True
+        return _no_constraints(self.constraints)
 
 
 @record("mod.auth.contract")
 class Contract:
     """An unsigned authorization grant from one identity to another.
 
-    Field order is astral-go's: `Issuer`, `Subject`, `Permits`, `ExpiresAt`,
-    `RequestID`. The first four were read from
-    `objects.get_blueprint?type=mod.auth.contract` on `furry-bolt`. `RequestID`
-    is read at astral-go `91639546`, ahead of the pins: `api/auth/contract.go:35`
-    there appends `RequestID *astral.ObjectID` after `ExpiresAt` on the
-    `astrald-interim` line, in the place and with the encoding astral-go main
-    gives it (`4c30440`). The golden contracts in `api/auth/contract_test.go`
-    there were written on main `cff1c5d1` and pass on both lines, and
+    Field order is astral-go's: `Issuer`, `Subject`, `Clauses`, `ExpiresAt`,
+    `RequestID` (`api/auth/contract.go:15-38` at `7d6b9d6c`). The first four
+    were read from `objects.get_blueprint?type=mod.auth.contract` on
+    `furry-bolt`, under the earlier names `7d6b9d6c` replaced, with the same
+    widths in the same order. `RequestID` arrived after
+    `ExpiresAt` at astral-go `91639546`. The golden contracts of
+    `tests/vectors/request_id.json` are astral-go `7d6b9d6c`'s, and
     `test_api_auth.RequestIdGoVectorTest` decodes them. The zero value's
     payload is fifteen bytes -- two nil flags, a zero count, eight bytes of
     timestamp, and `RequestID`'s nil flag.
@@ -343,8 +392,8 @@ class Contract:
     `6974d9e7` writes it, does not decode here, and astral-go `91639546`
     refuses it the same way (`TestLegacyContractDoesNotDecode`).
 
-    A permit is `None` where the wire carried a nil element: `Permits` is
-    `[]*Permit` in Go, whose elements each carry their own nil flag, so absence
+    A clause is `None` where the wire carried a nil element: `Clauses` is
+    `[]*Clause` in Go, whose elements each carry their own nil flag, so absence
     is expressible and is surfaced rather than dropped. A decode this SDK
     accepts must re-encode to the bytes it came from.
 
@@ -356,7 +405,7 @@ class Contract:
 
     issuer: Identity | None = wire("Issuer", Ptr("identity"))
     subject: Identity | None = wire("Subject", Ptr("identity"))
-    permits: list[Permit | None] = wire("Permits", Slice("mod.auth.permit"))
+    clauses: list[Clause | None] = wire("Clauses", Slice("mod.auth.clause"))
     expires_at: Time = wire("ExpiresAt", Primitive("time"))
     request_id: ObjectID | None = wire("RequestID", Ptr("object_id.sha256"))
 
@@ -370,15 +419,16 @@ class Contract:
         """
         return int(self.expires_at) <= Time.now()
 
-    def has_permit(self, action: Any) -> list[Permit]:
-        """Every permit for one action type. astral-go's `Contract.HasPermit`.
+    def has_clause(self, typ: Any) -> list[Clause]:
+        """Every clause of one role or action type. astral-go's
+        `Contract.HasClause`.
 
-        `action` is a type name or an object that carries one. An empty result
-        means the contract grants no such permission; it does **not** mean the
+        `typ` is a type name or an object that carries one. An empty result
+        means the contract grants no such clause; it does **not** mean the
         action is refused, because another contract in the chain may grant it.
         """
-        name = action if isinstance(action, str) else getattr(action, "ASTRAL_TYPE", "")
-        return [p for p in self.permits if p is not None and p.action == name]
+        name = typ if isinstance(typ, str) else getattr(typ, "ASTRAL_TYPE", "")
+        return [c for c in self.clauses if c is not None and c.type == name]
 
     def signable_hash(self) -> bytes:
         """The 32 bytes a hash signature covers. astral-go's `SignableHash`.
@@ -392,23 +442,22 @@ class Contract:
     def signable_text(self) -> str:
         """The one line a text signature covers. astral-go's `SignableText`.
 
-        Ported from `api/auth/contract.go:100-274` at astral-go `951d5dbd`.
-        astrald `da2d816a` requires astral-go `951d5dbd`, so this is the line
-        the node checks. A signature is over the bytes of
-        this string, and a difference of one character is a signature that
-        never verifies:
+        Ported from `api/auth/contract.go:96-265` at astral-go `7d6b9d6c`,
+        which astrald `0254e00c` requires, so this is the line the node
+        checks. A signature is over the bytes of this string, and a difference
+        of one character is a signature that never verifies:
 
             <issuer> grants <subject> <actions> depth <d> until <YYYY-MM-DD HH:MM:SS>
 
-        `<actions>` lists the distinct permit actions in permit order, comma
-        separated. A tier action shows its tier word: `member`, `trusted` or
-        `privileged` (astral-go's `PermitWord`,
-        `api/user/membership.go:28-30` there). Another action
+        `<actions>` lists the distinct clause types in clause order, comma
+        separated. A swarm role shows its clause word: `member`,
+        `manage_user_data` or `manage_swarm` (astral-go's `ClauseWord`,
+        `api/user/roles.go:18,35,54` there). Another type
         `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]` shows
-        as `<module>.<name>`. Any other action is counted and not named. When
-        the line has no room for every action, or an action has no name, the
-        list ends with `+<n>`, the number of actions not shown. A contract
-        without permits shows `none`. `<d>` is the largest `delegation`.
+        as `<module>.<name>`. Any other type is counted and not named. When
+        the line has no room for every type, or a type has no name, the
+        list ends with `+<n>`, the number of types not shown. A contract
+        without clauses shows `none`. `<d>` is the largest `delegation`.
         Constraints and `request_id` are not shown. A text signer puts a
         commitment in front of the line, the first 15 bytes of
         `signable_hash` in base64 (`signableLine` in astral-go's
@@ -423,7 +472,7 @@ class Contract:
         `test_api_auth.ContractTextGoVectorTest` checks the line against
         astral-go's own output.
         """
-        words, hidden, depth = _summarize(self.permits)
+        words, hidden, depth = _summarize(self.clauses)
         return _contract_text(self, words, hidden, depth)
 
 
@@ -550,7 +599,7 @@ class Auth(ModuleClient):
 
         Each assignment's `token_value` arrives empty; a token file or variable
         arrives by name. Accepts, then answers `not permitted` when the caller
-        lacks `mod.auth.admin_manage_apps_action`.
+        lacks `mod.auth.manage_authorizer_action`.
         """
         return [
             self._expect(obj, AuthorizerAssignment, OP_LIST_AUTHORIZERS)
@@ -577,7 +626,8 @@ class Auth(ModuleClient):
         token for an http endpoint and travels in the query string.
 
         Accepts, then answers `not permitted` when the caller lacks
-        `mod.auth.admin_manage_apps_action`. An assignment the node cannot
+        `mod.auth.manage_authorizer_action` for `action` and `actor`. An
+        assignment the node cannot
         build, an unknown actor, or an astral endpoint naming the actor is an
         `error_message` too; every one arrives as `RemoteError`.
         """
@@ -654,45 +704,53 @@ def _identity_text(value: Identity | None) -> str:
     return Identity.ANYONE.text() if value is None else value.text()
 
 
-_MAX_PERMIT_WORD_LEN: Final = 17
-"""The longest permit word, in bytes. astral-go's `MaxPermitWordLen`
-(`api/auth/contract.go:137-142` at `951d5dbd`), which stays 17 although the
-longest tier word is now `privileged`: the signable text's worst case was sized
-for the former tier word `privileged_member`."""
+def _no_constraints(constraints: Any) -> bool:
+    """astral-go's `NoConstraints`: an absent or empty bundle
+    (`api/auth/check.go` at `7d6b9d6c`)."""
+    return constraints is None or len(constraints) == 0
 
-_PERMIT_WORDS: Final[dict[str, str]] = {
-    "mod.user.member_action": "member",
-    "mod.user.trusted_action": "trusted",
-    "mod.user.privileged_action": "privileged",
+
+_MAX_CLAUSE_WORD_LEN: Final = 17
+"""The longest clause word, in bytes. astral-go's `MaxClauseWordLen`
+(`api/auth/contract.go:128-133` at `7d6b9d6c`): the signable text's worst
+case is sized for a 17-byte word, and `manage_user_data`, 16 bytes, is the
+longest word declared."""
+
+_CLAUSE_WORDS: Final[dict[str, str]] = {
+    "mod.user.swarm_manager_role": "manage_swarm",
+    "mod.user.swarm_trusted_member_role": "manage_user_data",
+    "mod.user.swarm_member_role": "member",
 }
-"""The `PermitWord` of each tier action.
+"""The `ClauseWord` of each type that declares one.
 
-astral-go declares the word on the action type (`api/user/membership.go:28-30`
-at `951d5dbd`) and finds it through its type registry. This SDK declares no
-tier action type, so the words are a table.
+astral-go declares the word on the role type (`api/user/roles.go:18,35,54` at
+`7d6b9d6c`) and finds it through its type registry (`ClauseWorder`). The
+three swarm roles are the only registered types that declare one there, so
+the words are a table here.
 """
 
 _WORD_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz_")
 _PART_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyz0123456789_")
 
 
-def _valid_permit_word(word: str) -> bool:
-    """Whether a tier word may name its action: 1 to 17 characters in
-    `[a-z_]`. astral-go's `validPermitWord`."""
-    return 0 < len(word) <= _MAX_PERMIT_WORD_LEN and all(c in _WORD_CHARS for c in word)
+def _valid_clause_word(word: str) -> bool:
+    """Whether a word may name its type: 1 to 17 characters in `[a-z_]`.
+    astral-go's `validClauseWord`."""
+    return 0 < len(word) <= _MAX_CLAUSE_WORD_LEN and all(c in _WORD_CHARS for c in word)
 
 
 def _action_word(action: str) -> str | None:
-    """How a contract's signable text names `action`. astral-go's `actionWord`.
+    """How a contract's signable text names a clause type. astral-go's
+    `actionWord`.
 
-    The tier word of a tier action, else `<module>.<name>` for an action
-    `mod.<module>.<name>_action` whose two parts are in `[a-z0-9_]`, else
-    `None`: the text counts that action and does not name it. A word holds no
-    `.` and a shortened type holds one, so the two never read alike, and
-    neither can hold the line's separators.
+    The clause word of a type that declares a valid one, else `<module>.<name>`
+    for a type `mod.<module>.<name>_action` whose two parts are in
+    `[a-z0-9_]`, else `None`: the text counts that type and does not name it.
+    A word holds no `.` and a shortened type holds one, so the two never read
+    alike, and neither can hold the line's separators.
     """
-    word = _PERMIT_WORDS.get(action)
-    if word is not None and _valid_permit_word(word):
+    word = _CLAUSE_WORDS.get(action)
+    if word is not None and _valid_clause_word(word):
         return word
     if not action.startswith("mod."):
         return None
@@ -710,24 +768,24 @@ def _action_part(part: str) -> bool:
     return bool(part) and all(c in _PART_CHARS for c in part)
 
 
-def _summarize(permits: Sequence[Permit | None]) -> tuple[list[str], int, int]:
-    """What the signable text shows of `permits`. astral-go's `summarize`.
+def _summarize(clauses: Sequence[Clause | None]) -> tuple[list[str], int, int]:
+    """What the signable text shows of `clauses`. astral-go's `summarize`.
 
-    The name of each distinct action that has one, in permit order; the
-    number of distinct actions without one; and the largest delegation. An
-    absent permit is skipped.
+    The name of each distinct type that has one, in clause order; the
+    number of distinct types without one; and the largest delegation. An
+    absent clause is skipped.
     """
     words: list[str] = []
     hidden = depth = 0
     seen: set[str] = set()
-    for permit in permits:
-        if permit is None:
+    for clause in clauses:
+        if clause is None:
             continue
-        depth = max(depth, permit.delegation)
-        if permit.action in seen:
+        depth = max(depth, clause.delegation)
+        if clause.type in seen:
             continue
-        seen.add(permit.action)
-        word = _action_word(permit.action)
+        seen.add(clause.type)
+        word = _action_word(clause.type)
         if word is None:
             hidden += 1
         else:
@@ -736,9 +794,9 @@ def _summarize(permits: Sequence[Permit | None]) -> tuple[list[str], int, int]:
 
 
 def _contract_text(contract: Contract, words: list[str], hidden: int, depth: int) -> str:
-    """The signable text of `contract` with its permits summarized as given.
+    """The signable text of `contract` with its clauses summarized as given.
     astral-go's `contractText`, which takes the summary apart from the contract
-    so a test can render the worst case without building its permits."""
+    so a test can render the worst case without building its clauses."""
     moment = contract.expires_at.datetime
     head = f"{_identity_text(contract.issuer)} grants {_identity_text(contract.subject)} "
     tail = (
@@ -752,11 +810,11 @@ def _contract_text(contract: Contract, words: list[str], hidden: int, depth: int
 
 def _action_list(words: list[str], hidden: int, budget: int) -> str:
     """The longest prefix of `words` that fits in `budget` characters with the
-    `+<n>` count of the actions left out. astral-go's `actionList`.
+    `+<n>` count of the types left out. astral-go's `actionList`.
 
     Go sums the two counts in a `uint64`, and an int does not wrap. The sums
     agree for every contract: a slice carries a `uint32` count, so a contract
-    has fewer than 2**32 permits.
+    has fewer than 2**32 clauses.
     """
     if not words and hidden == 0:
         return "none"
@@ -776,7 +834,7 @@ def _action_list(words: list[str], hidden: int, budget: int) -> str:
 
 def _overflow_len(shown: int, total: int) -> int:
     """The length of the `,+<n>` or `+<n>` a list of `shown` words out of
-    `total` actions ends with, or 0 when every action is shown."""
+    `total` types ends with, or 0 when every type is shown."""
     left = total - shown
     if left == 0:
         return 0
@@ -785,15 +843,16 @@ def _overflow_len(shown: int, total: int) -> int:
 
 AUTH_TYPES: Final[Sequence[type]] = (
     AuthorizerAssignment,
+    Clause,
     Contract,
-    Permit,
     SignedContract,
 )
 """Every wire type this module declares, for a private-registry sweep.
 
-`Action` is absent because it is a field base rather than a type, and
-`mod.auth.sudo_action` and `mod.auth.authorizer_assignments` because this
-module does not declare them.
+`Check` and `RoleCheck` are absent because they are field bases rather than
+types, and `mod.auth.check`, `mod.auth.role_check`,
+`mod.auth.manage_authorizer_action`, `mod.auth.use_gateway_action` and
+`mod.auth.authorizer_assignments` because this module does not declare them.
 """
 
 Auth.TYPES = AUTH_TYPES

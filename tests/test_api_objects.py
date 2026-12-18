@@ -39,7 +39,6 @@ from astral.api import objects as objects_module
 from astral.api.objects import (
     CHUNK_SIZE,
     CommitMsg,
-    CreateObjectAction,
     Descriptor,
     FREE_UNKNOWN,
     MAX_PUSH_SIZE,
@@ -559,31 +558,6 @@ class SearchResultWireTest(unittest.TestCase):
         )
 
 
-class ActionWireTest(unittest.TestCase):
-    """The module's authorization action, and the embedded `auth.Action`."""
-
-    def test_the_field_order_is_gos_promotion_order(self):
-        """A value embed flattens in binary, and `dataclasses.fields()` returns
-        base fields first, which is what Go promotion does."""
-        self.assertEqual(
-            [f.wire_name for f in CreateObjectAction.FIELDS], ["Nonce", "ActorID"]
-        )
-
-    def test_the_create_action_zero_value_is_nine_bytes(self):
-        """An eight-byte nonce and one absent pointer.
-
-        `LIVE_ZEROS` carries no entry for this type -- `objects.new` was swept
-        for the retired `mod.objects.read_object_action`, not for this one -- so
-        the expectation is astral-go's encoder at `456347b`, not the node.
-        """
-        self.assertEqual(payload_bytes(CreateObjectAction()), bytes.fromhex("000000000000000000"))
-
-    def test_a_populated_create_action_round_trips(self):
-        value = CreateObjectAction(actor_id=FURRY_BOLT)
-        raw = payload_bytes(value)
-        self.assertEqual(CreateObjectAction.read_payload(object_reader(raw)), value)
-
-
 class CommitMsgWireTest(unittest.TestCase):
     def test_the_payload_is_empty_and_the_node_agrees(self):
         self.assertEqual(payload_bytes(CommitMsg()), b"")
@@ -604,7 +578,6 @@ class ObjectsTypesTest(unittest.TestCase):
             "objects.search_query",
             "objects.query_tag",
             "mod.objects.commit_msg",
-            "mod.objects.create_object_action",
         ):
             with self.subTest(type=name):
                 self.assertTrue(registry.has(name), name)
@@ -2566,8 +2539,8 @@ class LiveObjectsTest(live_support.LiveCase):
         self.assertTrue(refused, "the node described every registered type")
         # mod.dir.alias is a named string type, not a struct, so the reflector
         # has nothing to describe and cannot ever acquire fields. The previous
-        # example here was mod.objects.create_object_action, which stopped being
-        # refused once astral-go 5b1d282 registered the auth.Action it embeds.
+        # example here was an action type, which stopped being refused once
+        # astral-go 5b1d282 registered the action field base it embeds.
         self.assertIn("mod.dir.alias", refused)
         doc = objects_module.Objects.get_blueprint.__doc__ or ""
         self.assertIn("`mod.dir.alias`", doc)

@@ -1,14 +1,14 @@
-"""The `auth` module client, its four wire types, and the action field base.
+"""The `auth` module client, its four wire types, and the two field bases.
 
 Three tiers in one file, and every Tier-A vector in it is bytes the node or
 astral-go wrote rather than bytes this SDK produced, so a round trip cannot
-agree with itself while disagreeing with them. The contract vectors are
-astral-go `951d5dbd`'s, because `furry-bolt` predates `RequestID` and the top
-tier's name, and so are the signable-text vectors, the line astrald `da2d816a`
-checks:
+agree with itself while disagreeing with them. The type, contract and
+signable-text vectors are astral-go `7d6b9d6c`'s, because `furry-bolt` predates
+`RequestID` and the clause model, and the signable text is the line astrald
+`0254e00c` checks:
 
-- **Tier A** pins the schema and the two embed rules. The node's own
-  `astral.blueprint` for each of the three types is compared field for field
+- **Tier A** pins the schema and the two embed rules. astral-go's
+  `astral.blueprint` for each of the four types is compared field for field
   against `astral.blueprint.of()` on the declaration here -- a stronger check
   than a zero-payload vector, because it names every field and every spec rather
   than the bytes they happen to produce when empty. The zero payloads are pinned
@@ -48,17 +48,24 @@ from astral import blueprint
 from astral.blueprint import RefSpec
 from astral.api.auth import (
     AUTH_TYPES,
-    Action,
     Auth,
     AuthorizerAssignment,
+    Check,
+    Clause,
     Contract,
     MAX_CONTRACT_TEXT_LEN,
     OP_LIST_AUTHORIZERS,
     OP_REMOVE_AUTHORIZER,
     OP_SET_AUTHORIZER,
     OP_SIGN_CONTRACT,
-    Permit,
+    RoleCheck,
     SignedContract,
+)
+from astral.api.user import (
+    SeeSwarmAction,
+    SwarmManagerRole,
+    SwarmMemberRole,
+    SwarmTrustedMemberRole,
 )
 from astral.client import Client, connect
 from astral.codec import decode, encode, jsoncodec
@@ -104,109 +111,79 @@ OTHER = Identity.parse(
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 )
 
-# --- vectors captured from `furry-bolt` this session ----------------------
+# --- vectors --------------------------------------------------------------
 #
-# `objects.get_blueprint?type=<t>`: the node's own schema for each type, as the
+# `objects.get_blueprint?type=mod.auth.signed_contract` on `furry-bolt`: the
+# node's own schema for the one type whose fields no rename touched, as the
 # payload of the `astral.blueprint` object it answered with.
 
-NODE_BLUEPRINTS = {
-    "mod.auth.contract": (
-        "00116d6f642e617574682e636f6e74726163740000000401000649737375657219"
-        "61737472616c2e626c75657072696e742e7074725f7370656300086964656e7469"
-        "74790100075375626a6563741961737472616c2e626c75657072696e742e707472"
-        "5f7370656300086964656e746974790100075065726d6974731b61737472616c2e"
-        "626c75657072696e742e736c6963655f73706563000f6d6f642e617574682e7065"
-        "726d69740100094578706972657341741f61737472616c2e626c75657072696e74"
-        "2e7072696d69746976655f73706563000474696d650000"
-    ),
-    "mod.auth.permit": (
-        "000f6d6f642e617574682e7065726d697400000003010006416374696f6e1f6173"
-        "7472616c2e626c75657072696e742e7072696d69746976655f7370656300077374"
-        "72696e673801000b436f6e73747261696e74731961737472616c2e626c75657072"
-        "696e742e7074725f73706563000662756e646c6501000a44656c65676174696f6e"
-        "1f61737472616c2e626c75657072696e742e7072696d69746976655f7370656300"
-        "0575696e74380000"
-    ),
-    "mod.auth.signed_contract": (
-        "00186d6f642e617574682e7369676e65645f636f6e747261637400000003010008"
-        "436f6e74726163741961737472616c2e626c75657072696e742e7074725f737065"
-        "6300116d6f642e617574682e636f6e74726163740100094973737565725369671961"
-        "737472616c2e626c75657072696e742e7074725f7370656300146d6f642e637279"
-        "70746f2e7369676e617475726501000a5375626a6563745369671961737472616c"
-        "2e626c75657072696e742e7074725f7370656300146d6f642e63727970746f2e73"
-        "69676e61747572650000"
-    ),
-}
-
-# `objects.new?type=<t>`: the zero value's payload, and the same value in JSON.
-NODE_ZERO_BINARY = {
-    "mod.auth.contract": "000000000000a1b203eb3d1a0000",
-    "mod.auth.permit": "000000",
-    "mod.auth.signed_contract": "000000",
-}
-NODE_ZERO_JSON = {
-    "mod.auth.contract": (
-        '{"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,"Permits":[],'
-        '"Subject":null}'
-    ),
-    "mod.auth.permit": '{"Action":"","Constraints":null,"Delegation":0}',
-    "mod.auth.signed_contract": (
-        '{"Contract":null,"IssuerSig":null,"SubjectSig":null}'
-    ),
-}
-
-# astral-go `91639546` appends `RequestID *astral.ObjectID` to `auth.Contract`
-# (`api/auth/contract.go:35` there), and `furry-bolt` predates it, so the
-# contract vectors above are the pre-RequestID form, which no longer decodes.
-# These are the same three values as astral-go `91639546` writes them: the
-# payload of `astral.BlueprintOf`, then `WriteTo` and `json.Marshal` of
-# `astral.New("mod.auth.contract")`, from a program linked against that commit.
-GO_CONTRACT_BLUEPRINT = (
-    "00116d6f642e617574682e636f6e7472616374000000050100064973737565721961"
-    "737472616c2e626c75657072696e742e7074725f7370656300086964656e74697479"
-    "0100075375626a6563741961737472616c2e626c75657072696e742e7074725f7370"
-    "656300086964656e746974790100075065726d6974731b61737472616c2e626c7565"
-    "7072696e742e736c6963655f73706563000f6d6f642e617574682e7065726d697401"
-    "00094578706972657341741f61737472616c2e626c75657072696e742e7072696d69"
-    "746976655f73706563000474696d650100095265717565737449441961737472616c"
-    "2e626c75657072696e742e7074725f7370656300106f626a6563745f69642e736861"
-    "3235360000"
+NODE_SIGNED_CONTRACT_BLUEPRINT = (
+    "00186d6f642e617574682e7369676e65645f636f6e747261637400000003010008"
+    "436f6e74726163741961737472616c2e626c75657072696e742e7074725f737065"
+    "6300116d6f642e617574682e636f6e74726163740100094973737565725369671961"
+    "737472616c2e626c75657072696e742e7074725f7370656300146d6f642e637279"
+    "70746f2e7369676e617475726501000a5375626a6563745369671961737472616c"
+    "2e626c75657072696e742e7074725f7370656300146d6f642e63727970746f2e73"
+    "69676e61747572650000"
 )
-GO_CONTRACT_ZERO_BINARY = "000000000000a1b203eb3d1a000000"
-GO_CONTRACT_ZERO_JSON = (
-    '{"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,"Permits":[],'
-    '"RequestID":null,"Subject":null}'
+
+NODE_PRE_REQUEST_ID_ZERO_CONTRACT = "000000000000a1b203eb3d1a0000"
+"""`objects.new?type=mod.auth.contract` on `furry-bolt`, before astral-go
+`91639546` appended `RequestID`: two nil flags, a zero count and Go's zero
+time, and no `RequestID` flag."""
+
+GO_REV = "7d6b9d6c"
+"""astral-go main at the merge of pull request #242, which astrald `0254e00c`
+requires: the revision the clause model is read at."""
+
+ASTRALD_REV = "0254e00c"
+"""astrald master at the merge of pull request #835, which carries it."""
+
+GO_TYPES = json.loads(
+    (pathlib.Path(__file__).parent / "vectors" / "auth_types.json").read_text()
 )
+"""`vectors/auth_types.json`: astral-go `7d6b9d6c`'s blueprint, zero payload
+and zero JSON for each type this suite holds to it, pure data."""
+
+GO_TYPE = {vector["Type"]: vector for vector in GO_TYPES["Types"]}
 
 
 def zero_binary(name: str) -> str:
-    """The zero payload the SDK must match: astral-go `91639546`'s for the
-    contract, the node's for the two types the field did not change."""
-    if name == "mod.auth.contract":
-        return GO_CONTRACT_ZERO_BINARY
-    return NODE_ZERO_BINARY[name]
+    """The zero payload astral-go `7d6b9d6c` writes for `name`."""
+    return GO_TYPE[name]["ZeroBinary"]
 
 
-# Every action type on the node flattens its embedded `auth.Action`. Both
-# façades, captured the same way.
-NODE_ACTION_BINARY = {
-    "mod.auth.action": "000000000000000000",
-    "mod.auth.sudo_action": "00000000000000000000",
-    "mod.objects.create_object_action": "000000000000000000",
-    "mod.user.admin_swarm_action": "0000000000000000000000",
-}
-NODE_ACTION_JSON = {
-    "mod.auth.sudo_action": '{"Nonce":"0","ActorID":null,"AsID":null}',
-    "mod.objects.create_object_action": '{"Nonce":"0","ActorID":null}',
-    "mod.user.admin_swarm_action": (
-        '{"Nonce":"0","ActorID":null,"Subject":null,"ObjectID":null}'
-    ),
-}
+def go_blueprint(name: str) -> blueprint.Blueprint:
+    """astral-go `7d6b9d6c`'s `astral.BlueprintOf` for `name`, decoded."""
+    raw = bytes.fromhex(GO_TYPE[name]["Blueprint"])
+    return blueprint.Blueprint.read_payload(object_reader(raw))
 
-# Every action type embeds auth.Action, and astral-go 5b1d282 gave that struct an
-# ObjectType and registered it. The embedded field is therefore a reference to a
-# named type rather than an opaque struct, and this is the spec it derives to.
-NODE_ACTION_EMBEDDED_SPEC = RefSpec(type="mod.auth.action")
+
+def flattened_fields(name: str) -> list[tuple[str, object]]:
+    """The fields of astral-go's blueprint for `name` with every embedded
+    base expanded in place, which is how the binary wire writes them and how
+    this SDK declares them: a field whose spec is a `RefSpec` to
+    `mod.auth.check` or `mod.auth.role_check` is that base's fields."""
+    out: list[tuple[str, object]] = []
+    for field in go_blueprint(name).fields:
+        if isinstance(field.spec, RefSpec) and field.spec.type in EMBEDDED_BASES:
+            out.extend(flattened_fields(field.spec.type))
+        else:
+            out.append((str(field.name), field.spec))
+    return out
+
+
+def sdk_fields(cls: type) -> list[tuple[str, object]]:
+    """The fields of this SDK's blueprint for `cls`, which flattens the bases."""
+    return [(str(field.name), field.spec) for field in blueprint.of(cls).fields]
+
+
+EMBEDDED_BASES = ("mod.auth.check", "mod.auth.role_check")
+"""The two bases every action and role embeds by value; astral-go's blueprint
+names each as a `RefSpec` field (`astral/blueprint_reflect.go`)."""
+
+EMBEDDED_SPECS = tuple(RefSpec(type=name) for name in EMBEDDED_BASES)
+
 
 def frame_error(message: str) -> tuple[str, bytes]:
     w = Writer()
@@ -218,13 +195,13 @@ ACK_FRAME = ("ack", b"")
 
 
 def a_contract() -> Contract:
-    """A fully populated contract: two identities, one permit, an expiry."""
+    """A fully populated contract: two identities, one clause, an expiry."""
     return Contract(
         issuer=FURRY_BOLT,
         subject=OTHER,
-        permits=[
-            Permit(
-                action="mod.auth.see_objects_action",
+        clauses=[
+            Clause(
+                type="mod.objects.read_object_action",
                 constraints=None,
                 delegation=2,
             )
@@ -292,7 +269,7 @@ def a_signed_contract() -> SignedContract:
     )
 
 
-# --- Tier A: the types, against the node's own schema ---------------------
+# --- Tier A: the types, against astral-go's own schema --------------------
 
 
 class AuthTypesTest(unittest.TestCase):
@@ -300,34 +277,38 @@ class AuthTypesTest(unittest.TestCase):
 
     def test_the_three_types_are_registered_under_their_wire_names(self):
         registry = default_blueprints()
-        for cls in (Contract, Permit, SignedContract):
+        for cls in (Clause, Contract, SignedContract):
             with self.subTest(type=cls.ASTRAL_TYPE):
                 self.assertIs(registry.find(cls.ASTRAL_TYPE), cls)
         self.assertEqual(
             {cls.ASTRAL_TYPE for cls in AUTH_TYPES},
             {
                 "mod.auth.authorizer_assignment",
+                "mod.auth.clause",
                 "mod.auth.contract",
-                "mod.auth.permit",
                 "mod.auth.signed_contract",
             },
         )
         self.assertEqual(Auth.TYPES, AUTH_TYPES)
 
-    def test_mod_auth_action_is_not_a_registered_type(self):
-        """This SDK declares no `mod.auth.action`: the two fields are carried
-        inline by every concrete action, so a record here would nest them in
-        JSON under a key nothing sends. astral-go registers the name from
-        `5b1d282` on; what this asserts is the SDK's own registry."""
-        self.assertFalse(default_blueprints().has("mod.auth.action"))
-        self.assertFalse(hasattr(Action, "ASTRAL_TYPE"))
-        self.assertNotIn(Action, AUTH_TYPES)
+    def test_the_two_field_bases_are_not_registered_types(self):
+        """This SDK declares neither `mod.auth.check` nor `mod.auth.role_check`:
+        the fields are carried inline by every concrete action and role, so a
+        record here would nest them in JSON under a key nothing sends.
+        astral-go registers both names (`api/auth/check.go`,
+        `api/auth/role_check.go` at `7d6b9d6c`); what this asserts is the
+        SDK's own registry."""
+        for base, name in ((Check, "mod.auth.check"), (RoleCheck, "mod.auth.role_check")):
+            with self.subTest(type=name):
+                self.assertFalse(default_blueprints().has(name))
+                self.assertFalse(hasattr(base, "ASTRAL_TYPE"))
+                self.assertNotIn(base, AUTH_TYPES)
+                self.assertIn(name, GO_TYPE)
 
-    def test_mod_auth_sudo_action_is_not_declared_here(self):
-        """It exists -- astral-go's `api/auth` declares and registers it from
-        `5923624`, and a live node answered a ten-byte zero instance -- but no
-        op sends one, so this module does not declare it."""
-        self.assertFalse(default_blueprints().has("mod.auth.sudo_action"))
+    def test_the_sudo_action_is_not_declared_here(self):
+        """It exists -- astral-go `7d6b9d6c` registers `mod.shell.sudo_action`
+        -- but no op sends one, so this SDK does not declare it."""
+        self.assertFalse(default_blueprints().has("mod.shell.sudo_action"))
 
     def test_the_signature_type_the_declaration_points_at_is_registered(self):
         """Both signature fields are `Ptr("mod.crypto.signature")`, resolved by
@@ -340,54 +321,38 @@ class AuthTypesTest(unittest.TestCase):
 
 
 class BlueprintParityTest(unittest.TestCase):
-    """The node's schema for each type, field for field, against this module's.
+    """astral-go's schema for each type, field for field, against this module's.
 
     Stronger than a zero-payload vector: a blueprint names every field and every
     spec, so a declaration that produced the right zero bytes with the wrong
     field order still fails here.
     """
 
-    def test_every_declaration_equals_the_node_s_own_blueprint(self):
-        for cls in (Permit, SignedContract):
+    def test_every_declaration_equals_astral_go_s_blueprint(self):
+        for cls in (AuthorizerAssignment, Clause, Contract, SignedContract):
             with self.subTest(type=cls.ASTRAL_TYPE):
-                raw = bytes.fromhex(NODE_BLUEPRINTS[cls.ASTRAL_TYPE])
-                theirs = blueprint.Blueprint.read_payload(object_reader(raw))
+                theirs = go_blueprint(cls.ASTRAL_TYPE)
                 self.assertEqual(theirs, blueprint.of(cls))
+                self.assertEqual(
+                    payload_bytes(theirs).hex(), GO_TYPE[cls.ASTRAL_TYPE]["Blueprint"]
+                )
 
-    def test_the_contract_declaration_equals_astral_go_s_blueprint(self):
-        raw = bytes.fromhex(GO_CONTRACT_BLUEPRINT)
+    def test_the_signed_contract_declaration_equals_the_node_s_own_blueprint(self):
+        """`furry-bolt`'s blueprint for the one type no rename touched, decoded
+        and re-encoded byte for byte, equals this declaration and astral-go's."""
+        raw = bytes.fromhex(NODE_SIGNED_CONTRACT_BLUEPRINT)
         theirs = blueprint.Blueprint.read_payload(object_reader(raw))
-        self.assertEqual(theirs, blueprint.of(Contract))
         self.assertEqual(payload_bytes(theirs), raw)
+        self.assertEqual(theirs, blueprint.of(SignedContract))
+        self.assertEqual(theirs, go_blueprint("mod.auth.signed_contract"))
 
-    def test_the_node_s_contract_blueprint_is_astral_go_s_without_request_id(self):
-        """The only schema change is the appended field: the node's four
-        fields are astral-go `91639546`'s first four, in order."""
-        node = blueprint.Blueprint.read_payload(
-            object_reader(bytes.fromhex(NODE_BLUEPRINTS["mod.auth.contract"]))
-        )
-        go = blueprint.Blueprint.read_payload(
-            object_reader(bytes.fromhex(GO_CONTRACT_BLUEPRINT))
-        )
-        self.assertEqual(list(node.fields), list(go.fields)[:-1])
-        self.assertEqual(str(list(go.fields)[-1].name), "RequestID")
-
-    def test_the_node_s_blueprint_re_encodes_byte_for_byte(self):
-        """The vector is the node's bytes, so decode-then-encode is the identity
-        on them or the vector is not what it claims to be."""
-        for name, hexed in NODE_BLUEPRINTS.items():
-            with self.subTest(type=name):
-                raw = bytes.fromhex(hexed)
-                theirs = blueprint.Blueprint.read_payload(object_reader(raw))
-                self.assertEqual(payload_bytes(theirs), raw)
-
-    def test_the_contract_field_order_is_the_node_s(self):
+    def test_the_contract_field_order_is_astral_go_s(self):
         self.assertEqual(
             [(f.wire_name, f.spec) for f in Contract.FIELDS],
             [
                 ("Issuer", Ptr("identity")),
                 ("Subject", Ptr("identity")),
-                ("Permits", Slice("mod.auth.permit")),
+                ("Clauses", Slice("mod.auth.clause")),
                 ("ExpiresAt", Primitive("time")),
                 ("RequestID", Ptr("object_id.sha256")),
             ],
@@ -397,7 +362,8 @@ class BlueprintParityTest(unittest.TestCase):
         """`objects.get_blueprint?type=mod.auth.authorizer_assignment` on an
         isolated astrald built from `1286a469`, and the 14-byte zero payload
         `objects.new` answered there: three empty strings around a nil flag,
-        a zero duration, and three more empty strings."""
+        a zero duration, and three more empty strings. astral-go `7d6b9d6c`
+        writes the same 14 bytes."""
         self.assertEqual(
             [(f.wire_name, f.spec) for f in AuthorizerAssignment.FIELDS],
             [
@@ -411,12 +377,13 @@ class BlueprintParityTest(unittest.TestCase):
             ],
         )
         self.assertEqual(payload_bytes(AuthorizerAssignment()), bytes(14))
+        self.assertEqual(zero_binary("mod.auth.authorizer_assignment"), bytes(14).hex())
 
-    def test_the_permit_field_order_is_the_node_s(self):
+    def test_the_clause_field_order_is_astral_go_s(self):
         self.assertEqual(
-            [(f.wire_name, f.spec) for f in Permit.FIELDS],
+            [(f.wire_name, f.spec) for f in Clause.FIELDS],
             [
-                ("Action", Primitive("string8")),
+                ("Type", Primitive("string8")),
                 ("Constraints", Ptr("bundle")),
                 ("Delegation", Primitive("uint8")),
             ],
@@ -424,10 +391,10 @@ class BlueprintParityTest(unittest.TestCase):
 
 
 class ZeroValueTest(unittest.TestCase):
-    """The node's zero payloads, decoded and re-encoded."""
+    """astral-go's zero payloads, decoded and re-encoded."""
 
     def test_every_zero_payload_decodes_and_re_encodes(self):
-        for cls in (Contract, Permit, SignedContract):
+        for cls in (Clause, Contract, SignedContract):
             with self.subTest(type=cls.ASTRAL_TYPE):
                 raw = bytes.fromhex(zero_binary(cls.ASTRAL_TYPE))
                 value = cls.read_payload(object_reader(raw))
@@ -436,66 +403,64 @@ class ZeroValueTest(unittest.TestCase):
     def test_the_node_s_pre_request_id_zero_contract_is_refused(self):
         """Fourteen bytes stop where `RequestID`'s nil flag should be, so the
         decode runs out of input, as astral-go `91639546`'s does."""
-        raw = bytes.fromhex(NODE_ZERO_BINARY["mod.auth.contract"])
-        self.assertEqual(raw + b"\x00", bytes.fromhex(GO_CONTRACT_ZERO_BINARY))
+        raw = bytes.fromhex(NODE_PRE_REQUEST_ID_ZERO_CONTRACT)
+        self.assertEqual(raw + b"\x00", bytes.fromhex(zero_binary("mod.auth.contract")))
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(raw))
 
-    def test_the_permit_and_signed_contract_zeros_are_this_sdk_s_too(self):
-        """Three bytes each, and the SDK constructs the same value the node
-        does: a string8 length, a nil flag and a uint8 for the permit; three nil
-        flags for the signed contract."""
-        self.assertEqual(payload_bytes(Permit()).hex(), NODE_ZERO_BINARY["mod.auth.permit"])
+    def test_the_clause_and_signed_contract_zeros_are_this_sdk_s_too(self):
+        """Three bytes each, and the SDK constructs the same value astral-go
+        does: a string8 length, a nil flag and a uint8 for the clause; three
+        nil flags for the signed contract."""
+        self.assertEqual(payload_bytes(Clause()).hex(), zero_binary("mod.auth.clause"))
         self.assertEqual(
-            payload_bytes(SignedContract()).hex(),
-            NODE_ZERO_BINARY["mod.auth.signed_contract"],
+            payload_bytes(SignedContract()).hex(), zero_binary("mod.auth.signed_contract")
         )
 
-    def test_the_contract_zero_differs_from_the_node_s_in_the_timestamp_alone(self):
+    def test_the_contract_zero_differs_from_astral_go_s_in_the_timestamp_alone(self):
         """astral-go's zero `Time` is Go's zero `time.Time`, year 1, whose
         `UnixNano()` overflows int64; the SDK's zero `time` is the Unix epoch.
-        The first six bytes -- two nil flags and a zero permit count -- are
+        The first six bytes -- two nil flags and a zero clause count -- are
         identical, the eight that follow are the only difference, and the last
         byte is `RequestID`'s nil flag in both."""
-        theirs = bytes.fromhex(GO_CONTRACT_ZERO_BINARY)
+        theirs = bytes.fromhex(zero_binary("mod.auth.contract"))
         mine = payload_bytes(Contract())
         self.assertEqual(len(theirs), len(mine))
         self.assertEqual(theirs[:6], mine[:6])
         self.assertNotEqual(theirs[6:14], mine[6:14])
         self.assertEqual(theirs[14:], mine[14:])
 
-    def test_the_node_s_zero_timestamp_reads_as_the_instant_its_bytes_encode(self):
+    def test_astral_go_s_zero_timestamp_reads_as_the_instant_its_bytes_encode(self):
         """`a1b203eb3d1a0000` is what Go writes for year 1 and reads back as
         1754-08-30. The SDK reproduces the bytes and the instant, because the
         wire is int64 nanoseconds and that is the value on it."""
-        raw = bytes.fromhex(GO_CONTRACT_ZERO_BINARY)
+        raw = bytes.fromhex(zero_binary("mod.auth.contract"))
         contract = Contract.read_payload(object_reader(raw))
         self.assertEqual(str(contract.expires_at), "1754-08-30T22:43:41.128654848Z")
 
-    def test_the_node_s_zero_json_matches_this_module_s_field_names(self):
-        """Keys and values both: the JSON the node sends is what this module's
-        walker produces, save for the empty-slice and zero-time divergences the
-        `DivergenceTest` below pins."""
-        for name in ("mod.auth.permit", "mod.auth.signed_contract"):
+    def test_astral_go_s_zero_json_matches_this_module_s_field_names(self):
+        """Keys and values both: the JSON astral-go writes is what this
+        module's walker produces, save for the empty-slice and zero-time
+        divergences the `DivergenceTest` below pins."""
+        for name in ("mod.auth.clause", "mod.auth.signed_contract"):
             with self.subTest(type=name):
-                theirs = json.loads(NODE_ZERO_JSON[name])
                 cls = default_blueprints().find(name)
-                self.assertEqual(jsoncodec.marshal(cls()), theirs)
+                self.assertEqual(jsoncodec.marshal(cls()), GO_TYPE[name]["ZeroJSON"])
 
 
 class EmbedTest(unittest.TestCase):
     """The one asymmetry: a pointer embed nests in JSON, a value embed does not.
 
-    Both halves are the node's own output. The distinction is invisible in
+    Both halves are astral-go's own output. The distinction is invisible in
     binary -- everything flattens there -- so JSON is the only place it can be
     observed, and getting it wrong makes an object that encodes correctly and
     decodes into silence.
     """
 
     def test_the_embedded_contract_nests_under_its_type_name_in_json(self):
-        theirs = json.loads(NODE_ZERO_JSON["mod.auth.signed_contract"])
+        theirs = GO_TYPE["mod.auth.signed_contract"]["ZeroJSON"]
         self.assertEqual(sorted(theirs), ["Contract", "IssuerSig", "SubjectSig"])
-        for key in ("Issuer", "Subject", "Permits", "ExpiresAt"):
+        for key in ("Issuer", "Subject", "Clauses", "ExpiresAt"):
             self.assertNotIn(key, theirs)
 
     def test_a_populated_embed_carries_the_contract_s_own_keys_one_level_down(self):
@@ -503,7 +468,7 @@ class EmbedTest(unittest.TestCase):
         self.assertEqual(sorted(value), ["Contract", "IssuerSig", "SubjectSig"])
         self.assertEqual(
             sorted(value["Contract"]),
-            ["ExpiresAt", "Issuer", "Permits", "RequestID", "Subject"],
+            ["Clauses", "ExpiresAt", "Issuer", "RequestID", "Subject"],
         )
 
     def test_the_embedded_contract_flattens_in_binary(self):
@@ -516,94 +481,138 @@ class EmbedTest(unittest.TestCase):
         self.assertIn(inner, payload_bytes(signed))
 
     def test_an_action_s_value_embed_flattens_in_both_facades(self):
-        """`mod.user.admin_swarm_action` on astrald `26bb51d5`: eleven binary
-        bytes and four top-level JSON keys, with no `Action` key anywhere."""
-        theirs = json.loads(NODE_ACTION_JSON["mod.user.admin_swarm_action"])
-        self.assertEqual(sorted(theirs), ["ActorID", "Nonce", "ObjectID", "Subject"])
-        self.assertNotIn("Action", theirs)
-        self.assertEqual(
-            len(bytes.fromhex(NODE_ACTION_BINARY["mod.user.admin_swarm_action"])),
-            11,
-        )
+        """`mod.shell.sudo_action` and `mod.objects.read_object_action` at
+        astral-go `7d6b9d6c`: the base's two keys at the top level beside the
+        action's own, and no `Check` key anywhere."""
+        for name, own in (
+            ("mod.shell.sudo_action", ["AsID"]),
+            ("mod.objects.read_object_action", ["ObjectID", "Repo"]),
+        ):
+            with self.subTest(type=name):
+                theirs = GO_TYPE[name]["ZeroJSON"]
+                self.assertEqual(sorted(theirs), sorted(["ActorID", "Nonce", *own]))
+                self.assertNotIn("Check", theirs)
+        self.assertEqual(len(bytes.fromhex(zero_binary("mod.shell.sudo_action"))), 10)
 
 
-class ActionBaseTest(unittest.TestCase):
-    """`Action` as a field base: the two fields, promoted, in Go's order."""
+class CheckBaseTest(unittest.TestCase):
+    """`Check` as a field base: the two fields, promoted, in Go's order."""
 
     def setUp(self) -> None:
         # A private registry with no parent, so this fixture never claims a name
-        # in the process-wide one -- `astral.api.user` owns this type and a child
-        # registry would collide with it the moment it lands.
+        # in the process-wide one.
         self.registry = Blueprints()
 
-        @record("mod.user.admin_swarm_action", registry=self.registry)
-        class AdminSwarmAction(Action):
-            subject: Identity | None = wire("Subject", Ptr("identity"))
+        @record("mod.objects.read_object_action", registry=self.registry)
+        class ReadObjectAction(Check):
             object_id: ObjectID | None = wire("ObjectID", Ptr("object_id.sha256"))
+            repo: str = wire("Repo", Primitive("string8"))
 
-        self.cls = AdminSwarmAction
+        self.cls = ReadObjectAction
 
-    def test_the_base_fields_come_first_and_in_the_node_s_order(self):
+    def test_the_base_fields_come_first_and_in_astral_go_s_order(self):
         self.assertEqual(
             [f.wire_name for f in self.cls.FIELDS],
-            ["Nonce", "ActorID", "Subject", "ObjectID"],
+            ["Nonce", "ActorID", "ObjectID", "Repo"],
         )
-
-    def test_the_zero_payload_is_the_node_s(self):
         self.assertEqual(
-            payload_bytes(self.cls()).hex(),
-            NODE_ACTION_BINARY["mod.user.admin_swarm_action"],
+            sdk_fields(self.cls), flattened_fields("mod.objects.read_object_action")
         )
 
-    def test_the_zero_json_is_the_node_s(self):
+    def test_the_zero_payload_is_astral_go_s(self):
         self.assertEqual(
-            jsoncodec.marshal(self.cls()),
-            json.loads(NODE_ACTION_JSON["mod.user.admin_swarm_action"]),
+            payload_bytes(self.cls()).hex(), zero_binary("mod.objects.read_object_action")
         )
 
-    def test_an_action_with_no_extra_field_is_nine_bytes(self):
-        """`mod.objects.create_object_action` adds nothing to the base, so the
-        base alone is a nonce and one nil flag."""
+    def test_the_zero_json_is_astral_go_s(self):
+        self.assertEqual(
+            jsoncodec.marshal(self.cls()), GO_TYPE["mod.objects.read_object_action"]["ZeroJSON"]
+        )
 
-        @record("mod.objects.create_object_action", registry=self.registry)
-        class CreateObjectAction(Action):
+    def test_the_base_alone_is_nine_bytes(self):
+        """A nonce and one nil flag: astral-go's zero `mod.auth.check`."""
+
+        @record("mod.authtest.bare_action", registry=self.registry)
+        class BareAction(Check):
             pass
 
-        self.assertEqual(
-            payload_bytes(CreateObjectAction()).hex(),
-            NODE_ACTION_BINARY["mod.objects.create_object_action"],
-        )
+        self.assertEqual(payload_bytes(BareAction()).hex(), zero_binary("mod.auth.check"))
+        self.assertEqual(len(payload_bytes(BareAction())), 9)
 
     def test_a_populated_action_round_trips(self):
-        value = self.cls(nonce=Nonce(0x1122334455667788), actor_id=FURRY_BOLT, subject=OTHER)
+        value = self.cls(nonce=Nonce(0x1122334455667788), actor_id=FURRY_BOLT, repo="x")
         raw = payload_bytes(value)
         back = self.cls.read_payload(object_reader(raw, registry=self.registry))
         self.assertEqual(back, value)
         self.assertEqual(payload_bytes(back), raw)
 
     def test_the_base_is_a_dataclass_and_not_a_record(self):
-        self.assertTrue(dataclasses.is_dataclass(Action))
-        self.assertFalse(hasattr(Action, "ASTRAL_TYPE"))
+        self.assertTrue(dataclasses.is_dataclass(Check))
+        self.assertFalse(hasattr(Check, "ASTRAL_TYPE"))
 
 
-class PermitTest(unittest.TestCase):
+class RoleCheckBaseTest(unittest.TestCase):
+    """`RoleCheck`: `Check` and the polymorphic `AuthorizesFor`, flattened."""
+
+    def test_the_fields_are_check_s_then_authorizes_for(self):
+        self.assertEqual(
+            [f.name for f in dataclasses.fields(RoleCheck)],
+            ["nonce", "actor_id", "authorizes_for"],
+        )
+        self.assertEqual(
+            sdk_fields(SwarmMemberRole), flattened_fields("mod.user.swarm_member_role")
+        )
+
+    def test_a_role_s_zero_payload_is_ten_bytes_as_astral_go_writes_it(self):
+        """A nonce, a nil flag, and a zero-length type tag for the absent
+        action."""
+        for name in (
+            "mod.auth.role_check",
+            "mod.user.swarm_member_role",
+            "mod.user.swarm_manager_role",
+            "mod.user.swarm_trusted_member_role",
+        ):
+            with self.subTest(type=name):
+                self.assertEqual(zero_binary(name), bytes(10).hex())
+        self.assertEqual(payload_bytes(SwarmMemberRole()), bytes(10))
+
+    def test_a_role_carrying_its_action_is_astral_go_s_bytes(self):
+        """`AuthorizesFor` is the action's type tag and payload, no length."""
+        vector = GO_TYPES["RoleFor"]
+        role = SwarmMemberRole(
+            nonce=Nonce(7), authorizes_for=SeeSwarmAction(nonce=Nonce(9))
+        )
+        self.assertEqual(payload_bytes(role).hex(), vector["Payload"])
+        self.assertEqual(encode(role).hex(), vector["Encoded"])
+        back = decode(bytes.fromhex(vector["Encoded"]))
+        self.assertEqual(back, role)
+
+    def test_a_role_takes_no_constraints(self):
+        """astral-go's `RoleCheck.ApplyConstraints` is `NoConstraints`."""
+        role = SwarmMemberRole()
+        self.assertTrue(role.apply_constraints(None))
+        self.assertTrue(role.apply_constraints(Bundle([])))
+        self.assertFalse(role.apply_constraints(Bundle([String8("x")])))
+
+
+class ClauseTest(unittest.TestCase):
     """`allows`, the constraints bundle, and the delegation byte."""
 
-    def test_a_permit_allows_its_own_action_type_and_no_other(self):
-        permit = Permit(action="mod.auth.see_objects_action")
+    def test_a_clause_allows_its_own_type_and_no_other(self):
+        clause = Clause(type="mod.objects.read_object_action")
 
         class Anything:
-            ASTRAL_TYPE = "mod.auth.see_objects_action"
+            ASTRAL_TYPE = "mod.objects.read_object_action"
 
         class Other:
-            ASTRAL_TYPE = "mod.user.admin_swarm_action"
+            ASTRAL_TYPE = "mod.objects.search_object_action"
 
-        self.assertTrue(permit.allows(Anything()))
-        self.assertFalse(permit.allows(Other()))
+        self.assertTrue(clause.allows(Anything()))
+        self.assertFalse(clause.allows(Other()))
 
     def test_an_action_that_declares_constraints_decides_for_itself(self):
         bundle = Bundle([String8("x")])
-        permit = Permit(action="a", constraints=bundle)
+        clause = Clause(type="a", constraints=bundle)
         seen: list[object] = []
 
         class Constrained:
@@ -613,36 +622,45 @@ class PermitTest(unittest.TestCase):
                 seen.append(constraints)
                 return False
 
-        self.assertFalse(permit.allows(Constrained()))
+        self.assertFalse(clause.allows(Constrained()))
         self.assertEqual(seen, [bundle])
 
-    def test_an_action_with_no_constraint_method_is_allowed_regardless(self):
-        """astral-go's rule, ported unchanged: a type that does not implement
-        `Constrainable` is permitted whatever the constraints say. The trap is
-        that a new action type which forgets the method is unconstrained rather
-        than refused."""
-        permit = Permit(action="a", constraints=Bundle([String8("no")]))
+    def test_an_action_with_no_constraint_method_is_allowed_only_unconstrained(self):
+        """astral-go `7d6b9d6c`'s rule: a type that does not implement
+        `Constrainable` is allowed by a clause without constraints and by no
+        other (`api/auth/contract.go:57-65` there)."""
 
         class Unconstrained:
             ASTRAL_TYPE = "a"
 
-        self.assertTrue(permit.allows(Unconstrained()))
+        self.assertTrue(Clause(type="a").allows(Unconstrained()))
+        self.assertTrue(Clause(type="a", constraints=Bundle([])).allows(Unconstrained()))
+        self.assertFalse(
+            Clause(type="a", constraints=Bundle([String8("no")])).allows(Unconstrained())
+        )
 
-    def test_a_permit_with_a_bundle_round_trips(self):
-        permit = Permit(action="a", constraints=Bundle([String8("x")]), delegation=3)
-        raw = payload_bytes(permit)
-        back = Permit.read_payload(object_reader(raw))
-        self.assertEqual(back, permit)
+    def test_a_role_clause_allows_the_role(self):
+        clause = Clause(type=SwarmMemberRole.ASTRAL_TYPE)
+        self.assertTrue(clause.allows(SwarmMemberRole()))
+        self.assertFalse(clause.allows(SwarmManagerRole()))
+        constrained = Clause(type=SwarmMemberRole.ASTRAL_TYPE, constraints=Bundle([String8("x")]))
+        self.assertFalse(constrained.allows(SwarmMemberRole()))
+
+    def test_a_clause_with_a_bundle_round_trips(self):
+        clause = Clause(type="a", constraints=Bundle([String8("x")]), delegation=3)
+        raw = payload_bytes(clause)
+        back = Clause.read_payload(object_reader(raw))
+        self.assertEqual(back, clause)
         self.assertEqual(payload_bytes(back), raw)
 
     def test_delegation_is_one_byte(self):
-        self.assertEqual(payload_bytes(Permit(delegation=255)).hex(), "0000ff")
+        self.assertEqual(payload_bytes(Clause(delegation=255)).hex(), "0000ff")
         with self.assertRaises((RangeError, ValueError)):
-            payload_bytes(Permit(delegation=256))
+            payload_bytes(Clause(delegation=256))
 
 
 class ContractTest(unittest.TestCase):
-    """The contract's own reads: permits, expiry and the two signing preimages."""
+    """The contract's own reads: clauses, expiry and the two signing preimages."""
 
     def test_a_populated_contract_round_trips(self):
         contract = a_contract()
@@ -651,8 +669,8 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(back, contract)
         self.assertEqual(payload_bytes(back), raw)
 
-    def test_a_permit_slice_element_carries_its_own_presence_byte(self):
-        """`Permits` is `[]*Permit` in Go, whose element type is a pointer, so
+    def test_a_clause_slice_element_carries_its_own_presence_byte(self):
+        """`Clauses` is `[]*Clause` in Go, whose element type is a pointer, so
         `ptrValue` writes the flag and the container synthesizes none. The SDK's
         slice-of-named-type rule writes the same byte, which is why the two
         spellings are the same bytes."""
@@ -662,32 +680,26 @@ class ContractTest(unittest.TestCase):
         # the uint32 count, then the element's own flag.
         self.assertEqual(raw[68:72], b"\x00\x00\x00\x01")
         self.assertEqual(raw[72], 0x01)
-        element = payload_bytes(contract.permits[0])
+        element = payload_bytes(contract.clauses[0])
         self.assertEqual(raw[73 : 73 + len(element)], element)
 
-    def test_an_absent_permit_decodes_to_none_and_re_encodes_to_the_same_byte(self):
-        contract = Contract(permits=[None])
+    def test_an_absent_clause_decodes_to_none_and_re_encodes_to_the_same_byte(self):
+        contract = Contract(clauses=[None])
         raw = payload_bytes(contract)
         back = Contract.read_payload(object_reader(raw))
-        self.assertEqual(back.permits, [None])
+        self.assertEqual(back.clauses, [None])
         self.assertEqual(payload_bytes(back), raw)
 
-    def test_has_permit_selects_by_action_type(self):
-        read = Permit(action="mod.auth.see_objects_action")
-        admin = Permit(action="mod.user.admin_swarm_action")
-        contract = Contract(permits=[read, None, admin, read])
-        self.assertEqual(
-            contract.has_permit("mod.auth.see_objects_action"), [read, read]
-        )
-        self.assertEqual(contract.has_permit("mod.nodes.relay_for_action"), [])
+    def test_has_clause_selects_by_type(self):
+        read = Clause(type="mod.objects.read_object_action")
+        member = Clause(type="mod.user.swarm_member_role")
+        contract = Contract(clauses=[read, None, member, read])
+        self.assertEqual(contract.has_clause("mod.objects.read_object_action"), [read, read])
+        self.assertEqual(contract.has_clause("mod.objects.search_object_action"), [])
 
-    def test_has_permit_accepts_an_action_object(self):
-        read = Permit(action="mod.auth.see_objects_action")
-
-        class ReadAction:
-            ASTRAL_TYPE = "mod.auth.see_objects_action"
-
-        self.assertEqual(Contract(permits=[read]).has_permit(ReadAction()), [read])
+    def test_has_clause_accepts_an_object(self):
+        member = Clause(type=SwarmMemberRole.ASTRAL_TYPE)
+        self.assertEqual(Contract(clauses=[member]).has_clause(SwarmMemberRole()), [member])
 
     def test_expiry_is_the_whole_of_the_validity_window(self):
         past = Contract(expires_at=Time(Time.now() - 10**9))
@@ -746,25 +758,23 @@ class SignedContractTest(unittest.TestCase):
 
 class RequestIdGoVectorTest(unittest.TestCase):
     """`mod.auth.contract` and `mod.auth.signed_contract` as astral-go
-    `951d5dbd` writes them, with `RequestID` set and nil.
+    `7d6b9d6c` writes them, with `RequestID` set and nil.
 
     The contract vectors of `vectors/request_id.json` are pure data: a program
-    linked against astral-go `951d5dbd` wrote each value with `WriteTo`,
+    linked against astral-go `7d6b9d6c` wrote each value with `WriteTo`,
     `astral.EncodeBytes` and `json.Marshal` and resolved its ObjectID; its
-    `Source` names the values. The two contracts are that revision's own
-    golden contracts (`api/user/testdata/swarmstate_vectors.json`): astral-go
-    `91639546`'s golden contracts (`api/auth/contract_test.go`) with the tier
-    action renamed `mod.user.privileged_action`. Each payload must decode,
-    re-encode to the same bytes and hash to Go's ID, and each JSON form must
-    read back to the same payload. The `RequestID` field's own claims are read
-    at `91639546`, where it arrived.
+    `Source` names the values. The two contracts are `user.NewMembership` of
+    secp256k1 G to 2G with the swarm manager role, the claim membership
+    `user.bootstrap` signs. Each payload must decode, re-encode to the same
+    bytes and hash to Go's ID, and each JSON form must read back to the same
+    payload. The `RequestID` field's own claims are read at `91639546`, where
+    it arrived.
     """
 
     GO_REV = "91639546"
-    GOLDEN_GO_REV = "951d5dbd"
-    """Where the golden contracts carry the renamed tier action."""
+    """Where `RequestID` arrived."""
     REQUEST_ID = ObjectID(size=1234, hash=b"\xab" * 32)
-    """`goldenRequestID` of `api/auth/contract_test.go` at `91639546`."""
+    """`sampleRequestID` of `api/auth/contract_request_test.go` at `7d6b9d6c`."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -786,15 +796,18 @@ class RequestIdGoVectorTest(unittest.TestCase):
 
     @staticmethod
     def golden_contract(request_id: ObjectID | None) -> Contract:
-        """`goldenContract` of astral-go `91639546` with its tier action
-        renamed, as astral-go `951d5dbd` holds it: the claim membership of
-        secp256k1 G to 2G, expiring 2027-12-08 00:00:00 UTC."""
+        """`user.NewMembership(G, 2G, request_id, 2027-12-08 00:00:00 UTC,
+        swarm_manager_role)` at astral-go `7d6b9d6c`: the member role, then
+        the manager role, each at `Delegation` 0 without constraints."""
         return Contract(
             issuer=OTHER,
             subject=Identity.parse(
                 "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
             ),
-            permits=[Permit(action="mod.user.privileged_action")],
+            clauses=[
+                Clause(type=SwarmMemberRole.ASTRAL_TYPE),
+                Clause(type=SwarmManagerRole.ASTRAL_TYPE),
+            ],
             expires_at=Time.parse("2027-12-08T00:00:00Z"),
             request_id=request_id,
         )
@@ -826,6 +839,18 @@ class RequestIdGoVectorTest(unittest.TestCase):
         self.assertIsNone(self.contract_of("contract_without_request_id").request_id)
         self.assertEqual(
             self.contract_of("signed_contract_with_request_id").request_id, self.REQUEST_ID
+        )
+
+    def test_the_membership_carries_the_member_and_manager_roles(self):
+        """`NewMembership` with the manager role: two role clauses, the member
+        role first, neither delegable nor constrained."""
+        contract = self.contract_of("contract_without_request_id")
+        self.assertEqual(
+            [(c.type, c.constraints, c.delegation) for c in contract.clauses],
+            [
+                ("mod.user.swarm_member_role", None, 0),
+                ("mod.user.swarm_manager_role", None, 0),
+            ],
         )
 
     def test_contract_roundtrips_request_id(self):
@@ -865,7 +890,7 @@ class RequestIdGoVectorTest(unittest.TestCase):
         with self.assertRaises(ShortRead):
             Contract.read_payload(object_reader(legacy))
 
-    def test_contract_decodes_astral_go_interim_golden_hex_after_ag_rid(self):
+    def test_contract_decodes_astral_go_s_golden_hex(self):
         """`Encoded` is `astral.EncodeBytes`: the type name, then the payload.
         Read by the type name alone, each golden is a contract with the
         `RequestID` Go set, and encodes back to the same bytes and ID."""
@@ -882,22 +907,21 @@ class RequestIdGoVectorTest(unittest.TestCase):
                 self.assertEqual(encode(value), raw)
                 self.assertEqual(str(object_id(value)), vector["ID"])
 
-    def test_the_golden_hex_is_astral_go_s_own(self):
-        """The two contract goldens and their IDs are the strings astral-go
-        `951d5dbd` pins in `api/user/testdata/swarmstate_vectors.json`, so this
-        suite and astral-go test one set of bytes."""
+    def test_new_membership_builds_these_clauses_at_astral_go_7d6b9d6c(self):
+        """The member role first, then the highest power role, each a bare
+        `Clause` of its type (`api/user/membership.go` at `7d6b9d6c`)."""
         try:
-            source = reference.read(
-                reference.ASTRAL_GO,
-                "api/user/testdata/swarmstate_vectors.json",
-                self.GOLDEN_GO_REV,
-            )
+            source = reference.read(reference.ASTRAL_GO, "api/user/membership.go", GO_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
-        for name in ("contract_without_request_id", "contract_with_request_id"):
-            with self.subTest(vector=name):
-                self.assertIn(f'"encoded": "{self.vectors[name]["Encoded"]}"', source)
-                self.assertIn(f'"id": "{self.vectors[name]["ID"]}"', source)
+        self.assertIn(
+            "clauses := []*auth.Clause{{Type: astral.String8(SwarmMemberRole{}.ObjectType())}}",
+            source,
+        )
+        self.assertIn(
+            "clauses = append(clauses, &auth.Clause{Type: astral.String8(powerRoles[i])})",
+            source,
+        )
 
     def test_signed_contract_matches_go_golden_hex(self):
         """The golden contract with `RequestID`, signed by both parties, built
@@ -920,48 +944,49 @@ class RequestIdGoVectorTest(unittest.TestCase):
                 self.assertEqual(jsoncodec.marshal(self.decoded(name)), vector["JSON"])
 
     def test_astral_go_appends_request_id_after_expires_at(self):
-        """The citation in `Contract`'s docstring, read at astral-go
-        `91639546` rather than at the pin, which predates the field."""
-        try:
-            source = reference.read(reference.ASTRAL_GO, "api/auth/contract.go", self.GO_REV)
-        except reference.Unavailable as exc:  # pragma: no cover
-            self.skipTest(str(exc))
-        lines = source.splitlines()
-        self.assertIn("RequestID *astral.ObjectID", lines[35 - 1])
-        self.assertIn("ExpiresAt astral.Time", lines[18 - 1])
-        self.assertEqual(lines[36 - 1], "}")
+        """The field arrived at astral-go `91639546` and stays last at
+        `7d6b9d6c` (`api/auth/contract.go:15-38` there)."""
+        for rev, expires, request in ((self.GO_REV, 18, 35), (GO_REV, 20, 37)):
+            with self.subTest(rev=rev):
+                try:
+                    source = reference.read(reference.ASTRAL_GO, "api/auth/contract.go", rev)
+                except reference.Unavailable as exc:  # pragma: no cover
+                    self.skipTest(str(exc))
+                lines = source.splitlines()
+                self.assertIn("RequestID *astral.ObjectID", lines[request - 1])
+                self.assertIn("ExpiresAt astral.Time", lines[expires - 1])
+                self.assertEqual(lines[request], "}")
 
 
 class ContractTextGoVectorTest(unittest.TestCase):
-    """`Contract.signable_text` as astral-go `951d5dbd` renders it.
+    """`Contract.signable_text` as astral-go `7d6b9d6c` renders it.
 
     `vectors/contract_text.json` is pure data: a program linked against
-    astral-go `951d5dbd` and a generator test added to an export of it printed
-    `SignableText` for the cases of `api/auth/contract_text_test.go` and for
-    the tier permits, with fixed identities in place of generated ones. Its
-    `Source` names each value. astrald `da2d816a` requires astral-go
-    `951d5dbd`, so the node checks this line. A
-    signature is over the bytes of the line, and one character of difference
-    is a signature that never verifies, so every text is asserted whole.
+    astral-go `7d6b9d6c` and a generator test added to an export of it printed
+    `SignableText` for the cases of `api/auth/contract_text_test.go` and of
+    `TestNewMembership`, with fixed identities in place of generated ones. Its
+    `Source` names each value. astrald `0254e00c` requires astral-go
+    `7d6b9d6c`, so the node checks this line. A signature is over the bytes of
+    the line, and one character of difference is a signature that never
+    verifies, so every text is asserted whole.
     """
-
-    GO_REV = "951d5dbd"
 
     ACTIONS_AND_DEPTH = {
         "no permits": "none depth 0",
-        "shortened": "auth.sudo,auth.see_objects depth 2",
-        "largest depth": "auth.sudo,auth.see_objects depth 7",
+        "shortened": "shell.sudo,objects.read_object depth 2",
+        "largest depth": "shell.sudo,objects.read_object depth 7",
         "distinct actions": "vfs.read depth 1",
         "unnamed actions are counted": "vfs.read,+2 depth 0",
         "refused word falls back to the type": "authtest.bad_word depth 0",
         "only unnamed": "+1 depth 255",
     }
     """The `want` of each case of `TestContractSignableText_ActionsAndDepth`
-    but `word`, whose action type that Go test registers for itself."""
+    but `word`, whose action type that Go test registers for itself. The case
+    names are astral-go's."""
 
     ACTION_WORDS = {
-        "mod.auth.sudo_action": "auth.sudo",
-        "mod.user.admin_swarm_action": "user.admin_swarm",
+        "mod.shell.sudo_action": "shell.sudo",
+        "mod.user.see_swarm_action": "user.see_swarm",
         "mod.x9.y_9_action": "x9.y_9",
         "mod.authtest.bad_word_action": "authtest.bad_word",
         "mod.auth.action": "",
@@ -978,14 +1003,22 @@ class ContractTextGoVectorTest(unittest.TestCase):
     """`TestActionWord`'s table but `mod.authtest.word_action`, whose word
     that Go test registers for itself. An empty word is no word."""
 
-    TIER_WORDS = {
-        "mod.user.member_action": "member",
-        "mod.user.trusted_action": "trusted",
-        "mod.user.privileged_action": "privileged",
+    ROLE_WORDS = {
+        "mod.user.swarm_member_role": "member",
+        "mod.user.swarm_trusted_member_role": "manage_user_data",
+        "mod.user.swarm_manager_role": "manage_swarm",
     }
-    """The `PermitWord` of each tier action (`api/user/membership.go:28-30`)."""
+    """The `ClauseWord` of each swarm role (`api/user/roles.go:18,35,54`)."""
 
-    VALID_PERMIT_WORDS = {
+    MEMBERSHIP_TEXT = {
+        "membership": "member depth 0",
+        "membership manager": "member,manage_swarm depth 0",
+        "membership trusted member": "member,manage_user_data depth 0",
+        "membership both: the highest only": "member,manage_swarm depth 0",
+    }
+    """The clauses each case of `TestNewMembership` names in its text."""
+
+    VALID_CLAUSE_WORDS = {
         "privileged": True,
         "member": True,
         "": False,
@@ -993,7 +1026,7 @@ class ContractTextGoVectorTest(unittest.TestCase):
         "privileged_member_plus": False,
         "tier 1": False,
     }
-    """`TestValidPermitWord`'s table."""
+    """`TestValidClauseWord`'s table."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1004,7 +1037,7 @@ class ContractTextGoVectorTest(unittest.TestCase):
 
     def go_source(self, path: str) -> str:
         try:
-            return reference.read(reference.ASTRAL_GO, path, self.GO_REV)
+            return reference.read(reference.ASTRAL_GO, path, GO_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
 
@@ -1017,9 +1050,9 @@ class ContractTextGoVectorTest(unittest.TestCase):
         return Contract(
             issuer=cls.identity(vector["Issuer"]),
             subject=cls.identity(vector["Subject"]),
-            permits=[
-                None if p is None else Permit(action=p["Action"], delegation=p["Delegation"])
-                for p in vector["Permits"]
+            clauses=[
+                None if c is None else Clause(type=c["Type"], delegation=c["Delegation"])
+                for c in vector["Clauses"]
             ],
             expires_at=Time.parse(vector["ExpiresAt"]),
         )
@@ -1043,27 +1076,27 @@ class ContractTextGoVectorTest(unittest.TestCase):
                 self.assertLessEqual(len(text.encode("ascii")), MAX_CONTRACT_TEXT_LEN)
 
     def test_actions_and_depth(self):
-        """`TestContractSignableText_ActionsAndDepth`: the distinct actions in
-        permit order, each as its word or `<module>.<name>`, the others counted,
-        and the largest delegation."""
+        """`TestContractSignableText_ActionsAndDepth`: the distinct types in
+        clause order, each as its word or `<module>.<name>`, the others
+        counted, and the largest delegation."""
         for name, want in self.ACTIONS_AND_DEPTH.items():
             with self.subTest(case=name):
                 vector = self.vectors[name]
                 self.assertEqual(vector["GoTest"], "TestContractSignableText_ActionsAndDepth")
                 self.assertEqual(self.actions_of(self.contract_of(vector)), want)
 
-    def test_the_tier_permits_name_their_tier(self):
-        """A tier permit shows its tier word, which `TestNewMembership` checks
-        in `api/user/swarm_state_test.go`."""
-        for action, word in self.TIER_WORDS.items():
-            with self.subTest(action=action):
-                vector = self.vectors[f"tier {word}"]
-                self.assertEqual(vector["Permits"], [{"Action": action, "Delegation": 0}])
-                self.assertEqual(self.actions_of(self.contract_of(vector)), f"{word} depth 0")
+    def test_a_membership_names_its_roles_by_their_words(self):
+        """`TestNewMembership`: the member role's word, then the word of the
+        highest power role the membership carries."""
+        for name, want in self.MEMBERSHIP_TEXT.items():
+            with self.subTest(case=name):
+                vector = self.vectors[name]
+                self.assertEqual(vector["GoTest"], "TestNewMembership")
+                self.assertEqual(self.actions_of(self.contract_of(vector)), want)
 
-    def test_a_membership_names_privileged(self):
-        """The golden membership of `vectors/request_id.json`, G to 2G at the
-        privileged tier, is the line a user key signs in a ceremony."""
+    def test_the_golden_membership_is_the_line_a_user_key_signs(self):
+        """The golden membership of `vectors/request_id.json`, G to 2G with
+        the manager role, is the line a user key signs in a ceremony."""
         vector = self.vectors["golden membership"]
         contract = self.contract_of(vector)
         self.assertEqual(contract, RequestIdGoVectorTest.golden_contract(None))
@@ -1071,35 +1104,34 @@ class ContractTextGoVectorTest(unittest.TestCase):
             contract.signable_text(),
             f"{OTHER.text()} grants "
             "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 "
-            "privileged depth 0 until 2027-12-08 00:00:00",
+            "member,manage_swarm depth 0 until 2027-12-08 00:00:00",
         )
 
-    def test_no_permits_and_absent_identities(self):
+    def test_no_clauses_and_absent_identities(self):
         """`Contract()`: 66 zeros for each absent identity and `none` for the
-        empty permit list."""
+        empty clause list."""
         self.assertEqual(Contract().signable_text(), self.vectors["absent identities"]["Text"])
 
     def test_overflow_counts_the_actions_it_leaves_out(self):
-        """`TestContractSignableText_Overflow`: the actions the line has no room
+        """`TestContractSignableText_Overflow`: the types the line has no room
         for are counted, never dropped."""
         vector = self.vectors["overflow"]
         contract = self.contract_of(vector)
-        self.assertEqual(len(contract.permits), 50)
+        self.assertEqual(len(contract.clauses), 50)
         self.assertLessEqual(len(contract.signable_text()), MAX_CONTRACT_TEXT_LEN)
         items = self.actions_of(contract).removesuffix(" depth 0").split(",")
         self.assertRegex(items[-1], r"^\+\d+$")
         shown, left = len(items) - 1, int(items[-1][1:])
         self.assertGreater(shown, 0)
-        self.assertEqual(shown + left, len(contract.permits))
+        self.assertEqual(shown + left, len(contract.clauses))
 
     def worst_contract(self) -> Contract:
         worst = self.worst
         return Contract(
             issuer=Identity.parse(worst["Issuer"]),
             subject=Identity.parse(worst["Subject"]),
-            permits=[
-                Permit(action=p["Action"], delegation=p["Delegation"])
-                for p in worst["Permits"]
+            clauses=[
+                Clause(type=c["Type"], delegation=c["Delegation"]) for c in worst["Clauses"]
             ],
             expires_at=Time(worst["ExpiresAt"]),
             request_id=ObjectID(
@@ -1130,42 +1162,36 @@ class ContractTextGoVectorTest(unittest.TestCase):
                 self.assertTrue(all(0x20 <= b <= 0x7E for b in raw), line)
 
     def test_worst_case_renders_go_s_line_byte_for_byte(self):
-        """Every summary whose action count fits a uint64. Go sums the shown
-        and hidden counts in a uint64, so 100 words beside 2**64-1 hidden
-        actions wrap to 99 and Go prints `+97`; the next test covers it."""
+        """Every summary, the uint32 hidden count among them: astral-go
+        `7d6b9d6c` sizes the worst case by `math.MaxUint32`, the most clauses
+        a contract can hold, so no sum wraps."""
         for summary, text, line in self.worst_lines():
-            if summary["Count"] + summary["Hidden"] >= 2**64:
-                continue
             with self.subTest(words=summary["Count"], hidden=summary["Hidden"]):
                 self.assertEqual(text, summary["Text"])
                 self.assertEqual(line, summary["Line"])
 
-    def test_the_count_is_every_action_left_out_where_go_wraps(self):
-        """No contract reaches Go's wrap: a slice carries a `uint32` count, so
-        a contract has fewer than 2**32 permits. A Python int does not wrap,
-        and the count is every action the line leaves out."""
-        wrapped = [s for s in self.worst_lines() if s[0]["Count"] + s[0]["Hidden"] >= 2**64]
-        self.assertEqual(len(wrapped), 1)
-        summary, text, _ = wrapped[0]
-        self.assertNotEqual(text, summary["Text"])
-        actions = text.split(" grants ", 1)[1].split(" ")[1]
-        items = actions.split(",")
-        shown, left = len(items) - 1, int(items[-1].removeprefix("+"))
-        self.assertEqual(items[:shown], [summary["Word"]] * shown)
-        self.assertEqual(shown + left, summary["Count"] + summary["Hidden"])
-
     def test_action_word(self):
-        """`TestActionWord`, and the tier words in place of its test type."""
-        for action, want in {**self.ACTION_WORDS, **self.TIER_WORDS}.items():
+        """`TestActionWord`, and the role words in place of its test type."""
+        for action, want in {**self.ACTION_WORDS, **self.ROLE_WORDS}.items():
             with self.subTest(action=action):
                 self.assertEqual(auth_module._action_word(action), want or None)
 
-    def test_valid_permit_word(self):
-        """`TestValidPermitWord`, and every tier word."""
-        cases = {**self.VALID_PERMIT_WORDS, **{w: True for w in self.TIER_WORDS.values()}}
+    def test_valid_clause_word(self):
+        """`TestValidClauseWord`, and every role word."""
+        cases = {**self.VALID_CLAUSE_WORDS, **{w: True for w in self.ROLE_WORDS.values()}}
         for word, want in cases.items():
             with self.subTest(word=word):
-                self.assertEqual(auth_module._valid_permit_word(word), want)
+                self.assertEqual(auth_module._valid_clause_word(word), want)
+
+    def test_the_role_words_are_the_role_types_own(self):
+        """The table names the three roles `astral.api.user` declares, and
+        the longest word fits `MaxClauseWordLen`."""
+        self.assertEqual(auth_module._CLAUSE_WORDS, self.ROLE_WORDS)
+        self.assertEqual(
+            set(self.ROLE_WORDS),
+            {cls.ASTRAL_TYPE for cls in (SwarmMemberRole, SwarmTrustedMemberRole, SwarmManagerRole)},
+        )
+        self.assertEqual(max(len(w) for w in self.ROLE_WORDS.values()), 16)
 
     def test_request_id_changes_the_commitment_and_not_the_text(self):
         """`TestContractSignableText_BindsRequestID`: the text leaves
@@ -1177,8 +1203,9 @@ class ContractTextGoVectorTest(unittest.TestCase):
         self.assertNotEqual(contract.signable_hash(), digest)
 
     def test_the_tables_are_astral_go_s_own(self):
-        """`ACTIONS_AND_DEPTH`, `ACTION_WORDS` and `VALID_PERMIT_WORDS` are
-        strings of `api/auth/contract_text_test.go` at `951d5dbd`."""
+        """`ACTIONS_AND_DEPTH`, `ACTION_WORDS` and `VALID_CLAUSE_WORDS` are
+        strings of `api/auth/contract_text_test.go` at `7d6b9d6c`, and
+        `MEMBERSHIP_TEXT` of `api/user/swarm_state_test.go` there."""
         source = self.go_source("api/auth/contract_text_test.go")
         for name, want in self.ACTIONS_AND_DEPTH.items():
             with self.subTest(case=name):
@@ -1190,66 +1217,124 @@ class ContractTextGoVectorTest(unittest.TestCase):
         for action, want in self.ACTION_WORDS.items():
             with self.subTest(action=action):
                 self.assertRegex(source, rf'\n\t\t"{re.escape(action)}":\s+"{re.escape(want)}",\n')
-        for word, want in self.VALID_PERMIT_WORDS.items():
+        for word, want in self.VALID_CLAUSE_WORDS.items():
             with self.subTest(word=word):
                 self.assertRegex(source, rf'\n\t\t"{re.escape(word)}":\s+{str(want).lower()},\n')
+        membership = self.go_source("api/user/swarm_state_test.go")
+        for want in self.MEMBERSHIP_TEXT.values():
+            with self.subTest(text=want):
+                self.assertIn(f'" {want} until "', membership)
 
     def test_the_cited_lines_land(self):
-        """The citations of `Contract.signable_text` and of the tier words,
-        read at `951d5dbd`."""
+        """The citations of the clause model, `Contract.signable_text` and the
+        role words, read at `7d6b9d6c`."""
         for path, number, fragment in (
-            ("api/auth/contract.go", 100, "// MaxContractTextLen is the longest SignableText"),
-            ("api/auth/contract.go", 103, "const MaxContractTextLen = 240 - 23"),
-            ("api/auth/contract.go", 108, "<issuer> grants <subject> <actions> depth <d> until"),
-            ("api/auth/contract.go", 125, "func (c *Contract) SignableText() string"),
-            ("api/auth/contract.go", 137, "// MaxPermitWordLen is the longest PermitWord"),
-            ("api/auth/contract.go", 139, 'why 17 and not len("privileged")'),
-            ("api/auth/contract.go", 142, "const MaxPermitWordLen = 17"),
-            ("api/auth/contract.go", 153, "func actionWord(action string) (string, bool)"),
-            ("api/auth/contract.go", 236, "func actionList(s permitSummary, budget int) string"),
-            ("api/auth/contract.go", 274, "}"),
-            ("api/user/membership.go", 28, "{ return string(TierMember) }"),
-            ("api/user/membership.go", 29, "{ return string(TierTrusted) }"),
-            ("api/user/membership.go", 30, "{ return string(TierPrivileged) }"),
-            ("api/user/swarm_enums.go", 21, 'TierMember     Tier = "member"'),
-            ("api/user/swarm_enums.go", 22, 'TierTrusted    Tier = "trusted"'),
-            ("api/user/swarm_enums.go", 23, 'TierPrivileged Tier = "privileged"'),
+            ("api/auth/contract.go", 15, "type Contract struct {"),
+            ("api/auth/contract.go", 18, "Clauses []*Clause"),
+            ("api/auth/contract.go", 38, "}"),
+            ("api/auth/contract.go", 40, "type Clause struct {"),
+            ("api/auth/contract.go", 41, "Type        astral.String8"),
+            ("api/auth/contract.go", 44, "}"),
+            ("api/auth/contract.go", 57, "func (p *Clause) Allows(a Authorizable) bool {"),
+            ("api/auth/contract.go", 64, "return NoConstraints(p.Constraints)"),
+            ("api/auth/contract.go", 65, "}"),
+            ("api/auth/contract.go", 96, "// MaxContractTextLen is the longest SignableText"),
+            ("api/auth/contract.go", 99, "const MaxContractTextLen = 240 - 23"),
+            ("api/auth/contract.go", 104, "<issuer> grants <subject> <actions> depth <d> until"),
+            ("api/auth/contract.go", 116, "func (c *Contract) SignableText() string"),
+            ("api/auth/contract.go", 128, "// MaxClauseWordLen is the longest ClauseWord"),
+            ("api/auth/contract.go", 130, "why 17"),
+            ("api/auth/contract.go", 133, "const MaxClauseWordLen = 17"),
+            ("api/auth/contract.go", 144, "func actionWord(action string) (string, bool)"),
+            ("api/auth/contract.go", 227, "func actionList(s clauseSummary, budget int) string"),
+            ("api/auth/contract.go", 265, "}"),
+            ("api/user/roles.go", 18, 'ClauseWord() string { return "manage_swarm" }'),
+            ("api/user/roles.go", 35, 'ClauseWord() string { return "manage_user_data" }'),
+            ("api/user/roles.go", 54, 'ClauseWord() string { return "member" }'),
         ):
             with self.subTest(citation=f"{path}:{number}"):
                 line = self.go_source(path).splitlines()[number - 1]
                 self.assertIn(fragment, line)
 
+    def test_every_cited_line_of_the_clause_model_is_checked_here(self):
+        """`api/auth/contract.go` and `api/user/roles.go` are cited in
+        `astral.api.auth` at `7d6b9d6c` alone, so each number there is a row
+        of `test_the_cited_lines_land`."""
+        prose = pathlib.Path(auth_module.__file__).read_text(encoding="utf-8")
+        cited = set()
+        for path, numbers in re.findall(
+            r"`(api/auth/contract\.go|api/user/roles\.go):([\d,-]+)`", prose
+        ):
+            for part in numbers.split(","):
+                bounds = [int(n) for n in part.split("-")]
+                cited.update((path, n) for n in bounds)
+        checked = {
+            (path, number)
+            for path, number in (
+                ("api/auth/contract.go", 15), ("api/auth/contract.go", 38),
+                ("api/auth/contract.go", 40), ("api/auth/contract.go", 44),
+                ("api/auth/contract.go", 57), ("api/auth/contract.go", 65),
+                ("api/auth/contract.go", 96), ("api/auth/contract.go", 99),
+                ("api/auth/contract.go", 128), ("api/auth/contract.go", 133),
+                ("api/auth/contract.go", 265),
+                ("api/user/roles.go", 18), ("api/user/roles.go", 35),
+                ("api/user/roles.go", 54),
+            )
+        }
+        self.assertTrue(cited)
+        self.assertEqual(cited - checked, set())
+
 
 class DivergenceTest(unittest.TestCase):
-    """Two places where this SDK and the node do not agree, both recorded.
+    """Places where this SDK and astral-go do not agree, each recorded.
 
-    Neither is in a path any shipped op takes today -- no channel format but
-    binary is implemented -- and neither is fixable inside this module. They are
-    pinned so that a change to either is deliberate.
+    None is in a path any shipped op takes today -- no channel format but
+    binary is implemented -- and none is fixable inside this module. They are
+    pinned so that a change to any is deliberate.
     """
 
-    def test_an_empty_permit_list_marshals_to_null_where_the_node_sends_an_array(self):
+    def test_an_empty_clause_list_marshals_to_null_where_astral_go_sends_an_array(self):
         """`astral-go/astral/slice_value.go:119` allocates a non-nil array so an
-        empty slice marshals to `[]`, and the node's zero contract carries
-        `"Permits":[]`. The SDK's JSON codec maps an empty container to `null`,
+        empty slice marshals to `[]`, and astral-go's zero contract carries
+        `"Clauses":[]`. The SDK's JSON codec maps an empty container to `null`,
         which astral-go reads back as a nil slice, so the divergence is in the
         emission and not in the round trip."""
-        self.assertIn('"Permits":[]', NODE_ZERO_JSON["mod.auth.contract"])
-        self.assertIn('"Permits":[]', GO_CONTRACT_ZERO_JSON)
-        self.assertIsNone(jsoncodec.marshal(Contract())["Permits"])
+        self.assertEqual(GO_TYPE["mod.auth.contract"]["ZeroJSON"]["Clauses"], [])
+        self.assertIsNone(jsoncodec.marshal(Contract())["Clauses"])
         self.assertEqual(
-            jsoncodec.unmarshal("mod.auth.contract", {"Permits": []}).permits, []
+            jsoncodec.unmarshal("mod.auth.contract", {"Clauses": []}).clauses, []
         )
 
-    def test_the_node_s_zero_contract_json_is_out_of_int64_nanosecond_range(self):
+    def test_astral_go_s_zero_contract_json_is_out_of_int64_nanosecond_range(self):
         """`"ExpiresAt":"0001-01-01T00:00:00Z"` is Go's zero `time.Time`, which
         is -6.2e19 nanoseconds and does not fit the int64 the binary wire
         carries. The SDK refuses it rather than truncating. The same value in
         binary arrives as `a1b203eb3d1a0000` and decodes, because that is the
         wrapped int64 Go actually wrote."""
         with self.assertRaises(RangeError):
-            jsoncodec.unmarshal("mod.auth.contract", json.loads(GO_CONTRACT_ZERO_JSON))
-        Contract.read_payload(object_reader(bytes.fromhex(GO_CONTRACT_ZERO_BINARY)))
+            jsoncodec.unmarshal("mod.auth.contract", GO_TYPE["mod.auth.contract"]["ZeroJSON"])
+        Contract.read_payload(object_reader(bytes.fromhex(zero_binary("mod.auth.contract"))))
+
+    def test_the_action_a_role_carries_is_flat_in_astral_go_s_json(self):
+        """`RoleCheck.MarshalJSON` goes through astral-go's walker. At
+        `7d6b9d6c` it keyed the action's embedded `Check` by its type name,
+        which `encoding/json` does not and the reader of an interface field
+        could not read back; astral-go `95921c24` (pull request #243) flattens
+        an embedded struct without a JSON codec of its own, so the action's
+        `Nonce` and `ActorID` sit beside `EntryID` and this SDK's flat form is
+        astral-go's. The binary is the same (`RoleCheckBaseTest`)."""
+        vector = GO_TYPES["RoleFor"]
+        theirs = vector["JSON"]["AuthorizesFor"]["Object"]
+        role = decode(bytes.fromhex(vector["Encoded"]))
+        mine = jsoncodec.marshal(role)["AuthorizesFor"]["Object"]
+        self.assertEqual(sorted(theirs), ["ActorID", "EntryID", "Nonce"])
+        self.assertEqual(mine, theirs)
+
+    def test_a_role_json_from_astral_go_decodes_with_its_action(self):
+        """The reading half of #243: the flat action carries its `Nonce`."""
+        vector = GO_TYPES["RoleFor"]
+        role = jsoncodec.unmarshal("mod.user.swarm_member_role", vector["JSON"])
+        self.assertEqual(role, decode(bytes.fromhex(vector["Encoded"])))
 
 
 # --- Tier B: the four ops, against the mock ------------------------------
@@ -1376,7 +1461,7 @@ class AuthorizerOpTest(AuthCase):
             api = await self.auth(mock)
             self.assertIsNone(
                 await api.set_authorizer(
-                    "mod.auth.see_objects_action",
+                    "mod.objects.read_object_action",
                     "https://authority.example/decide",
                     actor=OTHER,
                     timeout="30s",
@@ -1388,7 +1473,7 @@ class AuthorizerOpTest(AuthCase):
             (
                 OP_SET_AUTHORIZER,
                 {
-                    "action": "mod.auth.see_objects_action",
+                    "action": "mod.objects.read_object_action",
                     "endpoint": "https://authority.example/decide",
                     "actor": OTHER.text(),
                     "timeout": "30s",
@@ -1402,11 +1487,11 @@ class AuthorizerOpTest(AuthCase):
         mock = MockApphost(routes={OP_SET_AUTHORIZER: Accept(objects=[ACK_FRAME])})
         async with mock:
             api = await self.auth(mock)
-            await api.set_authorizer("mod.auth.see_objects_action", "astral://localnode:x")
+            await api.set_authorizer("mod.objects.read_object_action", "astral://localnode:x")
         self.assertEqual(
             parse(self.sent(mock))[1],
             {
-                "action": "mod.auth.see_objects_action",
+                "action": "mod.objects.read_object_action",
                 "endpoint": "astral://localnode:x",
             },
         )
@@ -1419,9 +1504,9 @@ class AuthorizerOpTest(AuthCase):
             with self.assertRaises(BadArgument):
                 await api.set_authorizer("", "astral://localnode:x")
             with self.assertRaises(BadArgument):
-                await api.set_authorizer("mod.auth.see_objects_action", "")
+                await api.set_authorizer("mod.objects.read_object_action", "")
             with self.assertRaises(BadArgument):
-                await api.remove_authorizer("mod.auth.see_objects_action", actor="")
+                await api.remove_authorizer("mod.objects.read_object_action", actor="")
         self.assertEqual(mock.queries, [])
 
     @bounded()
@@ -1431,12 +1516,12 @@ class AuthorizerOpTest(AuthCase):
         )
         async with mock:
             api = await self.auth(mock)
-            await api.remove_authorizer("mod.auth.see_objects_action", actor="somebody")
+            await api.remove_authorizer("mod.objects.read_object_action", actor="somebody")
         self.assertEqual(
             parse(self.sent(mock)),
             (
                 OP_REMOVE_AUTHORIZER,
-                {"action": "mod.auth.see_objects_action", "actor": "somebody"},
+                {"action": "mod.objects.read_object_action", "actor": "somebody"},
             ),
         )
 
@@ -1453,13 +1538,13 @@ class AuthorizerOpTest(AuthCase):
             api = await self.auth(mock)
             with self.assertRaises(RemoteError):
                 await api.set_authorizer(
-                    "mod.auth.see_objects_action", "astral://x:y", actor="x"
+                    "mod.objects.read_object_action", "astral://x:y", actor="x"
                 )
 
     @bounded()
     async def test_list_reads_assignments_to_the_eos(self):
         listed = AuthorizerAssignment(
-            action="mod.auth.see_objects_action",
+            action="mod.objects.read_object_action",
             actor=OTHER,
             endpoint="https://authority.example/decide",
             token_env="AUTHORITY_TOKEN",
@@ -1488,7 +1573,7 @@ class AuthPlumbingTest(AuthCase):
         async with mock:
             api = await self.auth(mock)
             await api.remove_authorizer(
-                "mod.auth.see_objects_action", caller=FURRY_BOLT, target=OTHER
+                "mod.objects.read_object_action", caller=FURRY_BOLT, target=OTHER
             )
         query = mock.queries[0]
         self.assertEqual(query.caller, FURRY_BOLT)
@@ -1499,7 +1584,7 @@ class AuthPlumbingTest(AuthCase):
         async with MockApphost() as mock:
             api = await self.auth(mock)
             with self.assertRaises(RouteNotFound):
-                await api.remove_authorizer("mod.auth.see_objects_action")
+                await api.remove_authorizer("mod.objects.read_object_action")
 
     @bounded()
     async def test_a_rejected_query_surfaces_as_query_rejected(self):
@@ -1510,7 +1595,7 @@ class AuthPlumbingTest(AuthCase):
         async with mock:
             api = await self.auth(mock)
             with self.assertRaises(QueryRejected):
-                await api.remove_authorizer("mod.auth.see_objects_action")
+                await api.remove_authorizer("mod.objects.read_object_action")
 
     @bounded()
     async def test_every_op_closes_its_stream(self):
@@ -1529,8 +1614,8 @@ class AuthPlumbingTest(AuthCase):
         async with mock:
             api = await self.auth(mock)
             await api.list_authorizers()
-            await api.remove_authorizer("mod.auth.see_objects_action")
-            await api.set_authorizer("mod.auth.see_objects_action", "astral://localnode:x")
+            await api.remove_authorizer("mod.objects.read_object_action")
+            await api.set_authorizer("mod.objects.read_object_action", "astral://localnode:x")
             await api.sign_contract(a_contract())
             self.assertEqual(api.client.live_streams, 0)
 
@@ -1587,7 +1672,7 @@ class LiveAuthTest(live_support.LiveCase):
         this is the whole schema exercised against the node with no state
         touched."""
         async with await self.client() as client:
-            for cls in (Contract, Permit, SignedContract):
+            for cls in (Clause, Contract, SignedContract):
                 with self.subTest(type=cls.ASTRAL_TYPE):
                     value = await client.call_one(
                         f"objects.new?type={cls.ASTRAL_TYPE}", timeout=20.0
@@ -1602,7 +1687,7 @@ class LiveAuthTest(live_support.LiveCase):
     @bounded(30.0)
     async def test_every_declaration_matches_the_node_s_live_blueprint(self):
         async with await self.client() as client:
-            for cls in (Contract, Permit, SignedContract):
+            for cls in (Clause, Contract, SignedContract):
                 with self.subTest(type=cls.ASTRAL_TYPE):
                     theirs = await client.call_one(
                         f"objects.get_blueprint?type={cls.ASTRAL_TYPE}", timeout=20.0
@@ -1610,68 +1695,44 @@ class LiveAuthTest(live_support.LiveCase):
                     self.assertEqual(theirs, blueprint.of(cls))
 
     @bounded(30.0)
-    async def test_mod_auth_action_is_a_type_on_the_node(self):
-        """The base struct is registered. astral-go `5b1d282` gave `auth.Action`
-        an `ObjectType` and an `astral.MustAdd`; at `6ea26c7` it had neither and
-        `objects.new` answered `nil` for the name. Nine bytes: a nonce and one
-        nil pointer."""
+    async def test_the_check_base_and_the_sudo_action_are_types_on_the_node(self):
+        """astral-go `7d6b9d6c` registers `mod.auth.check` and
+        `mod.shell.sudo_action`, and astrald `0254e00c` requires it, so the
+        node answers each with astral-go's zero value: nine bytes, a nonce and
+        one nil pointer, and ten, the embedded `Check` flattened and `AsID`'s
+        nil flag."""
         async with await self.client() as client:
-            async with client.stream(
-                "objects.new?type=mod.auth.action", allow_unparsed=True, timeout=20.0
-            ) as stream:
-                objects = [obj async for obj in stream.raw_objects()]
-        self.assertEqual(len(objects), 1)
-        self.assertEqual(objects[0].ASTRAL_TYPE, "mod.auth.action")
-        self.assertEqual(
-            objects[0].payload.hex(), NODE_ACTION_BINARY["mod.auth.action"]
-        )
-
-    @bounded(30.0)
-    async def test_mod_auth_sudo_action_is_a_type_on_the_node(self):
-        """astral-go's `api/auth` declares and registers it from `5923624`,
-        and the pins carry that commit, so the node answers with astral-go's
-        type. Ten bytes: a nonce and two nil flags, the embedded `auth.Action`
-        flattened."""
-        async with await self.client() as client:
-            async with client.stream(
-                "objects.new?type=mod.auth.sudo_action", allow_unparsed=True, timeout=20.0
-            ) as stream:
-                objects = [obj async for obj in stream.raw_objects()]
-        self.assertEqual(len(objects), 1)
-        self.assertEqual(objects[0].ASTRAL_TYPE, "mod.auth.sudo_action")
-        self.assertEqual(
-            objects[0].payload.hex(), NODE_ACTION_BINARY["mod.auth.sudo_action"]
-        )
+            for name in ("mod.auth.check", "mod.shell.sudo_action"):
+                with self.subTest(type=name):
+                    async with client.stream(
+                        f"objects.new?type={name}", allow_unparsed=True, timeout=20.0
+                    ) as stream:
+                        objects = [obj async for obj in stream.raw_objects()]
+                    self.assertEqual(len(objects), 1)
+                    self.assertEqual(objects[0].ASTRAL_TYPE, name)
+                    self.assertEqual(objects[0].payload.hex(), zero_binary(name))
 
     @bounded(30.0)
     async def test_every_action_type_has_a_blueprint_on_the_node(self):
-        """Each action type is describable, and its embedded `auth.Action` is a
-        reference rather than a flattened anonymous struct.
-
-        This reverses what the tree asserted before. astral-go `6ea26c7` gave
-        `auth.Action` neither an `ObjectType` nor a registration, the derivation
-        stopped at the embedded value, and every action type was refused with
-        `type auth.Action does not implement Object and is not a supported
-        container`. `5b1d282` added both, and `specFromType` probes
-        `tryObjectType` ahead of its container dispatch, so the embedded field
-        now yields a `RefSpec` naming `mod.auth.action`. astrald `6974d9e7`
-        requires `1ec701ca`, the SDK's own astral-go pin, which is past
-        `5b1d282`.
-        """
+        """Each action and role type is describable, and its embedded base is a
+        reference rather than a flattened anonymous struct: `specFromType`
+        probes `tryObjectType` ahead of its container dispatch, so the embedded
+        field yields a `RefSpec` naming `mod.auth.check` or
+        `mod.auth.role_check`, as astral-go `7d6b9d6c`'s `BlueprintOf` writes
+        it (`vectors/auth_types.json`)."""
         async with await self.client() as client:
             for name in (
-                "mod.auth.sudo_action",
-                "mod.objects.create_object_action",
-                "mod.user.admin_swarm_action",
+                "mod.shell.sudo_action",
+                "mod.objects.read_object_action",
+                "mod.user.see_swarm_action",
+                "mod.user.swarm_member_role",
             ):
                 with self.subTest(type=name):
                     theirs = await client.call_one(
                         f"objects.get_blueprint?type={name}", timeout=20.0
                     )
-                    self.assertEqual(theirs.type, name)
-                    embedded = theirs.fields[0]
-                    self.assertEqual(embedded.name, "Action")
-                    self.assertEqual(embedded.spec, NODE_ACTION_EMBEDDED_SPEC)
+                    self.assertEqual(theirs, go_blueprint(name))
+                    self.assertIn(theirs.fields[0].spec, EMBEDDED_SPECS)
 
     @bounded(30.0)
     async def test_sign_contract_accepts_and_says_nothing_until_it_is_given_one(self):
@@ -1744,22 +1805,25 @@ class ReaderSourceTest(unittest.TestCase):
         self.assertNotIn("ch.Switch", src)
         self.assertNotIn("BreakOnEOS", src)
 
-    def test_the_active_contract_query_and_the_withdrawal_land(self):
-        """The module docstring's validity-window paragraph, read at the pin."""
+    def test_the_active_contract_query_lands(self):
+        """The module docstring's validity-window paragraph: the pin's query
+        with `withdrawn_at`, and astrald `0254e00c`'s without it."""
         lines = self.source(reference.ASTRALD, "mod/auth/src/db.go").splitlines()
         for number, fragment in (
             (16, "func (db *DB) findActiveContracts("),
             (19, 'Where("starts_at <= ?", now)'),
             (20, 'Where("expires_at > ?", now)'),
             (21, 'Where("withdrawn_at IS NULL")'),
-            (67, "withdrawContracts marks every unexpired, unwithdrawn contract"),
-            (82, 'Update("withdrawn_at", now)'),
-            (84, "}"),
         ):
             with self.subTest(line=number):
                 self.assertIn(fragment, lines[number - 1])
-        withdraw = self.source(reference.ASTRALD, "mod/apphost/src/op_withdraw_relay.go")
-        self.assertIn("mod.Auth.WithdrawContracts(identity, &nodes.RelayForAction{})", withdraw)
+        try:
+            tip = reference.read(reference.ASTRALD, "mod/auth/src/db.go", ASTRALD_REV)
+        except reference.Unavailable as exc:  # pragma: no cover -- may be absent
+            self.skipTest(str(exc))
+        query = tip.split("func (db *DB) findActiveContracts(")[1].split("\n}\n")[0]
+        self.assertIn('Where("expires_at > ?", now)', query)
+        self.assertNotIn("withdrawn_at", tip)
 
     def test_batch_mirrors_an_explicit_terminator_and_not_an_eof(self):
         """The half the module's `eos` claim rests on: a stream the caller ends

@@ -190,12 +190,13 @@ class R3EmbeddedStructJSON(unittest.TestCase):
         '{"Type":"mod.auth.signed_contract","Object":'
         '{"Contract":null,"IssuerSig":null,"SubjectSig":null}}'
     )
-    # `objects.new?type=mod.auth.contract&out=json`, for the keys a flattened
+    # astral-go `7d6b9d6c`'s `json.Marshal` of the zero `mod.auth.contract`
+    # (`vectors/auth_types.json`), in an envelope, for the keys a flattened
     # embed would have put in the object above.
     CONTRACT_JSON = (
         '{"Type":"mod.auth.contract","Object":'
-        '{"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,"Permits":[],'
-        '"Subject":null}}'
+        '{"Clauses":[],"ExpiresAt":"0001-01-01T00:00:00Z","Issuer":null,'
+        '"RequestID":null,"Subject":null}}'
     )
 
     def test_the_embed_appears_under_its_type_name(self):
@@ -205,10 +206,12 @@ class R3EmbeddedStructJSON(unittest.TestCase):
 
     def test_the_embedded_fields_are_absent_from_the_outer_object(self):
         """The refutation, not merely the confirmation: if Go flattened, the
-        contract's own four keys would be here."""
+        contract's own five keys would be here."""
         outer = json.loads(self.SIGNED_CONTRACT_JSON)["Object"]
         inner = json.loads(self.CONTRACT_JSON)["Object"]
-        self.assertEqual(set(inner), {"ExpiresAt", "Issuer", "Permits", "Subject"})
+        self.assertEqual(
+            set(inner), {"Clauses", "ExpiresAt", "Issuer", "RequestID", "Subject"}
+        )
         self.assertEqual(set(outer) & set(inner), set())
 
     def test_the_pointer_embed_is_one_nil_byte_in_binary(self):
