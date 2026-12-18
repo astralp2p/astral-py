@@ -415,7 +415,10 @@ class Info:
 
     @property
     def user_id(self) -> Identity | None:
-        """The user this node belongs to: the active contract's issuer."""
+        """The active contract's issuer: the User, or the manager node that
+        issued this node's membership when a manager carried its join
+        (astrald #823). `user.info` sends no identity of the swarm User; only
+        `user_alias` names it."""
         if self.contract is None or self.contract.contract is None:
             return None
         return self.contract.contract.issuer
