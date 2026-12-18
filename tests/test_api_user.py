@@ -1808,39 +1808,54 @@ class JoinOpTest(UserCase):
         self.assertEqual(self.params(), (OP_JOIN, {"node": FURRY_BOLT.text()}))
 
     @bounded()
-    async def test_no_tier_is_sent_when_none_is_asked_for(self):
+    async def test_no_powers_are_sent_when_none_are_asked_for(self):
         frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
-        api = await self.serving({OP_JOIN: Accept(objects=[frame])})
-        await api.join(FURRY_BOLT)
-        self.assertNotIn("tier", self.params()[1])
+        for powers in (None, "", []):
+            with self.subTest(powers=powers):
+                api = await self.serving({OP_JOIN: Accept(objects=[frame])})
+                await api.join(FURRY_BOLT, powers=powers)
+                self.assertEqual(self.params(), (OP_JOIN, {"node": FURRY_BOLT.text()}))
 
     @bounded()
-    async def test_join_sends_tier(self):
-        """`tier` is the op's `string8` argument beside `node`, sorted by key."""
+    async def test_join_sends_powers(self):
+        """`powers` is the op's `string8` argument beside `node`, sorted by
+        key: a str as given, a sequence comma joined in its order."""
         frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
-        api = await self.serving({OP_JOIN: Accept(objects=[frame])})
-        signed = await api.join(FURRY_BOLT_ALIAS, tier="privileged")
-        self.assertEqual(self.sent(), f"{OP_JOIN}?node={FURRY_BOLT_ALIAS}&tier=privileged")
-        self.assertEqual(signed, a_signed_contract())
+        for powers, sent in (
+            ("manage_user_data", "manage_user_data"),
+            (["manage_swarm", "manage_user_data"], "manage_swarm%2Cmanage_user_data"),
+        ):
+            with self.subTest(powers=powers):
+                api = await self.serving({OP_JOIN: Accept(objects=[frame])})
+                signed = await api.join(FURRY_BOLT_ALIAS, powers=powers)
+                self.assertEqual(self.sent(), f"{OP_JOIN}?node={FURRY_BOLT_ALIAS}&powers={sent}")
+                self.assertEqual(signed, a_signed_contract())
 
     @bounded()
-    async def test_the_tier_is_keyword_only_and_a_string(self):
+    async def test_the_powers_are_keyword_only_and_strings(self):
+        """A removed `tier` falls through to the query keywords, which refuse
+        it, so a caller learns of the change before a query leaves."""
         api = await self.serving({OP_JOIN: Accept()})
         with self.assertRaises(TypeError):
-            await api.join("somebody", "trusted")  # type: ignore[misc]
-        with self.assertRaises(astral.errors.SchemaError):
-            await api.join("somebody", tier=3)  # type: ignore[arg-type]
+            await api.join("somebody", "manage_swarm")  # type: ignore[misc]
+        for powers in (3, b"manage_swarm", ["manage_swarm", 3]):
+            with self.subTest(powers=powers):
+                with self.assertRaises(BadArgumentType):
+                    await api.join("somebody", powers=powers)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            await api.join("somebody", tier="trusted")  # type: ignore[call-arg]
         self.assertEqual(self.mock.queries, [])
 
     @bounded()
-    async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
-        """The tiers are the node's: a misspelling travels and is answered."""
-        text = "invalid tier: want member, trusted or privileged"
+    async def test_an_invalid_power_is_the_node_s_to_refuse(self):
+        """The powers are the node's: a misspelling travels and is answered
+        with astral-go's `ParsePowers` text."""
+        text = '"admin" is not a power'
         api = await self.serving({OP_JOIN: Accept(objects=[frame_error(text)])})
         with self.assertRaises(RemoteError) as caught:
-            await api.join("somebody", tier="admin")
+            await api.join("somebody", powers="admin")
         self.assertEqual(caught.exception.message, text)
-        self.assertEqual(self.params()[1]["tier"], "admin")
+        self.assertEqual(self.params()[1]["powers"], "admin")
 
     @bounded()
     async def test_an_empty_name_never_reaches_the_node(self):
@@ -1917,17 +1932,17 @@ class AdoptOpTest(UserCase):
     `mod.auth.signed_contract`, the node brought in as `node=`."""
 
     @bounded()
-    async def test_adopt_sends_node_and_tier(self):
-        """`tier` is the `string8` argument beside `node`, sorted by key."""
-        query = f"{OP_ADOPT}?node={FURRY_BOLT_ALIAS}&tier=trusted"
+    async def test_adopt_sends_node_and_powers(self):
+        """`powers` is the `string8` argument beside `node`, sorted by key."""
+        query = f"{OP_ADOPT}?node={FURRY_BOLT_ALIAS}&powers=manage_user_data"
         frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
         api = await self.serving({query: Accept(objects=[frame])})
-        signed = await api.adopt(FURRY_BOLT_ALIAS, tier="trusted")
+        signed = await api.adopt(FURRY_BOLT_ALIAS, powers=["manage_user_data"])
         self.assertEqual(self.sent(), query)
         self.assertEqual(signed, a_signed_contract())
 
     @bounded()
-    async def test_an_identity_travels_as_its_hex_and_no_tier_unasked(self):
+    async def test_an_identity_travels_as_its_hex_and_no_powers_unasked(self):
         frame = (SignedContract.ASTRAL_TYPE, payload_bytes(a_signed_contract()))
         api = await self.serving({OP_ADOPT: Accept(objects=[frame])})
         await api.adopt(FURRY_BOLT)
@@ -1946,13 +1961,13 @@ class AdoptOpTest(UserCase):
                 self.assertEqual(caught.exception.message, message)
 
     @bounded()
-    async def test_an_invalid_tier_is_the_node_s_to_refuse(self):
-        text = "invalid tier: want member, trusted or privileged"
+    async def test_an_invalid_power_is_the_node_s_to_refuse(self):
+        text = 'power "manage_swarm" named twice'
         api = await self.serving({OP_ADOPT: Accept(objects=[frame_error(text)])})
         with self.assertRaises(RemoteError) as caught:
-            await api.adopt("somebody", tier="admin")
+            await api.adopt("somebody", powers="manage_swarm,manage_swarm")
         self.assertEqual(caught.exception.message, text)
-        self.assertEqual(self.params()[1]["tier"], "admin")
+        self.assertEqual(self.params()[1]["powers"], "manage_swarm,manage_swarm")
 
     @bounded()
     async def test_a_bad_argument_never_reaches_the_node(self):
@@ -1960,9 +1975,11 @@ class AdoptOpTest(UserCase):
         with self.assertRaises(BadArgument):
             await api.adopt("")
         with self.assertRaises(TypeError):
-            await api.adopt("somebody", "trusted")  # type: ignore[misc]
-        with self.assertRaises(astral.errors.SchemaError):
-            await api.adopt("somebody", tier=3)  # type: ignore[arg-type]
+            await api.adopt("somebody", "manage_swarm")  # type: ignore[misc]
+        with self.assertRaises(BadArgumentType):
+            await api.adopt("somebody", powers=3)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            await api.adopt("somebody", tier="trusted")  # type: ignore[call-arg]
         self.assertEqual(self.mock.queries, [])
 
 
@@ -2281,63 +2298,55 @@ class CitationTest(unittest.TestCase):
         }
         self.assertEqual(cited - checked, set())
 
-    TIP_REV = "411e9fce"
-    """astrald's SwarmState chain tip (pull request #774): where `user.join` takes
-    its `tier`. The pin predates it."""
+    AUTH_REV = "0254e00c"
+    """astrald master at the merge of pull request #835: where `user.join` and
+    `user.adopt` take `powers`, and the revision `User.adopt` and
+    `User.introduce` are read at."""
 
-    TIER_REV = "da2d816a"
-    """The astrald revision that renames the top tier `privileged`: where the
-    tier refusal reads as this SDK names it."""
+    AUTH_GO_ERRORS_REV = "7d6b9d6c"
+    """The astral-go revision astrald `AUTH_REV` requires."""
 
-    def test_the_tier_is_an_argument_astrald_declares(self):
-        """`User.join` sends `tier` because the op's argument struct at the
-        chain's tip declares it, and the node's refusal text is `TIER_REV`'s."""
+    def test_the_powers_are_an_argument_astrald_declares(self):
+        """`User.join` and `User.adopt` send `powers` because the ops' argument
+        structs declare it and no `tier`, and both parse it with astral-go's
+        `ParsePowers`, whose refusal texts the docstrings name."""
         try:
-            op = reference.read(reference.ASTRALD, "mod/user/src/op_join.go", self.TIP_REV)
-            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.TIER_REV)
+            join = reference.read(reference.ASTRALD, "mod/user/src/op_join.go", self.AUTH_REV)
+            adopt = reference.read(reference.ASTRALD, "mod/user/src/op_adopt.go", self.AUTH_REV)
+            management = reference.read(
+                reference.ASTRAL_GO, "api/user/management.go", self.AUTH_GO_ERRORS_REV
+            )
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
-        found = re.search(r"type opJoinArgs struct \{(.*?)\n\}", op, re.S)
-        self.assertIsNotNone(found)
-        self.assertIn("Tier string", re.sub(r"[ \t]+", " ", found.group(1)))
-        self.assertIn("invalid tier: want member, trusted or privileged", errors)
-
-    ADOPT_REV = "2a42b5ab"
-    """The astrald revision whose `user.adopt` and `user.introduce` are the
-    SwarmState ops `User.adopt` and `User.introduce` drive. The pin carries
-    earlier ops of those names, with other arguments."""
-
-    ADOPT_GO_REV = "36f6ebef"
-    """The astral-go revision astrald `ADOPT_REV` requires (`go.mod:7` there)."""
+        for source, struct in ((join, "opJoinArgs"), (adopt, "opAdoptArgs")):
+            with self.subTest(op=struct):
+                found = re.search(rf"type {struct} struct \{{(.*?)\n\}}", source, re.S)
+                self.assertIsNotNone(found)
+                body = re.sub(r"[ \t]+", " ", found.group(1))
+                self.assertIn("Node string", body)
+                self.assertIn("Powers string", body)
+                self.assertNotIn("Tier", body)
+                self.assertIn("ParsePowers(args.Powers)", source)
+        self.assertIn('fmt.Errorf("%q is not a power", w)', management)
+        self.assertIn('fmt.Errorf("power %q named twice", w)', management)
 
     def test_adopt_and_introduce_arguments_astrald_declares(self):
-        """`User.adopt` sends `node` and `tier`, and `User.introduce` sends
-        `identity`, because the ops' argument structs declare those fields, and
-        the refusal texts this module names for the two ops are the ones
-        astrald and astral-go declare."""
+        """`User.introduce` sends `identity` because the op's argument struct
+        declares it, and the refusal texts this module names for the two ops
+        are the ones astrald and astral-go declare at `AUTH_REV`."""
         try:
-            adopt = reference.read(
-                reference.ASTRALD, "mod/user/src/op_adopt.go", self.ADOPT_REV
-            )
             introduce = reference.read(
-                reference.ASTRALD, "mod/user/src/op_introduce.go", self.ADOPT_REV
+                reference.ASTRALD, "mod/user/src/op_introduce.go", self.AUTH_REV
             )
-            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.ADOPT_REV)
+            errors = reference.read(reference.ASTRALD, "mod/user/errors.go", self.AUTH_REV)
             go_errors = reference.read(
-                reference.ASTRAL_GO, "api/user/errors.go", self.ADOPT_GO_REV
+                reference.ASTRAL_GO, "api/user/errors.go", self.AUTH_GO_ERRORS_REV
             )
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
-
-        def fields(source: str, struct: str) -> str:
-            found = re.search(rf"type {struct} struct \{{(.*?)\n\}}", source, re.S)
-            self.assertIsNotNone(found, struct)
-            return re.sub(r"[ \t]+", " ", found.group(1))
-
-        adopt_args = fields(adopt, "opAdoptArgs")
-        self.assertIn("Node string", adopt_args)
-        self.assertIn("Tier string", adopt_args)
-        self.assertIn("Identity string", fields(introduce, "opIntroduceArgs"))
+        found = re.search(r"type opIntroduceArgs struct \{(.*?)\n\}", introduce, re.S)
+        self.assertIsNotNone(found)
+        self.assertIn("Identity string", re.sub(r"[ \t]+", " ", found.group(1)))
         self.assertIn(f'errors.New("{user_module.ERR_NODE_ALREADY_MEMBER}")', errors)
         self.assertIn(f'astral.NewError("{user_module.ERR_INTRODUCE_SELF}")', go_errors)
 
