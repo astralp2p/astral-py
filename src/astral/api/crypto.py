@@ -8,8 +8,9 @@ of its own -- and four pure local helpers that need no node at all.
 an app holding the op's channel open is the signer of the keys it names, the
 node sends it signing requests on that channel and the app answers each
 (`mod/crypto/src/op_register_signer.go:21-24`). The op, its six
-`mod.crypto.signer_*`/`sign_*` types and `mod.auth.register_signer_action`
-arrived with astrald's app-signers change, which the pin carries; this SDK does
+`mod.crypto.signer_*`/`sign_*` types and the action the op asks, named
+`mod.crypto.register_signer_action` from astral-go `7d6b9d6c` on, arrived
+with astrald's app-signers change, which the pin carries; this SDK does
 not implement them, and `tests/test_api_crypto.py` names the op as the one
 unimplemented one. A sign op on a key the node holds no private key for signs
 through such a binding when one claims the key for the scheme
@@ -92,9 +93,10 @@ form.
 
 **A caller signs as itself, and the node's own identity cannot sign at all.**
 Every signature passes `AuthorizeSigner`
-(`mod/crypto/src/sign_guard.go` at `6974d9e7`): the key must be the caller's
-own identity, or one the caller holds a `mod.auth.sudo_action` for, and the
-node's own key is refused on the self branch. A session holding a token that
+(`mod/crypto/src/sign_guard.go` at `6974d9e7`, and at `0254e00c`): the key
+must be the caller's own identity, or one the caller holds the sudo action
+for, `mod.shell.sudo_action` at `0254e00c`, and the node's own key is refused
+on the self branch. A session holding a token that
 names the node speaks as the node (`mod/apphost/src/guest.go:153-157`), so it
 is refused whatever it asks for: `cannot sign with the node's key` with no
 `key`, and `cannot sign with another identity's key` naming any other key. A

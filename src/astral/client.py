@@ -956,8 +956,9 @@ class Client:
         zero identity included, because `onRegisterServiceMsg` tests
         `isAuthenticated()` first. The `apphost.register_handler` **op** is not
         on astrald's default `gate.tokenless` list, so apphost denies it to a
-        token-less session before it is routed; with a token, it tests the query's origin
-        and then `mod.auth.serve_apps_action` for `q.Caller()`.
+        token-less session before it is routed; with a token, it tests the query's origin,
+        refuses the node's own identity and then asks
+        `mod.apphost.register_handler_action` for `q.Caller()`.
         `api/apphost.py` carries the citations.
 
         **Returning means registered.** The first registration cycle runs

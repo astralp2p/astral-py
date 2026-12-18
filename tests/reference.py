@@ -38,6 +38,12 @@ reads it at astral-go `951d5dbd`, whose `SignableText` is the line astrald
 `test_api_apphost.RegisterCitationTest` reads it at astral-go main `91d12dae`,
 where the client draws a new nonce once a call receives its token, and moving
 the astral-go pin to that revision ends it.
+The authorization model is the fifth: `test_api_auth`, `test_api_user`,
+`test_api_sys`, `test_api_services` and `test_api_apphost` read the clause
+model, the role words, the manager request and the per-op action census at
+astral-go `7d6b9d6c` and astrald `0254e00c`, master at the merge of astrald
+pull request #835, which renamed every authorization type the pins carry.
+Moving the pins to those revisions ends it.
 `rev` also stays because a claim named in prose
 and never read is prose no test can check, which is how `api/apphost.py` once
 carried a security note that had stopped being true.

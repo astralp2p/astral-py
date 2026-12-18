@@ -10,7 +10,7 @@ is what `nodes.links` answers, and `objects.search` can name one -- so making
 its decodability depend on an opt-in would trade a legible refusal for a
 `BlueprintNotFound` in production. The gate is therefore on the **ops**, not on
 the types: the seven ops refuse to run without `experimental=True`, and all
-eleven types decode always. This is the single divergence from section 10 that
+ten types decode always. This is the single divergence from section 10 that
 this module takes, and it is deliberate.
 
     from astral.api.nodes import Nodes
@@ -106,7 +106,6 @@ from ..object import Ack
 from ..record import record, wire
 from ..spec import AnySpec, Primitive, Ptr, Slice, Spec
 from ..types import Duration, Identity, Nonce
-from .auth import Action
 from .base import ModuleClient
 
 __all__ = [
@@ -129,7 +128,6 @@ __all__ = [
     "OP_RESOLVE_ENDPOINTS",
     "OP_SESSIONS",
     "ObservedEndpointMessage",
-    "RelayForAction",
     "SessionInfo",
     "base62_decode",
     "base62_encode",
@@ -427,19 +425,6 @@ class ObservedEndpointMessage:
     endpoint: Any = wire("Endpoint", AnySpec())
 
 
-@record("mod.nodes.relay_for_action")
-class RelayForAction(Action):
-    """Permission for the actor to relay traffic for another identity.
-
-    An `auth` action: `Nonce` and `ActorID` come first and flatten under their
-    own names, which is what `auth.Action` exists for. astral-go's
-    `ApplyConstraints` accepts only an empty constraint bundle, so a permit
-    granting this action grants it for every identity or for none.
-    """
-
-    for_id: Identity | None = wire("ForID", Ptr("identity"))
-
-
 @record("mod.nodes.link_created_event")
 class LinkCreatedEvent:
     """A link came up. `link_count` is how many the node holds afterwards."""
@@ -645,7 +630,8 @@ class Nodes(ModuleClient):
 
         The node accepts the query first and answers every failure with an
         `error_message`, which surfaces as `RemoteError`: `not permitted` for a
-        caller without `mod.auth.admin_network_action`, `unknown identity` for
+        caller without `mod.nodes.manage_links_action`
+        (`mod/nodes/src/op_new_link.go` at astrald `0254e00c`), `unknown identity` for
         an unresolvable peer, `invalid endpoint` or `unsupported network` for an
         endpoint the exonet parser refuses, and the scheduler's or the link
         task's own error text otherwise (`astrald/mod/nodes/src/op_new_link.go`).
@@ -810,7 +796,6 @@ NODES_TYPES: Final[Sequence[type]] = (
     NewObservedEndpointEvent,
     NodeInfo,
     ObservedEndpointMessage,
-    RelayForAction,
     SessionInfo,
 )
 """Every wire type this module declares, for a private-registry sweep.

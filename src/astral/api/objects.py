@@ -189,23 +189,12 @@ from ..registrar import (
 )
 from ..spec import PRIMITIVE_TYPES, AnySpec, Primitive, Ptr, Slice, Spec, referenced_type
 from ..stream import Stream
-# `Nonce` is imported for its annotation, not for a reference in this file:
-# `CreateObjectAction` inherits `auth.Action`'s
-# `nonce: Nonce`, and the `__init__` a dataclass generates for it resolves its
-# annotations against **this** module's globals. Without the name here,
-# `inspect.signature(CreateObjectAction, eval_str=True)` and
-# `typing.get_type_hints(CreateObjectAction.__init__)` both raise `NameError` --
-# the exact py.typed failure `api/base.py` exists to prevent, and one that
-# `get_type_hints(cls)` does not show, because that walks `__mro__` and uses each
-# base's own globals.
-from ..types import Duration, Identity, Nonce, ObjectID, Size, Time, Zone
-from .auth import Action
+from ..types import Duration, Identity, ObjectID, Size, Time, Zone
 from .base import ModuleClient
 
 __all__ = [
     "CHUNK_SIZE",
     "CommitMsg",
-    "CreateObjectAction",
     "Descriptor",
     "FREE_UNKNOWN",
     "LIST_SEPARATOR",
@@ -703,16 +692,6 @@ class CommitMsg:
 
     Sent by `Writer.commit()` and by nothing else. The node's own blueprint for
     the type declares no fields, verified live.
-    """
-
-
-@record("mod.objects.create_object_action")
-class CreateObjectAction(Action):
-    """The authorization action guarding object creation.
-
-    Carries the `auth.Action` fields and nothing else. astral-go's
-    `ApplyConstraints` returns true unconditionally, so a permit for this action
-    is unconstrained however it was written.
     """
 
 
@@ -1408,8 +1387,9 @@ class Objects(ModuleClient):
         an object larger than memory needs.
 
         Denial is a **query rejection**, not an `error_message`: the op submits a
-        `mod.auth.see_objects_action` and calls `q.Reject()` when it is
-        refused, so a denied read raises `QueryRejected`. astral-go's client
+        `mod.objects.read_object_action` naming the object and the repository,
+        and calls `q.Reject()` when it is refused (`mod/objects/src/op_read.go`
+        at astrald `0254e00c`), so a denied read raises `QueryRejected`. astral-go's client
         hardcodes `zone=dvn`; this one sends what the caller asked for and
         nothing else.
         """
@@ -1606,13 +1586,13 @@ class Objects(ModuleClient):
         never as a wrong schema.
 
         **Every action type is describable**, and until astral-go `5b1d282` none
-        was. That revision gave `auth.Action` an `ObjectType` and registered it;
-        before it, the embedded value stopped the derivation and the refusal read
-        `type auth.Action does not implement Object and is not a supported
-        container`. `mod.objects.create_object_action` was this docstring's
-        refusal example and now answers, carrying its embedded action as a
-        `RefSpec` naming `mod.auth.action`. Verified at `d5bb0bbd`, whose
-        `go.mod` requires `5b1d282`.
+        was. That revision gave the action field base an `ObjectType` and
+        registered it; before it, the embedded value stopped the derivation and
+        the node refused every action type. An action now answers carrying its
+        embedded base as a `RefSpec`, verified at `d5bb0bbd`, whose `go.mod`
+        requires `5b1d282`; at astral-go `7d6b9d6c` the base is `auth.Check`
+        and the `RefSpec` names `mod.auth.check`, and a role's names
+        `mod.auth.role_check` (`tests/vectors/auth_types.json`).
 
         Design bug G-21 said this op does not exist. It does, on the live
         registry; it is missing only from astral-go's method constants.
@@ -2077,7 +2057,6 @@ OBJECTS_TYPES: Final[Sequence[type]] = (
     BlueprintField,
     Blueprint,
     CommitMsg,
-    CreateObjectAction,
     Descriptor,
     Probe,
     QueryTag,
@@ -2096,9 +2075,10 @@ registry that can decode this module's answers. Naming `astral.blueprint` alone
 would not: its `Fields` slot references `astral.blueprint.field`, which
 references the seven carriers through a polymorphic slot.
 
-`mod.objects.commit_msg` and `mod.objects.create_object_action` are declared
-here even though no op answers with one: the first is sent, and the action names
-itself inside a `mod.auth.permit` and inside an authorization bundle.
+`mod.objects.commit_msg` is declared here even though no op answers with one:
+it is sent. The action types the ops here ask, `mod.objects.*_action` at
+astral-go `7d6b9d6c`, are not declared: no op sends one, and a clause names
+one by its type string.
 """
 
 Objects.TYPES = OBJECTS_TYPES

@@ -14,11 +14,12 @@ verified on an isolated astrald built from `1286a469`.
 **A provider binds a fixed set of services for as long as its channel is open.**
 `services.advertise?services=a,b` names the set. The op accepts the query, then
 answers a network origin with `origin not allowed: network`
-(`astrald/mod/services/src/op_advertise.go:29`), asks
-`mod.auth.serve_apps_action` for the caller and answers `not permitted` when it
-is refused (`astrald/mod/services/src/op_advertise.go:35`), and answers a zero
-caller and the node's own identity with `not permitted` too
-(`astrald/mod/services/src/op_advertise.go:43`). A session holding a token that
+(`astrald/mod/services/src/op_advertise.go:29`), and a zero caller and the
+node's own identity with `not permitted`
+(`astrald/mod/services/src/op_advertise.go:43`). At astrald `0254e00c` it then
+asks `mod.services.advertise_service_action` for the caller and each name in
+the list, and answers `not permitted` at the first refusal
+(`mod/services/src/op_advertise.go` `OpAdvertise` there). A session holding a token that
 names the node is the node, so it is refused: verified on an isolated astrald
 built from `5f17900d`, `RemoteError` reading `not permitted`. A malformed service list and a name
 this provider already advertises are answered after accept with an
@@ -41,7 +42,7 @@ the argument, and `open=True`, the default, omits it, as astral-go's
 `AdvertiseOpen` does (`astral-go/api/services/client/advertise.go:42`). The
 node's field is a `*bool`, which the query parser allocates and then reads as
 it reads `follow` (`astral-go/lib/query/field_editor.go:99`). A private binding
-is found only by a caller holding a discovery permit for it.
+is found only by a caller holding a discovery clause for it.
 
 **An answer is the complete offering of one service for one caller.** The
 handler a `Binding` holds evaluates it. `None` or an exception is answered as
@@ -58,24 +59,24 @@ for its answer (`astrald/mod/services/src/coordinator/coordinator.go:45`).
 (`astrald/mod/services/src/coordinator/source_messages.go:90`), so
 `Binding.change()` with no callers sends nothing.
 
-**A consumer discovers services for itself, and permits decide what it sees.**
+**A consumer discovers services for itself, and clauses decide what it sees.**
 `services.discover?services=a,b` names the services; with no `services` it
 discovers every service the node's providers advertise, and then it cannot
 follow (`astrald/mod/services/src/op_discover.go:129`,
 `astrald/mod/services/src/op_discover.go:157`). The list must parse and
 `reach` must be `local` or `swarm`, or the op answers an `error_message`; a
 follow without names is answered `follow requires services`
-(`astrald/mod/services/src/op_discover.go:34`). Permits refuse no caller
+(`astrald/mod/services/src/op_discover.go:34`). Clauses refuse no caller
 (`astrald/mod/services/src/op_discover.go:120`). A caller sees an open
 offering when it is the node's user, a node of its swarm, or an app hosted on
 one, and any offering of a service it holds
-`mod.services.service_discovery_action` for on the provider's node
+`mod.services.discover_service_action` for on the provider's node
 (`astrald/mod/services/src/visibility.go:14`,
 `astrald/mod/services/src/visibility.go:54`). The node itself is not a swarm
 caller, so a caller-less query sees permitted offerings alone
 (`astrald/mod/services/src/visibility.go:40`). A request that names services
 opens with one `services.not_granted` listing, sorted, the named services the
-caller holds no discovery permit for on at least one contributing node
+caller holds no discovery clause for on at least one contributing node
 (`astrald/mod/services/src/op_discover.go:59`,
 `astrald/mod/services/src/visibility.go:88`). `reach=swarm` carries the
 discovery to every member of the node's local swarm in the caller's name, and
@@ -124,7 +125,7 @@ type name carries **no `mod.` prefix** -- astral-go's `Update.ObjectType()`
 returns `services.update` (`astral-go/api/services/update.go:19`) -- and so do
 `ask`, `answer`, `change`, `incomplete`, `removed`, `offering_key`,
 `operations_list`, `not_granted` and `tagged_update`. The three authorization
-types carry it -- `mod.services.service_discovery_action`,
+types carry it -- `mod.services.discover_service_action`,
 `mod.services.discovery_scope`, `mod.services.discovery_rule` -- and so do the
 two private-list types, `mod.services.private_entry` and
 `mod.services.private_list`, the value the node keeps at the tree path
@@ -162,7 +163,7 @@ from ..record import record, wire
 from ..spec import Primitive, Ptr, Slice, Spec
 from ..stream import Stream
 from ..types import Identity, Nonce
-from .auth import Action
+from .auth import Check
 from .base import ModuleClient
 
 __all__ = [
@@ -170,6 +171,7 @@ __all__ = [
     "Ask",
     "Binding",
     "Change",
+    "DiscoverServiceAction",
     "DiscoveryEvent",
     "DiscoveryRule",
     "DiscoveryScope",
@@ -192,7 +194,6 @@ __all__ = [
     "REACH_SWARM",
     "Removed",
     "SERVICES_TYPES",
-    "ServiceDiscoveryAction",
     "Services",
     "TaggedUpdate",
     "Update",
@@ -366,7 +367,7 @@ class Incomplete:
 @record("services.not_granted")
 class NotGranted:
     """Opens a discovery stream that names services when the caller holds no
-    discovery permit for some of them on at least one contributing node.
+    discovery clause for some of them on at least one contributing node.
     Private offerings of those services there are filtered; open ones still
     arrive (`astral-go/api/services/not_granted.go:9`)."""
 
@@ -463,7 +464,7 @@ class DiscoveryRule:
 
 @record("mod.services.discovery_scope")
 class DiscoveryScope:
-    """Narrows a discovery permit to pairs of service and contributing node.
+    """Narrows a discovery clause to pairs of service and contributing node.
     It allows a pair when one of its rules does."""
 
     rules: list[DiscoveryRule | None] = wire(
@@ -475,11 +476,15 @@ class DiscoveryScope:
         return any(r.allows(service, node) for r in self.rules if r is not None)
 
 
-@record("mod.services.service_discovery_action")
-class ServiceDiscoveryAction(Action):
+@record("mod.services.discover_service_action")
+class DiscoverServiceAction(Check):
     """Permission for the actor to discover `service` on the contributing node
     `node_id`. Discovery submits one action per requested service and node
-    before it evaluates any provider."""
+    before it evaluates any provider.
+
+    astral-go `7d6b9d6c` renamed the type to this name and kept its fields
+    (`api/services/discover_service_action.go` there); the zero payload is
+    eleven bytes, astral-go's too (`tests/vectors/auth_types.json`)."""
 
     service: str = wire("Service", Primitive("string8"))
     node_id: Identity | None = wire("NodeID", Ptr("identity"))
@@ -488,8 +493,9 @@ class ServiceDiscoveryAction(Action):
         """astral-go's `ApplyConstraints`: covered only when the constraints
         hold exactly one `DiscoveryScope` that allows the service on the node.
 
-        An unconstrained permit covers nothing, because discovery is granted per
-        service (`astral-go/api/services/service_discovery_action.go`).
+        An unconstrained clause covers nothing, because discovery is granted per
+        service (`api/services/discover_service_action.go` at astral-go
+        `7d6b9d6c`).
         """
         if constraints is None:
             return False
@@ -709,10 +715,11 @@ class Watcher:
         return [self._offerings[k] for k in sorted(self._offerings)]
 
     def not_granted(self) -> tuple[str, ...]:
-        """The watched services the caller holds no discovery permit for on
+        """The watched services the caller holds no discovery clause for on
         some contributing node. Their private offerings there are filtered; an
-        app can ask for a discovery permit in its registration or contract
-        request to see them. astral-go's `Watcher.NotGranted`."""
+        app can ask its host for a discovery clause with
+        `apphost.request_contract` to see them. astral-go's
+        `Watcher.NotGranted`."""
         return self._ungranted
 
     async def initial(self) -> InitialOutcome:
@@ -766,7 +773,8 @@ class Binding:
     the node's `ack`. A refusal raises and leaves nothing open: `RemoteError`
     for the node's `error_message` -- `origin not allowed: network` for a
     network origin, `not permitted` for a caller without
-    `mod.auth.serve_apps_action` and for the node itself, and
+    `mod.services.advertise_service_action` for a name it binds and for the
+    node itself, and
     `ERR_ADVERTISED` -- and `QueryRejected` for a rejected query. `timeout`
     bounds the route and the `ack` together and defaults to the client's query
     timeout; the held channel has no deadline.
@@ -972,7 +980,7 @@ class Services(ModuleClient):
         Binds `names` with this client's caller as the provider, for as long as
         the `async with` block runs, and answers every ask with
         `handler(caller, service)`. `open=False` binds a private provider,
-        found only by callers holding a discovery permit for it; astral-go's
+        found only by callers holding a discovery clause for it; astral-go's
         `Advertise` and `AdvertiseOpen` (`api/services/client/advertise.go`).
         The list is validated here, so a bad name is refused before it spends
         one of the node's workers.
@@ -1081,6 +1089,7 @@ SERVICES_TYPES: Final[Sequence[type]] = (
     Answer,
     Ask,
     Change,
+    DiscoverServiceAction,
     DiscoveryRule,
     DiscoveryScope,
     Incomplete,
@@ -1090,7 +1099,6 @@ SERVICES_TYPES: Final[Sequence[type]] = (
     PrivateEntry,
     PrivateList,
     Removed,
-    ServiceDiscoveryAction,
     TaggedUpdate,
     Update,
 )

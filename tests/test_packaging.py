@@ -217,10 +217,11 @@ class AnnotationTest(unittest.TestCase):
     `get_type_hints(cls.__init__)` and `inspect.signature(cls, eval_str=True)`
     resolve the generated `__init__` against the *subclass's* globals.
 
-    - `CreateObjectAction` inherits `auth.Action`'s `nonce: Nonce` into
-      `astral.api.objects`, which had no reason of its own to import `Nonce`.
-      Every remaining action type -- `mod.auth.*_action`, `mod.user.*_action`,
-      `mod.nodes.relay_for_action` -- would have repeated it.
+    - An action type of `astral.api.objects` inherited the action field base's
+      `nonce: Nonce` into that module, which had no reason of its own to import
+      `Nonce`. Every remaining action type -- now `mod.user.see_swarm_action`,
+      the swarm roles and `mod.services.discover_service_action`, each on
+      `auth.Check` -- would have repeated it.
     - `Connector` was `Callable[[], Awaitable["Session"]]`, a forward reference
       in an exported alias, and `astral.stream` imports the alias without the
       class.

@@ -8,12 +8,11 @@
   binding's were written linked against the head of astral-go branch
   `intern0/dev/sys-api`, which merged as `4a3e111c`, which the pin `1ec701ca`
   carries. The request's, and its blueprint, were written linked against
-  astral-go `8bfa2352` (branch `grzegorz/dev/ss-ag-appreg-drop`, bound for
-  astrald-interim), which drops `GrantPermits`; the same program linked
-  against `1ec701ca` reproduces the four-field vectors they replace byte for
-  byte. The request is therefore read ahead of the pins, as
-  `test_api_apphost` reads `mod.apphost.register_request`, and `CitationTest`
-  reads both types at `8bfa2352`. The node's answers are captures from
+  astral-go `7d6b9d6c`, whose request carries one list of
+  `mod.auth.clause` under the name `ContractPermits`, and the same program
+  wrote the binding's bytes again there. The request is therefore read ahead
+  of the pins, and `CitationTest` reads both types at `7d6b9d6c`. The node's
+  answers are captures from
   `apphost.register_manager` on an isolated astrald built from `5b4dde12`, the
   op `sys.register_manager` replaces; neither frame names the op.
 - **Tier B** pins the query and the request object against `MockApphost`.
@@ -31,7 +30,7 @@ import unittest
 from astral.api import apphost as apphost_module
 from astral.api import sys as sys_module
 from astral.api.apphost import AccessToken
-from astral.api.auth import Permit
+from astral.api.auth import Clause
 from astral.api.sys import (
     ERR_NOT_FRESH,
     OP_REGISTER_MANAGER,
@@ -56,15 +55,18 @@ import reference
 from mock_apphost import MockApphost, bounded
 from test_api_apphost import (
     ACK_FRAME,
-    CONTRACT_PERMIT,
-    DISCOVERY_PERMIT,
-    REGISTER_GO_REV,
+    CONTRACT_CLAUSE,
+    DISCOVERY_CLAUSE,
     ApphostCase,
     body,
     frames_of,
     read_one_then,
 )
 
+
+SYS_GO_REV = "7d6b9d6c"
+"""The astral-go revision the manager request is read at, ahead of the pins:
+main at the merge of pull request #242, which astrald `0254e00c` requires."""
 
 # Bindings the node refuses (`astral.api.sys`), kept as wire vectors: they pin
 # the codec of the request's `Policies` field against astral-go's bytes.
@@ -76,7 +78,7 @@ EXAMPLE_BINDING = PolicyBinding(
 OTHER_BINDING = PolicyBinding(policy="other_policy", operation="cp.other_op")
 MANAGER_REQUEST = RegisterManagerRequest(
     name="manager",
-    contract_permits=[DISCOVERY_PERMIT, CONTRACT_PERMIT],
+    contract_permits=[DISCOVERY_CLAUSE, CONTRACT_CLAUSE],
     policies=[EXAMPLE_BINDING, OTHER_BINDING],
 )
 
@@ -88,10 +90,9 @@ MANAGER_REQUEST = RegisterManagerRequest(
 # type name, which only the text line and the ObjectID carry, and
 # `policy_binding_full` was written again by astral-go `12592999` for the
 # neutral binding names of astral-go's own fixture (`api/sys/types_test.go`).
-# The request's were written linked against astral-go `8bfa2352`, which drops
-# `GrantPermits`: `register_manager_request_full` asks for both permits the
-# earlier vector split between `GrantPermits` and `ContractPermits`, so the
-# discovery permit still pins a constrained permit in the list.
+# The request's were written linked against astral-go `7d6b9d6c`:
+# `register_manager_request_full` asks for a constrained discovery clause and
+# an unconstrained, delegable read clause, so the list pins both shapes.
 MANAGER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
     "policy_binding_full": (
         EXAMPLE_BINDING,
@@ -112,26 +113,26 @@ MANAGER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
     ),
     "register_manager_request_full": (
         MANAGER_REQUEST,
-        "076d616e616765720000000201256d6f642e73657276696365732e736572766963655f64"
-        "6973636f766572795f616374696f6e0100000001000000351c6d6f642e73657276696365"
-        "732e646973636f766572795f73636f70650000000101000000010109696e666572656e63"
-        "650000000000011b6d6f642e617574682e7365655f6f626a656374735f616374696f6e00"
-        "0100000002010e6578616d706c655f706f6c6963790d63702e6578616d706c655f6f7000"
-        "000006fc23ac00010c6f746865725f706f6c6963790b63702e6f746865725f6f70000000"
-        "0000000000",
-        '{"ContractPermits":[{"Action":"mod.services.service_discovery_action","Co'
-        'nstraints":[{"Type":"mod.services.discovery_scope","Object":{"Rules":[{"N'
-        'odes":[],"Services":["inference"]}]}}],"Delegation":0},{"Action":"mod.aut'
-        'h.see_objects_action","Constraints":null,"Delegation":1}],"Name":"manager'
-        '","Policies":[{"Operation":"cp.example_op","Policy":"example_policy","Tim'
-        'eout":30000000000},{"Operation":"cp.other_op","Policy":"other_policy","Ti'
-        'meout":0}]}',
-        "#[mod.sys.register_manager_request]:B21hbmFnZXIAAAACASVtb2Quc2VydmljZXMu"
-        "c2VydmljZV9kaXNjb3ZlcnlfYWN0aW9uAQAAAAEAAAA1HG1vZC5zZXJ2aWNlcy5kaXNjb3Zl"
-        "cnlfc2NvcGUAAAABAQAAAAEBCWluZmVyZW5jZQAAAAAAARttb2QuYXV0aC5zZWVfb2JqZWN0"
-        "c19hY3Rpb24AAQAAAAIBDmV4YW1wbGVfcG9saWN5DWNwLmV4YW1wbGVfb3AAAAAG/COsAAEM"
-        "b3RoZXJfcG9saWN5C2NwLm90aGVyX29wAAAAAAAAAAA=",
-        "data1org5jo4tponuwidc9wr4yj498i7dpdk371nsd3fb64idibrger1gi",
+        "076d616e616765720000000201246d6f642e73657276696365732e646973636f7665725f"
+        "736572766963655f616374696f6e0100000001000000351c6d6f642e7365727669636573"
+        "2e646973636f766572795f73636f70650000000101000000010109696e666572656e6365"
+        "0000000000011e6d6f642e6f626a656374732e726561645f6f626a6563745f616374696f"
+        "6e000100000002010e6578616d706c655f706f6c6963790d63702e6578616d706c655f6f"
+        "7000000006fc23ac00010c6f746865725f706f6c6963790b63702e6f746865725f6f7000"
+        "00000000000000",
+        '{"ContractPermits":[{"Constraints":[{"Type":"mod.services.discovery_scope"'
+        ',"Object":{"Rules":[{"Nodes":[],"Services":["inference"]}]}}],"Delegation"'
+        ':0,"Type":"mod.services.discover_service_action"},{"Constraints":null,"Del'
+        'egation":1,"Type":"mod.objects.read_object_action"}],"Name":"manager","Pol'
+        'icies":[{"Operation":"cp.example_op","Policy":"example_policy","Timeout":3'
+        '0000000000},{"Operation":"cp.other_op","Policy":"other_policy","Timeout":0'
+        '}]}',
+        "#[mod.sys.register_manager_request]:B21hbmFnZXIAAAACASRtb2Quc2VydmljZXMu"
+        "ZGlzY292ZXJfc2VydmljZV9hY3Rpb24BAAAAAQAAADUcbW9kLnNlcnZpY2VzLmRpc2NvdmVy"
+        "eV9zY29wZQAAAAEBAAAAAQEJaW5mZXJlbmNlAAAAAAABHm1vZC5vYmplY3RzLnJlYWRfb2Jq"
+        "ZWN0X2FjdGlvbgABAAAAAgEOZXhhbXBsZV9wb2xpY3kNY3AuZXhhbXBsZV9vcAAAAAb8I6wA"
+        "AQxvdGhlcl9wb2xpY3kLY3Aub3RoZXJfb3AAAAAAAAAAAA==",
+        "data1oedzffa3r9y8x6ajmq3hawrw3hu7isy6ib667q3ee6rd3tbm6iu4u",
     ),
     "register_manager_request_zero": (
         RegisterManagerRequest(),
@@ -143,15 +144,15 @@ MANAGER_GO_VECTORS: dict[str, tuple[object, str, str, str, str]] = {
 }
 
 # `astral.BlueprintOf` from the same Go programs, `astral.blueprint` payloads in
-# hex: the request's linked against astral-go `8bfa2352`. No node running the
+# hex: the request's linked against astral-go `7d6b9d6c`. No node running the
 # sys module answered `objects.get_blueprint` for them.
 MANAGER_BLUEPRINT_PAYLOADS = {
     "mod.sys.register_manager_request": (
         "00206d6f642e7379732e72656769737465725f6d616e616765725f726571756573740000"
         "00030100044e616d651f61737472616c2e626c75657072696e742e7072696d6974697665"
         "5f737065630007737472696e673801000f436f6e74726163745065726d6974731b617374"
-        "72616c2e626c75657072696e742e736c6963655f73706563000f6d6f642e617574682e70"
-        "65726d6974010008506f6c69636965731b61737472616c2e626c75657072696e742e736c"
+        "72616c2e626c75657072696e742e736c6963655f73706563000f6d6f642e617574682e63"
+        "6c61757365010008506f6c69636965731b61737472616c2e626c75657072696e742e736c"
         "6963655f7370656300166d6f642e7379732e706f6c6963795f62696e64696e670000"
     ),
     "mod.sys.policy_binding": (
@@ -167,7 +168,7 @@ MANAGER_BLUEPRINT_PAYLOADS = {
 MANAGER_BLUEPRINTS = {
     "mod.sys.register_manager_request": [
         ("Name", Primitive("string8")),
-        ("ContractPermits", Slice("mod.auth.permit")),
+        ("ContractPermits", Slice("mod.auth.clause")),
         ("Policies", Slice("mod.sys.policy_binding")),
     ],
     "mod.sys.policy_binding": [
@@ -208,8 +209,8 @@ class SysCase(ApphostCase):
 
 
 class ManagerTypesTest(unittest.TestCase):
-    """The manager request, against astral-go `8bfa2352`, and its binding
-    element, against astral-go branch `intern0/dev/sys-api`."""
+    """The manager request, against astral-go `7d6b9d6c`, and its binding
+    element, against astral-go branch `intern0/dev/sys-api` and `7d6b9d6c`."""
 
     def test_every_value_encodes_to_the_go_bytes(self):
         for name, (value, payload, _, _, _) in MANAGER_GO_VECTORS.items():
@@ -281,21 +282,21 @@ class ManagerTypesTest(unittest.TestCase):
                     [(str(f.name), spec_of(f.spec)) for f in go.fields], expected
                 )
 
-    def test_register_manager_request_has_no_grant_permits(self):
-        """Grants no longer exist, so the manager asks for its permits in
-        `ContractPermits` alone, as astral-go `8bfa2352`'s
-        `TestRegisterManagerRequestHasNoGrantPermits` pins it, and a grant list
-        is a `TypeError` at construction rather than a field that travels."""
+    def test_register_manager_request_carries_one_list_of_clauses(self):
+        """The manager asks for its clauses in `ContractPermits` alone, a list
+        of `mod.auth.clause` that keeps its name at astral-go `7d6b9d6c`, and
+        any other list is a `TypeError` at construction rather than a field
+        that travels."""
         self.assertEqual(
             [f.wire_name for f in RegisterManagerRequest.FIELDS],
             ["Name", "ContractPermits", "Policies"],
         )
+        self.assertEqual(
+            dict((f.wire_name, f.spec) for f in RegisterManagerRequest.FIELDS)["ContractPermits"],
+            Slice("mod.auth.clause"),
+        )
         with self.assertRaises(TypeError):
             RegisterManagerRequest(grant_permits=[])  # type: ignore[call-arg]
-        self.assertNotIn(
-            "GrantPermits",
-            json.dumps(jsoncodec.marshal(RegisterManagerRequest(name="control-plane"))),
-        )
 
     def test_the_captured_token_decodes_and_re_encodes(self):
         (type_name, payload), = frames_of(LIVE_MANAGER_TOKEN_BODY)
@@ -352,11 +353,11 @@ class RegisterManagerTest(SysCase):
         is the only form the node accepts."""
         _, mock = await self.register_manager(
             name="manager",
-            contract_permits=(p for p in [DISCOVERY_PERMIT, CONTRACT_PERMIT]),
+            contract_permits=(p for p in [DISCOVERY_CLAUSE, CONTRACT_CLAUSE]),
         )
         expected = RegisterManagerRequest(
             name="manager",
-            contract_permits=[DISCOVERY_PERMIT, CONTRACT_PERMIT],
+            contract_permits=[DISCOVERY_CLAUSE, CONTRACT_CLAUSE],
             policies=[],
         )
         self.assertEqual(
@@ -379,8 +380,8 @@ class RegisterManagerTest(SysCase):
             self.assertEqual(mock.queries, [])
 
     @bounded()
-    async def test_an_action_name_travels_as_a_permit_without_constraints(self):
-        """A `str` entry is `Permit(action=...)`; the longest `string8` action
+    async def test_an_action_name_travels_as_a_clause_without_constraints(self):
+        """A `str` entry is `Clause(type=...)`; the longest `string8` type
         travels."""
         longest = "é" * 127 + "x"  # 255 UTF-8 bytes
         _, mock = await self.register_manager(
@@ -388,8 +389,8 @@ class RegisterManagerTest(SysCase):
         )
         expected = RegisterManagerRequest(
             contract_permits=[
-                Permit(action="mod.user.see_swarm_action"),
-                Permit(action=longest),
+                Clause(type="mod.user.see_swarm_action"),
+                Clause(type=longest),
             ],
             policies=[],
         )
@@ -399,7 +400,7 @@ class RegisterManagerTest(SysCase):
         )
 
     @bounded()
-    async def test_a_malformed_permit_never_reaches_the_node(self):
+    async def test_a_malformed_clause_never_reaches_the_node(self):
         """An action is a `string8`, so an empty one or one over 255 UTF-8
         bytes is refused, and so is an entry or a list of another type. Each
         refusal names the op and the argument."""
@@ -408,11 +409,11 @@ class RegisterManagerTest(SysCase):
             for permits, error in (
                 ([""], BadArgument),
                 (["n" * 256], BadArgument),
-                ([Permit(action="")], BadArgument),
+                ([Clause(type="")], BadArgument),
                 ([3], BadArgumentType),
                 ([b"mod.user.see_swarm_action"], BadArgumentType),
                 (b"mod.user.see_swarm_action", BadArgumentType),
-                (DISCOVERY_PERMIT, BadArgumentType),
+                (DISCOVERY_CLAUSE, BadArgumentType),
             ):
                 with self.subTest(permits=permits):
                     with self.assertRaises(error) as caught:
@@ -501,28 +502,25 @@ class CitationTest(unittest.TestCase):
     GO, D = reference.ASTRAL_GO, reference.ASTRALD
     REQ = "api/sys/register_manager_request.go"
     OP = "mod/sys/src/op_register_manager.go"
-    # The request as astral-go `8bfa2352` declares it, read ahead of the pins.
+    # The request as astral-go `7d6b9d6c` declares it, read ahead of the pins.
     AHEAD = {
-        (GO, REQ, 31): "// RegisterManagerRequest is the registration an app sends to",
-        (GO, REQ, 33): "ContractPermits are the permits the manager asks",
-        (GO, REQ, 39): "whether it keeps them is still open.",
-        (GO, REQ, 40): "type RegisterManagerRequest struct {",
-        (GO, REQ, 41): "Name            astral.String8",
-        (GO, REQ, 42): "ContractPermits []*auth.Permit",
-        (GO, REQ, 43): "Policies        []*PolicyBinding",
-        (GO, REQ, 44): "}",
-        (GO, REQ, 67): "type PolicyBinding struct {",
-        (GO, REQ, 71): "}",
+        (GO, REQ, 10): "// RegisterManagerRequest is the registration an app sends to",
+        (GO, REQ, 12): "ContractPermits are the permits the manager asks",
+        (GO, REQ, 17): "whether it keeps them is still open.",
+        (GO, REQ, 18): "type RegisterManagerRequest struct {",
+        (GO, REQ, 19): "Name            astral.String8",
+        (GO, REQ, 20): "ContractPermits []*auth.Clause",
+        (GO, REQ, 21): "Policies        []*PolicyBinding",
+        (GO, REQ, 22): "}",
+        (GO, REQ, 44): "type PolicyBinding struct {",
+        (GO, REQ, 48): "}",
     }
     ANCHORS = {
-        # The request a node at the pin reads, with `GrantPermits` in it.
+        # The request a node at the pin reads, with a second list in it.
         (GO, REQ, 36): "type RegisterManagerRequest struct {",
-        (GO, REQ, 38): "GrantPermits    []*auth.Permit",
         (GO, REQ, 41): "}",
         (GO, "api/sys/module.go", 10): 'MethodRegisterManager = "sys.register_manager"',
         (GO, "api/sys/errors.go", 7): 'ErrNotFresh = astral.NewError("node is not fresh")',
-        (GO, "api/vfs/actions.go", 16): 'func (ReadAction) ObjectType() string { return "mod.vfs.read_action" }',
-        (GO, "api/vfs/actions.go", 54): 'func (ManageAction) ObjectType() string { return "mod.vfs.manage_action" }',
         (GO, "api/sys/client/register_manager.go", 26): "func (client *Client) RegisterManager(",
         (GO, "api/sys/client/register_manager.go", 42): "}",
         (D, OP, 38): "func (mod *Module) OpRegisterManager(",
@@ -539,17 +537,6 @@ class CitationTest(unittest.TestCase):
         (D, "mod/sys/src/state.go", 32): "}",
         (D, "mod/sys/src/state.go", 42): "func (mod *Module) NodeState(",
         (D, "mod/sys/src/state.go", 60): "}",
-        (D, "mod/sys/src/authorizers.go", 16): "func (mod *Module) AuthorizeConfigureNodeState(",
-        (D, "mod/sys/src/authorizers.go", 17): "return mod.isManager(a.Actor())",
-        (D, "mod/sys/src/authorizers.go", 18): "}",
-        (D, "mod/sys/src/authorizers.go", 20): "AuthorizeVFSManage grants the administration of every VFS",
-        (D, "mod/sys/src/authorizers.go", 25): "func (mod *Module) AuthorizeVFSManage(",
-        (D, "mod/sys/src/authorizers.go", 30): "manager, in every node state. No write is granted.",
-        (D, "mod/sys/src/authorizers.go", 34): "func (mod *Module) AuthorizeVFSRead(",
-        (D, "mod/sys/src/authorizers.go", 36): "}",
-        (D, "mod/sys/src/authorizers.go", 39): "func (mod *Module) isManager(",
-        (D, "mod/sys/src/authorizers.go", 41): "return !manager.IsZero() && actor.IsEqual(manager)",
-        (D, "mod/sys/src/authorizers.go", 42): "}",
         (D, "mod/apphost/src/config.go", 89): '"sys.register_manager",',
         (D, "mod/apphost/src/config.go", 95): '"sys.register_manager",',
         (D, "mod/apphost/src/config.go", 93): "Fresh: []string{",
@@ -583,9 +570,9 @@ class CitationTest(unittest.TestCase):
 
     def test_every_anchor_ahead_of_the_pins_lands_on_its_claim(self):
         for (repo, path, number), fragment in sorted(self.AHEAD.items()):
-            with self.subTest(citation=f"{path}:{number}@{REGISTER_GO_REV}"):
+            with self.subTest(citation=f"{path}:{number}@{SYS_GO_REV}"):
                 try:
-                    line = reference.cited_line(repo, path, number, REGISTER_GO_REV)
+                    line = reference.cited_line(repo, path, number, SYS_GO_REV)
                 except reference.Unavailable as exc:  # pragma: no cover
                     self.skipTest(str(exc))
                 self.assertIn(fragment, line)
@@ -606,12 +593,12 @@ class CitationTest(unittest.TestCase):
         self.assertTrue(cited)
         self.assertEqual(cited - anchored, set())
 
-    def test_the_types_are_the_ones_8bfa2352_declares(self):
+    def test_the_types_are_the_ones_7d6b9d6c_declares(self):
         """The two type names and their fields, in order, as `api/sys` declares
-        them at astral-go `8bfa2352`, where the request's vectors were
+        them at astral-go `7d6b9d6c`, where the request's vectors were
         written."""
         try:
-            source = reference.read(reference.ASTRAL_GO, self.REQ, REGISTER_GO_REV)
+            source = reference.read(reference.ASTRAL_GO, self.REQ, SYS_GO_REV)
         except reference.Unavailable as exc:  # pragma: no cover
             self.skipTest(str(exc))
         for cls, go in (
