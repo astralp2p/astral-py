@@ -35,16 +35,17 @@ carry those ops; this SDK declares none of their ops, types or setters, and
 `sys.register_manager` always sends `Policies` empty. The same holds for the
 two user ops the chain deleted after that: `user.accept_contract` and
 `user.new_node_contract` (astrald `089386f2`).
-`User.join` takes the `tier` the tip's op reads and answers after the user has.
-`user.adopt` and `user.introduce` are the two exceptions, since decisions D124 and
-D125 (2026-12-10). `User.adopt` is the inviting side of the join, sent as `join` is
-(`node`, `tier`) to the member that carries it. `User.introduce(node)` makes
-this node present its membership to `node` in one read of `node`'s SwarmState
-and answers once this node counts `node` as a member; it pushes no contract.
-Both are read from astrald `84d76155` (`mod/user/src/op_adopt.go` and
-`op_introduce.go`). The pin's `user.adopt` took `identity=` and pushed a
-contract, and the pin's `user.introduce` pushed the active contract, which this
-SDK does not drive.
+`User.join` takes the `powers` astrald `0254e00c`'s op reads (a comma list of
+`manage_swarm` and `manage_user_data`; the earlier `tier` is gone) and answers
+after the issuer has. `user.adopt` and `user.introduce` are the two exceptions,
+since decisions D124 and D125 (2026-12-10). `User.adopt` is the inviting side of
+the join, sent as `join` is (`node`, `powers`) to the member that carries it.
+`User.introduce(node)` makes this node and `node` exchange their memberships
+with `user.exchange_membership` and answers once this node counts `node` as a
+member; it pushes no contract. Both are read from astrald `0254e00c`
+(`mod/user/src/op_adopt.go` and `op_introduce.go`). The pin's `user.adopt` took
+`identity=` and pushed a contract, and the pin's `user.introduce` pushed the
+active contract, which this SDK does not drive.
 
 **Every type is read at the pins.** `mod.objects.repository_info`'s `Kind`,
 `Children` and `Concurrent` were the one exception: they arrived in astrald
@@ -82,6 +83,23 @@ request's citations are read there (design 11.15). The same revision drops
 there as well (`MANAGER_GO_VECTORS` in `tests/test_api_sys.py`). Moving the
 pins to an astrald and an astral-go without the permit lists ends this
 exception.
+**The authorization model is read at astrald `0254e00c` and astral-go
+`7d6b9d6c`** (design 11.20), master at the merge of astrald pull request #835
+and the astral-go it requires (`go.mod:7`): contracts carry `mod.auth.clause`
+(`Type`, `Constraints`, `Delegation`) in `Clauses`, every action embeds
+`auth.Check` (`mod.auth.check`), every role embeds `auth.RoleCheck`
+(`mod.auth.role_check`, which adds the polymorphic `AuthorizesFor`), and each op
+asks an action of its own. `user.join` and `user.adopt` send `powers`, not
+`tier`. The SDK declares `Clause`, `Contract`, `SignedContract`, the
+`Check`/`RoleCheck` bases, `mod.user.see_swarm_action`, the three swarm roles
+and `mod.services.discover_service_action`, and no action type astral-go
+dropped. Every claim about that model names `0254e00c` or `7d6b9d6c`; the
+wire vectors are that revision's own output (`tests/vectors/auth_types.json`,
+`contract_text.json`, `request_id.json`), and the line citations of
+`api/auth/contract.go`, `api/user/roles.go` and the sys request are read
+there. `RegisterManagerRequest.ContractPermits` keeps its name and now holds
+clauses. Prose that cites the pins by `path:line` stays a claim about the pins;
+a claim that names `0254e00c` cites the file by name.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.

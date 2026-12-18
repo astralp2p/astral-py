@@ -39,6 +39,15 @@ without `mod.tcp.endpoint`. `shell` carries the one introspection op,
 `shell.spec`, which answers the node's whole op registry and is how this SDK
 checks itself against the node it is talking to.
 
+**The node it targets is astrald `0254e00c`**, master at the merge of
+astrald pull request #835, with astral-go `7d6b9d6c`, the revision that
+astrald requires. Contracts there carry clauses (`mod.auth.clause`), each a
+role or an action type: `astral.api.auth` declares `Clause`, `Contract` and the
+`Check` and `RoleCheck` field bases, and `astral.api.user` the three swarm
+roles. The wire types this SDK shares with astral-go are checked against that
+revision's own output in `tests/vectors/`; no live node at `0254e00c` has run
+the Tier C suite yet.
+
 The `astral-query` command has landed, in `cli.py`, and `[project.scripts]`
 declares it. It is also `python -m astral`, which needs only the package on
 `sys.path`.
