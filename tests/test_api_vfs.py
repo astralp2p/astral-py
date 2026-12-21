@@ -3,11 +3,11 @@
 - **Tier A** pins every type twice. First against the field list the wire
   spec of the parent ticket "VFS: add named VFSes (every op takes a name)"
   gives (`WIRE_SPEC`), which is the authority for field order. Then against
-  astral-go's own codec: `vectors/vfs_types.json` is the output of
-  `vectors/vfs_types.go`, built inside astral-go `e74fe6bd`, which encodes
-  `api/vfs.Entry` itself and the named-VFS types as local structs with the
-  wire spec's field lists (the file's `Source` says exactly how). Each value
-  round-trips through binary, JSON and text, and its ObjectID is astral-go's.
+  astral-go's own types: `vectors/vfs_types.json` is the output of
+  `vectors/vfs_types.go`, built inside astral-go `ed08bb35`, the head of
+  astral-go pull request #246, which encodes that revision's `api/vfs` types
+  (the file's `Source` says exactly how). Each value round-trips through
+  binary, JSON and text, and its ObjectID is astral-go's.
 - The constraint rule of the read and write actions, identity and
   `mod.vfs.ref` members, is pinned through `Clause.allows`.
 - **Tier B** pins every op's query string against `MockApphost`: the
@@ -46,6 +46,7 @@ from astral.api.vfs import (
     ERR_NO_SUCH_VFS,
     ERR_QUOTA_EXCEEDED,
     FLAG_FOLDER,
+    OP_CHTIMES,
     OP_CREATE,
     OP_LS,
     OP_MKDIR,
@@ -159,12 +160,10 @@ WIRE_SPEC: dict[str, list[tuple[str, object]]] = {
     + [("VFSID", IDENTITY_PTR), ("Name", STRING8), ("Path", STRING16)],
     "mod.vfs.manage_action": CHECK + [("VFSID", IDENTITY_PTR), ("Name", STRING8)],
 }
-"""The parent wire spec's field lists, in wire order. `mod.vfs.entry` is
-unchanged by it and read at astral-go `e74fe6bd`; the action fields are
-`auth.Check`'s `Nonce` and `ActorID`. Widths are astral-go `e74fe6bd`'s for
-the fields the spec keeps, and the spec's for `Name` (string8), the identity
-fields (uint64) and `Ref.VFS`, whose pointer the module docstring of
-`astral.api.vfs.Ref` infers."""
+"""The parent wire spec's field lists, in wire order, with the widths
+astral-go `ed08bb35` declares. `mod.vfs.entry` is unchanged by the spec; the
+action fields are `auth.Check`'s `Nonce` and `ActorID`. `Ref.VFS` is
+`*astral.Identity` there, a pointer like `Info.VFS`."""
 
 ENTRY = Entry(name="a.txt", id=ID_A, flags=0, mod_time=MOD_TIME, creation_time=CREATED)
 FOLDER = Entry(
@@ -381,14 +380,14 @@ class SurfaceTest(unittest.TestCase):
         ops = {
             OP_VOLUMES, OP_CREATE, OP_SET_QUOTA, OP_SET_IDENTITY_QUOTA,
             OP_SET_EVALUATOR, OP_LS, OP_STAT, OP_STATFS, OP_READ, OP_WRITE,
-            OP_MKDIR, OP_MOVE, OP_REMOVE, OP_TOUCH,
+            OP_MKDIR, OP_MOVE, OP_REMOVE, OP_TOUCH, OP_CHTIMES,
         }
         self.assertEqual(
             {op.removeprefix("vfs.") for op in ops},
             {
                 "volumes", "create", "set_quota", "set_identity_quota",
                 "set_evaluator", "ls", "stat", "statfs", "read", "write",
-                "mkdir", "move", "remove", "touch",
+                "mkdir", "move", "remove", "touch", "chtimes",
             },
         )
         self.assertFalse(any(name.startswith("OP_AUTH") for name in vfs_module.__all__))
@@ -543,6 +542,13 @@ OP_CASES: list[tuple[str, object, str, dict[str, object], dict[str, str]]] = [
     ),
     (OP_REMOVE, ONE_ACK, "remove", {"path": "/a"}, {"path": "/a"}),
     (OP_TOUCH, ONE_ENTRY, "touch", {"path": "/a"}, {"path": "/a"}),
+    (
+        OP_CHTIMES,
+        ONE_ENTRY,
+        "chtimes",
+        {"path": "/a", "time": Time(1767225600 * 10**9)},
+        {"path": "/a", "time": "2026-01-01T00:00:00Z"},
+    ),
 ]
 """Every op that takes `name` except `vfs.write`, which `WriteOpTest` covers:
 the route that answers it, the method, its least arguments, and the query
@@ -699,11 +705,43 @@ class OpTest(VfsCase):
         self.assertEqual(answer, INFO)
         answer, _ = await self.run_op(OP_MOVE, ONE_ENTRY, "move", "/a", "/b")
         self.assertEqual(answer, ENTRY)
+        answer, sent = await self.run_op(OP_TOUCH, ONE_ENTRY, "touch", "/a")
+        self.assertEqual(answer, ENTRY)
+        self.assertEqual(sent, {"path": "/a"})
+
+    @bounded()
+    async def test_chtimes_sends_the_path_and_the_exact_time(self):
+        """Both are required, and the time travels to the nanosecond."""
         answer, sent = await self.run_op(
-            OP_TOUCH, ONE_ENTRY, "touch", "/a", time=Time(1767225600 * 10**9)
+            OP_CHTIMES,
+            ONE_ENTRY,
+            "chtimes",
+            "/notes/a.txt",
+            MOD_TIME,
+            vfs=VFS_ID,
+            name="notes",
         )
         self.assertEqual(answer, ENTRY)
-        self.assertEqual(sent, {"path": "/a", "time": "2026-01-01T00:00:00Z"})
+        self.assertEqual(
+            sent,
+            {
+                "path": "/notes/a.txt",
+                "time": "2026-01-01T00:00:00.123456789Z",
+                "vfs": VFS_ID.hex(),
+                "name": "notes",
+            },
+        )
+
+    @bounded()
+    async def test_touch_takes_no_time(self):
+        """`vfs.touch` sets the node's time; a `time` keyword falls through to
+        the query keywords, which refuse it before a query leaves."""
+        async with MockApphost(routes={OP_TOUCH: ONE_ENTRY}) as mock:
+            api = await self.vfs(mock)
+            with self.assertRaises(TypeError) as caught:
+                await api.touch("/a", time=MOD_TIME)
+            self.assertIn("time", str(caught.exception))
+        self.assertEqual(mock.queries, [])
 
     @bounded()
     async def test_remove_sends_recursive_only_when_true(self):
@@ -781,6 +819,11 @@ class OpTest(VfsCase):
                 await api.set_evaluator(VFS_ID, endpoint=b"astral://x:y")  # type: ignore[arg-type]
             with self.assertRaises(TypeError):
                 await api.create()  # type: ignore[call-arg]
+            with self.assertRaises(TypeError):
+                await api.chtimes("/a")  # type: ignore[call-arg]
+            with self.assertRaises(BadArgumentType) as caught:
+                await api.chtimes("/a", "2026-01-01T00:00:00Z")  # type: ignore[arg-type]
+            self.assertIn("vfs.chtimes: time", str(caught.exception))
         self.assertEqual(mock.queries, [])
 
 

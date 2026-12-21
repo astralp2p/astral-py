@@ -336,9 +336,9 @@ Four things an embedder should know before treating this as finished:
   not rely on a byte-exact round trip until 11.4 is settled.
 * **`vfs` is written ahead of the node.** Its named VFSes, `mod.vfs.ref`, the
   `Name` fields and the identity cap follow the wire spec of the ticket "VFS:
-  add named VFSes (every op takes a name)". No node carrying them was queried,
-  and the type vectors are astral-go's codec over the spec's field lists, not
-  astral-go's own declaration of the types (design amendment 11.21).
+  add named VFSes (every op takes a name)", and its type vectors are astral-go
+  pull request #246's own types, at `ed08bb35`, before that pull request
+  merged. No node carrying named VFSes was queried (design amendment 11.21).
 * **`py.typed` ships and no type checker runs in this tree.** The annotations
   are there and are not machine-verified, and there is no CI: the three-tier
   suite, the wheel build and the console-script import are run by hand.

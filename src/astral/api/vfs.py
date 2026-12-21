@@ -3,7 +3,7 @@ and name.
 
 A VFS belongs to an identity and has a name. One identity may hold several
 VFSes, told apart by name, and the VFS named `DEFAULT_NAME` is the one every
-op uses when the caller names none. Fourteen ops have a client below.
+op uses when the caller names none. Fifteen ops have a client below.
 
 | Op | Mode | Answer | Notes |
 |---|---|---|---|
@@ -20,29 +20,32 @@ op uses when the caller names none. Fourteen ops have a client below.
 | `vfs.mkdir` | RR | `ack` | **mutates** |
 | `vfs.move` | RR | `mod.vfs.entry` | **mutates** |
 | `vfs.remove` | RR | `ack` | **mutates** |
-| `vfs.touch` | RR | `mod.vfs.entry` | **mutates** |
+| `vfs.touch` | RR | `mod.vfs.entry` | sets the node's time, **mutates** |
+| `vfs.chtimes` | RR | `mod.vfs.entry` | sets the caller's time, **mutates** |
 
 `vfs.authorize` has no client here. An app that evaluates its own VFS serves
 that op, and the node calls it; no app calls it.
 
 ## Where the facts come from
 
-**The named-VFS fields are read ahead of every revision this SDK cites.** The
-wire spec of the parent ticket "VFS: add named VFSes (every op takes a name)"
+**The types are read at astral-go `ed08bb35`, ahead of its merge.** That
+revision is the head of astral-go pull request #246, which declares named
+VFSes in `api/vfs`: `Name` in `mod.vfs.info` and in the three actions,
+`mod.vfs.ref`, the four identity fields of `mod.vfs.info`, `DefaultName`,
+`ErrInvalidName` and the method names `vfs.set_identity_quota` and
+`vfs.chtimes`. It follows the wire spec of the parent ticket "VFS: add named
+VFSes (every op takes a name)"
 (https://wiki.satforge.dev/doc/vfs-add-named-vfses-every-op-takes-a-name-JXFwaDKspJ,
-Solution plan, Wire spec, as of 2026-12-21) is the authority for `name`, for
-`mod.vfs.ref`, for the `Name` field of `mod.vfs.info` and of the three actions,
-for the four identity fields of `mod.vfs.info`, for `vfs.set_identity_quota`,
-for `invalid name` and for `DEFAULT_NAME`. When this module was written, no
-astral-go, astrald or astral-docs revision carried any of them, and no node
-running them was queried.
+Solution plan, Wire spec), which is the authority for how the node treats
+`name`. No astrald or astral-docs revision carried named VFSes when this
+module was written, and no node running them was queried. The bytes of every
+type are pinned in `tests/test_api_vfs.py` against that revision's own types
+(`tests/vectors/vfs_types.json`).
 
-Every other fact is sourced at astral-go main `e74fe6bd` (`api/vfs`), astrald
-master `6e1d92d7` (`mod/vfs/src`) and astral-docs master `40d3a2a5`
-(`protocols/vfs`): the op names, the argument names, the answers, the error
-texts and the widths of the fields the wire spec keeps. Each claim names its
-file. The bytes of every type are pinned in `tests/test_api_vfs.py` against
-astral-go's own codec (`tests/vectors/vfs_types.json`).
+The ops are read at astrald master `e4b41fca` (`mod/vfs/src`) and astral-docs
+master `daaa334f` (`protocols/vfs`), the merges that added `vfs.chtimes` and
+made `vfs.touch` set the node's time: the argument names, the answers and the
+error texts. Each claim names its file.
 
 ## Names
 
@@ -57,7 +60,7 @@ authorizes the caller, and answers `invalid name` there.
 
 **`vfs` is an identity, never a directory name.** Every op binds it as
 `*astral.Identity`, which parses 66 hex characters or `anyone` and nothing else
-(astral-go `astral/identity.go` `ParseIdentity` at `e74fe6bd`). This client
+(astral-go `astral/identity.go` `ParseIdentity` at `ed08bb35`). This client
 parses the argument and refuses a name, as `astral.api.nodes` does. Omitted,
 it defaults to the caller on every op that does not require it.
 
@@ -66,7 +69,7 @@ it defaults to the caller on every op that does not require it.
 Every op but `vfs.read` accepts the query and answers an `error_message` when
 it refuses, which surfaces as `RemoteError` with one of the `ERR_*` texts
 below. `vfs.read` answers raw bytes, so every failure rejects the query and
-carries no reason (astrald `mod/vfs/src/op_read.go` `OpRead` at `6e1d92d7`),
+carries no reason (astrald `mod/vfs/src/op_read.go` `OpRead` at `e4b41fca`),
 which surfaces as `QueryRejected`; `vfs.stat` tells the reason.
 """
 
@@ -103,6 +106,7 @@ __all__ = [
     "ERR_NO_SUCH_VFS",
     "ERR_QUOTA_EXCEEDED",
     "FLAG_FOLDER",
+    "OP_CHTIMES",
     "OP_CREATE",
     "OP_LS",
     "OP_MKDIR",
@@ -133,7 +137,8 @@ OP_VOLUMES: Final = "vfs.volumes"
 OP_CREATE: Final = "vfs.create"
 OP_SET_QUOTA: Final = "vfs.set_quota"
 OP_SET_IDENTITY_QUOTA: Final = "vfs.set_identity_quota"
-"""New with the identity cap (parent wire spec, "Limits, two levels")."""
+"""New with the identity cap (parent wire spec, "Limits, two levels";
+astral-go `MethodSetIdentityQuota` at `ed08bb35`)."""
 OP_SET_EVALUATOR: Final = "vfs.set_evaluator"
 OP_LS: Final = "vfs.ls"
 OP_STAT: Final = "vfs.stat"
@@ -144,21 +149,22 @@ OP_MKDIR: Final = "vfs.mkdir"
 OP_MOVE: Final = "vfs.move"
 OP_REMOVE: Final = "vfs.remove"
 OP_TOUCH: Final = "vfs.touch"
+OP_CHTIMES: Final = "vfs.chtimes"
 # The names above are astral-go's `Method*` constants (`api/vfs/module.go` at
-# `e74fe6bd`), except `vfs.set_identity_quota`, which the wire spec adds.
+# `ed08bb35`).
 
 DEFAULT_NAME: Final = "default"
 """The name of the VFS an op acts on when the caller names none. astral-go's
-`DefaultName` (parent wire spec, "Default name")."""
+`DefaultName` (`api/vfs/name.go` at `ed08bb35`)."""
 
 FLAG_FOLDER: Final = 1 << 0
 """Bit 0 of `Entry.flags`: set for a folder, clear for a file. Bits 1 to 15
 are zero in this version (astral-go `api/vfs/entry.go` `FlagFolder` at
-`e74fe6bd`)."""
+`ed08bb35`)."""
 
 # The error texts, each an `error_message` that surfaces as `RemoteError` with
-# this `message`. All but `invalid name` are astral-go's (`api/vfs/errors.go`
-# at `e74fe6bd`); `ERR_NOT_PERMITTED` is `auth.ErrNotPermitted`'s text.
+# this `message`, each astral-go's (`api/vfs/errors.go` at `ed08bb35`);
+# `ERR_NOT_PERMITTED` is `auth.ErrNotPermitted`'s text.
 ERR_NOT_PERMITTED: Final = "not permitted"
 ERR_NO_SUCH_VFS: Final = "no such vfs"
 ERR_INVALID_NAME: Final = "invalid name"
@@ -178,13 +184,13 @@ ERR_INVALID_ENDPOINT: Final = "invalid endpoint"
 
 _NAME_MAX: Final = 255
 """The longest name in bytes (astral-go `api/vfs/name.go` `MaxNameLen` at
-`e74fe6bd`)."""
+`ed08bb35`)."""
 
 _UINT64_MAX: Final = (1 << 64) - 1
 
 # The parameter specs. Every op binds `VFS *astral.Identity`, and the paths,
 # the endpoint and the name as text, so a path's width never limits it here
-# (astrald `mod/vfs/src/op_*.go` at `6e1d92d7`; `name` is the wire spec's
+# (astrald `mod/vfs/src/op_*.go` at `e4b41fca`; `name` is the wire spec's
 # string8).
 _SPECS: Final[dict[str, Spec]] = {
     "bytes": Primitive("uint64"),
@@ -208,7 +214,7 @@ _SPECS: Final[dict[str, Spec]] = {
 @record("mod.vfs.entry")
 class Entry:
     """One name in a folder (astral-go `api/vfs/entry.go` `Entry` at
-    `e74fe6bd`; the wire spec leaves it unchanged).
+    `ed08bb35`; named VFSes leave it unchanged).
 
     `id` is the `Object ID` of the content for a file and of the folder's
     `mod.vfs.directory` for a folder, so a file's size is `id.size`. The folder
@@ -216,7 +222,7 @@ class Entry:
     `creation_time` is set when the name is created and never changes after.
     `vfs.stat` of `/` answers an entry with an empty `name`, the folder bit, the
     root directory's ID and no creation time (astral-docs `vfs.stat.md` at
-    `40d3a2a5`).
+    `daaa334f`).
     """
 
     name: str = wire("Name", Primitive("string8"))
@@ -233,9 +239,9 @@ class Entry:
 
 @record("mod.vfs.info")
 class Info:
-    """The facts about one VFS, as the parent wire spec orders them: astral-go
-    `e74fe6bd`'s `Info` (`api/vfs/info.go`) with `Name` after `VFS` and the
-    four identity fields after `Evaluator`.
+    """The facts about one VFS: astral-go `ed08bb35`'s `Info`
+    (`api/vfs/info.go`), with `Name` after `VFS` and the four identity fields
+    after `Evaluator`, as the parent wire spec orders them.
 
     `usage` counts the bytes of file content, each distinct `Object ID` once.
     `quota` and `inode_limit` are this VFS's limits, and 0 means no limit.
@@ -272,11 +278,9 @@ class Ref:
     clause whose constraints hold a `Ref` covers that one VFS and no other name
     of the same identity (`ReadAction.apply_constraints`).
 
-    `vfs` is a pointer field, as `Info.vfs` and every action's `VFSID` are. The
-    wire spec writes `VFS (identity)` for both this type and `mod.vfs.info`,
-    whose `VFS` is `*astral.Identity` at astral-go `e74fe6bd`; the pointer, and
-    so its presence byte, is read from that, an inference until astral-go
-    declares the type.
+    `vfs` is a pointer field with a presence byte, as `Info.vfs` and every
+    action's `VFSID` are: astral-go `ed08bb35` declares `VFS *astral.Identity`
+    (`api/vfs/ref.go` `Ref`).
     """
 
     vfs: Identity | None = wire("VFS", Ptr("identity"))
@@ -291,7 +295,7 @@ class ReadAction(Check):
     `path` is the path the op names, as sent, and is empty for an action on the
     whole VFS (`vfs.statfs`, a read by `Object ID`). The node always sets the
     resolved name, `default` included (astral-go `api/vfs/actions.go`
-    `ReadAction` at `e74fe6bd`, with `Name` after `VFSID` by the wire spec).
+    `ReadAction` at `ed08bb35`).
     It is also the question an evaluator receives.
     """
 
@@ -310,9 +314,9 @@ class WriteAction(Check):
     not imply `ReadAction`.
 
     The write ops ask it: `vfs.write`, `vfs.mkdir`, `vfs.move` (once for each
-    of its two paths), `vfs.remove` and `vfs.touch` (astral-go
-    `api/vfs/actions.go` `WriteAction` at `e74fe6bd`, with `Name` after
-    `VFSID` by the wire spec).
+    of its two paths), `vfs.remove`, `vfs.touch` and `vfs.chtimes` (astral-go
+    `api/vfs/actions.go` `WriteAction` at `ed08bb35`; astral-docs
+    `vfs.chtimes.md` at `daaa334f`).
     """
 
     vfs_id: Identity | None = wire("VFSID", Ptr("identity"))
@@ -333,8 +337,7 @@ class ManageAction(Check):
     op over the whole set (`vfs.volumes`), and `name` is empty for an op on an
     identity rather than one VFS (`vfs.set_identity_quota`). It takes no
     constraints, so only a clause without one allows it (astral-go
-    `api/vfs/actions.go` `ManageAction` at `e74fe6bd`, with `Name` after
-    `VFSID` by the wire spec).
+    `api/vfs/actions.go` `ManageAction` at `ed08bb35`).
     """
 
     vfs_id: Identity | None = wire("VFSID", Ptr("identity"))
@@ -344,8 +347,8 @@ class ManageAction(Check):
 def _covers(constraints: Any, vfs_id: Identity | None, name: str) -> bool:
     """Whether a constraints bundle covers the VFS `name` of `vfs_id`.
 
-    The parent wire spec's rule, which extends astral-go `e74fe6bd`'s `lists`
-    (`api/vfs/actions.go`) by `mod.vfs.ref`: a member that is a non-zero
+    The parent wire spec's rule, astral-go `ed08bb35`'s `lists`
+    (`api/vfs/actions.go`): a member that is a non-zero
     identity covers every VFS of that identity, and a `Ref` with a non-zero
     `vfs` and a valid `name` covers that one VFS. Any other member makes the
     whole bundle cover nothing, and so does a nil or empty bundle.
@@ -375,8 +378,7 @@ def _covers(constraints: Any, vfs_id: Identity | None, name: str) -> bool:
 def _valid_name(name: str) -> bool:
     """The rules of an entry name, which a VFS name follows: valid UTF-8 of 1
     to 255 bytes, no `/`, no NUL, and not `.` or `..` (astral-go
-    `api/vfs/name.go` `ValidateName` at `e74fe6bd`; parent wire spec, "Name
-    rules")."""
+    `api/vfs/name.go` `ValidateVFSName` and `Ref.IsValid` at `ed08bb35`)."""
     if not isinstance(name, str) or name in (".", "..") or "/" in name or "\0" in name:
         return False
     try:
@@ -410,7 +412,7 @@ class Vfs(ModuleClient):
 
         Takes no arguments. The node asks `mod.vfs.manage_action` with no VFS
         and refuses a query that arrived over a link (astral-docs
-        `vfs.volumes.md` at `40d3a2a5`).
+        `vfs.volumes.md` at `daaa334f`).
         """
         return [
             self._expect(obj, Info, OP_VOLUMES) for obj in await self._c.call(OP_VOLUMES, **kw)
@@ -423,7 +425,7 @@ class Vfs(ModuleClient):
         limits and no evaluator. RR, one `ack`. **Mutates.**
 
         A VFS that exists succeeds and changes nothing. The zero identity
-        answers `not permitted` (astral-docs `vfs.create.md` at `40d3a2a5`).
+        answers `not permitted` (astral-docs `vfs.create.md` at `daaa334f`).
         """
         obj = await self._c.call_one(
             _query(OP_CREATE, {"vfs": _vfs(vfs, OP_CREATE), "name": _name(name, OP_CREATE)}),
@@ -446,7 +448,7 @@ class Vfs(ModuleClient):
         The op sets both limits, so an omitted argument, which is not sent,
         removes that limit; 0 means no limit. A limit below the current usage
         is accepted and refuses further growth (astral-docs `vfs.set_quota.md`
-        at `40d3a2a5`).
+        at `daaa334f`).
         """
         params = {
             "vfs": _vfs(vfs, OP_SET_QUOTA),
@@ -496,7 +498,7 @@ class Vfs(ModuleClient):
         `endpoint` is `astral://<identity-or-alias>:<op>`; omitted, it is not
         sent and the op clears the evaluator. The node answers an endpoint of
         another form `invalid endpoint` (astral-docs `vfs.set_evaluator.md` at
-        `40d3a2a5`).
+        `daaa334f`).
         """
         if endpoint is not None and not isinstance(endpoint, str):
             raise BadArgumentType(
@@ -525,7 +527,7 @@ class Vfs(ModuleClient):
         `mod.vfs.entry` per entry, then `eos`.
 
         `path` omitted is not sent, and the node lists `/` (astral-docs
-        `vfs.ls.md` at `40d3a2a5`). An `error_message` ends the stream.
+        `vfs.ls.md` at `daaa334f`). An `error_message` ends the stream.
         """
         params = {
             "path": _path(path, OP_LS, "path", required=False),
@@ -581,7 +583,7 @@ class Vfs(ModuleClient):
         `offset`, 0 by default, at most `limit` bytes, and a `limit` of 0 reads
         to the end. Every failure, an unauthorized caller and a missing file
         included, rejects the query and raises `QueryRejected` with no reason
-        (astral-docs `vfs.read.md` at `40d3a2a5`).
+        (astral-docs `vfs.read.md` at `daaa334f`).
         """
         params = _target(path, vfs, name, OP_READ)
         params["offset"] = _uint64(offset, OP_READ, "offset")
@@ -605,7 +607,7 @@ class Vfs(ModuleClient):
         The node checks the VFS and the path, answers `ack`, then reads `blob`
         frames until one `mod.objects.commit_msg`, and answers the file's
         `mod.vfs.entry` (astrald `mod/vfs/src/op_write.go` `OpWrite` at
-        `6e1d92d7`). The handle is `astral.api.objects.Writer`, the one
+        `e4b41fca`). The handle is `astral.api.objects.Writer`, the one
         `objects.create` returns: `w.write(data)` sends the content in
         `CHUNK_SIZE` blob frames, `w.commit()` sends the commit message and
         returns the `Entry`, and leaving the scope without either discards the
@@ -630,7 +632,7 @@ class Vfs(ModuleClient):
         """Create a folder and its missing parents. RR, one `ack`. **Mutates.**
 
         A folder at `path` succeeds and changes nothing; a file there answers
-        `already exists` (astral-docs `vfs.mkdir.md` at `40d3a2a5`).
+        `already exists` (astral-docs `vfs.mkdir.md` at `daaa334f`).
         """
         obj = await self._c.call_one(
             _query(OP_MKDIR, _target(path, vfs, name, OP_MKDIR)), **kw
@@ -651,7 +653,7 @@ class Vfs(ModuleClient):
 
         Sent as `from` and `to`. The missing parents of `to` are created, and an
         entry at `to` answers `already exists` (astral-docs `vfs.move.md` at
-        `40d3a2a5`).
+        `daaa334f`).
         """
         params = {
             "from": _path(from_, OP_MOVE, "from"),
@@ -675,7 +677,7 @@ class Vfs(ModuleClient):
 
         `recursive=True` removes a folder with everything below it and is sent
         only when true; without it a folder with entries answers `folder not
-        empty` (astral-docs `vfs.remove.md` at `40d3a2a5`).
+        empty` (astral-docs `vfs.remove.md` at `daaa334f`).
         """
         params = _target(path, vfs, name, OP_REMOVE)
         if recursive:
@@ -689,20 +691,47 @@ class Vfs(ModuleClient):
         *,
         vfs: Identity | str | None = None,
         name: str | None = None,
-        time: Time | None = None,
         **kw: Any,
     ) -> Entry:
-        """Set the modification time of an entry. RR, one `mod.vfs.entry`.
-        **Mutates.**
+        """Set the modification time of an entry to the node's time. RR, one
+        `mod.vfs.entry`. **Mutates.**
 
-        `time` omitted is not sent, and the node uses its own time. A time
-        before the Unix epoch answers `invalid time` (astral-docs
-        `vfs.touch.md` at `40d3a2a5`).
+        The op takes no time: `chtimes` sets one the caller chooses, and a
+        `time` keyword here falls through to the query keywords, which refuse
+        it (astrald `mod/vfs/src/op_touch.go` `OpTouch` and astral-docs
+        `vfs.touch.md` at their merges `e4b41fca` and `daaa334f`).
         """
-        params = _target(path, vfs, name, OP_TOUCH)
-        params["time"] = time
-        obj = await self._c.call_one(_query(OP_TOUCH, params), **kw)
+        obj = await self._c.call_one(
+            _query(OP_TOUCH, _target(path, vfs, name, OP_TOUCH)), **kw
+        )
         return self._expect(obj, Entry, OP_TOUCH)
+
+    async def chtimes(
+        self,
+        path: str,
+        time: Time,
+        *,
+        vfs: Identity | str | None = None,
+        name: str | None = None,
+        **kw: Any,
+    ) -> Entry:
+        """Set the modification time of an entry to exactly `time`. RR, one
+        `mod.vfs.entry`. **Mutates.**
+
+        `path` and `time` are both required. Only `ModTime` changes: the op
+        creates nothing, keeps `CreationTime`, and refuses the root. A time
+        before the Unix epoch answers `invalid time` (astrald
+        `mod/vfs/src/op_chtimes.go` `OpChtimes` at `e4b41fca`; astral-docs
+        `vfs.chtimes.md` at `daaa334f`).
+        """
+        if not isinstance(time, Time):
+            raise BadArgumentType(
+                f"{OP_CHTIMES}: time expects a Time, got {type(time).__name__}"
+            )
+        params = _target(path, vfs, name, OP_CHTIMES)
+        params["time"] = time
+        obj = await self._c.call_one(_query(OP_CHTIMES, params), **kw)
+        return self._expect(obj, Entry, OP_CHTIMES)
 
 
 # --- argument discipline ------------------------------------------------------

@@ -2185,21 +2185,23 @@ before it.
 declares `mod.vfs.entry`, `mod.vfs.info`, `mod.vfs.ref` and the three actions
 `mod.vfs.read_action`, `mod.vfs.write_action` and `mod.vfs.manage_action`, the constants
 `DEFAULT_NAME` (`default`) and `FLAG_FOLDER`, the error texts with `invalid name`, and one method
-for each of fourteen ops: `vfs.volumes`, `create`, `set_quota`, `set_identity_quota`,
-`set_evaluator`, `ls`, `stat`, `statfs`, `read`, `write`, `mkdir`, `move`, `remove` and `touch`.
+for each of fifteen ops: `vfs.volumes`, `create`, `set_quota`, `set_identity_quota`,
+`set_evaluator`, `ls`, `stat`, `statfs`, `read`, `write`, `mkdir`, `move`, `remove`, `touch` and
+`chtimes`. `vfs.touch` takes no time and sets the node's; `vfs.chtimes` takes `path` and `time`,
+both required, and sets `ModTime` to exactly `time` (astrald `e4b41fca`, astral-docs `daaa334f`,
+the merges that added it).
 `vfs.authorize` has none: an app serves it and the node calls it. Every op that takes `vfs` takes
 `name` and sends it only when the caller gives one, so a call without it acts on the `default`
 VFS; the name rules are the node's to apply. The read and write actions implement
 `apply_constraints` by the wire spec's rule, so `Clause.allows` decides a clause that lists an
 identity (every VFS of it) or a `mod.vfs.ref` (that one VFS).
 
-**The named-VFS facts are read ahead of every revision.** No astral-go, astrald or astral-docs
-revision carried them when the module was written, so the wire spec is their authority, and
-`tests/vectors/vfs_types.json` pins the field lists against astral-go `e74fe6bd`'s reflective
-codec over local structs (`tests/vectors/vfs_types.go`). `mod.vfs.entry` is astral-go
-`e74fe6bd`'s own type. `Ref.VFS` is a pointer by inference from `Info.VFS`, which the spec writes
-the same way. Regenerating the vectors against the astral-go revision that declares the types
-ends the exception.
+**The named-VFS facts are read ahead of their merge.** The types are read at astral-go
+`ed08bb35`, the head of astral-go pull request #246, and `tests/vectors/vfs_types.json` is that
+revision's own `api/vfs` types written by `tests/vectors/vfs_types.go`. `Ref.VFS` is
+`*astral.Identity` there, a pointer like `Info.VFS`. No astrald or astral-docs revision carried
+named VFSes when the module was written, so the wire spec is the authority for how the node
+treats `name`. Moving these reads to the merges of named VFSes ends the exception.
 
 **`vfs.read` is the second RAW op** (section 4.7 named `objects.read` as the only one): the node
 answers raw bytes and rejects the query on every failure (astrald `mod/vfs/src/op_read.go` at
