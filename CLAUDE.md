@@ -101,6 +101,16 @@ is astral-go `95921c24`'s, flat), and the line citations of
 there. `RegisterManagerRequest.ContractPermits` keeps its name and now holds
 clauses. Prose that cites the pins by `path:line` stays a claim about the pins;
 a claim that names `0254e00c` cites the file by name.
+**`astral.api.vfs` is read ahead of every revision** (design 11.21). Named
+VFSes, `mod.vfs.ref`, the `Name` field of `mod.vfs.info` and of the three vfs
+actions, the identity cap fields of `mod.vfs.info` and
+`vfs.set_identity_quota` come from the wire spec of the ticket "VFS: add named
+VFSes (every op takes a name)", which no astral-go, astrald or astral-docs
+revision carried when the module was written. Everything else in it is read at
+astral-go `e74fe6bd`, astrald `6e1d92d7` and astral-docs `40d3a2a5`, by file
+name. `tests/vectors/vfs_types.json` is astral-go `e74fe6bd`'s codec over the
+spec's field lists (`tests/vectors/vfs_types.go`); regenerating it against the
+astral-go revision that declares the types ends the exception.
 Where the docs disagree with the node, the node wins and the disagreement is a
 bug report in design section 9.2. A wire fact sourced from astral-docs alone is
 not established.
@@ -224,7 +234,7 @@ The mode declaration exists to prevent two failures that used to be silent:
    — blocks to the deadline holding one of the node's 32 workers. `Stream`
    refuses the reader its op does not have.
 
-`objects.read` is the only RAW op. A session that cannot carry raw bytes
+`objects.read` and `vfs.read` are the two RAW ops. A session that cannot carry raw bytes
 (`astral.json.v1` WebSocket, HTTP) raises `TransportUnsupported` rather than
 answering with something approximate.
 

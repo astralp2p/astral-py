@@ -73,6 +73,7 @@ from . import shell
 from . import sys  # noqa: A004 -- the node module is named `sys`; so is this one
 from . import tree
 from . import user
+from . import vfs
 from .apphost import Apphost
 from .auth import Auth
 from .base import ModuleClient
@@ -97,6 +98,7 @@ from .shell import Shell
 from .sys import Sys
 from .tree import Tree
 from .user import User
+from .vfs import Vfs
 
 # `dir` shadows the builtin and `sys` the standard-library module for anyone who
 # star-imports this package. Both are named here anyway: each submodule takes the
@@ -127,6 +129,7 @@ __all__ = [
     "TorEndpoint",
     "Tree",
     "User",
+    "Vfs",
     "apphost",
     "auth",
     "base",
@@ -146,4 +149,5 @@ __all__ = [
     "sys",
     "tree",
     "user",
+    "vfs",
 ]

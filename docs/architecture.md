@@ -2172,3 +2172,42 @@ a disagreement for section 9.2.
 
 This supersedes every earlier section's action names and the tier argument of 11.16.
 The history above stays as it was written: it names the types of the revisions it records.
+
+## 11.21 Sections 1, 3.1 and 4.7 — the `vfs` module client, with named VFSes (AMENDED, implemented)
+
+The ticket "VFS: add named VFSes (every op takes a name)"
+(https://wiki.satforge.dev/doc/vfs-add-named-vfses-every-op-takes-a-name-JXFwaDKspJ) lets one
+identity hold several VFSes, told apart by name, and caps the total of each identity's VFSes.
+Its Solution plan, "Wire spec", is shared by astrald and every SDK. The SDK had no VFS client
+before it.
+
+**Amendment: `astral/api/vfs.py` is a module client, reached as `client.vfs`.** It
+declares `mod.vfs.entry`, `mod.vfs.info`, `mod.vfs.ref` and the three actions
+`mod.vfs.read_action`, `mod.vfs.write_action` and `mod.vfs.manage_action`, the constants
+`DEFAULT_NAME` (`default`) and `FLAG_FOLDER`, the error texts with `invalid name`, and one method
+for each of fourteen ops: `vfs.volumes`, `create`, `set_quota`, `set_identity_quota`,
+`set_evaluator`, `ls`, `stat`, `statfs`, `read`, `write`, `mkdir`, `move`, `remove` and `touch`.
+`vfs.authorize` has none: an app serves it and the node calls it. Every op that takes `vfs` takes
+`name` and sends it only when the caller gives one, so a call without it acts on the `default`
+VFS; the name rules are the node's to apply. The read and write actions implement
+`apply_constraints` by the wire spec's rule, so `Clause.allows` decides a clause that lists an
+identity (every VFS of it) or a `mod.vfs.ref` (that one VFS).
+
+**The named-VFS facts are read ahead of every revision.** No astral-go, astrald or astral-docs
+revision carried them when the module was written, so the wire spec is their authority, and
+`tests/vectors/vfs_types.json` pins the field lists against astral-go `e74fe6bd`'s reflective
+codec over local structs (`tests/vectors/vfs_types.go`). `mod.vfs.entry` is astral-go
+`e74fe6bd`'s own type. `Ref.VFS` is a pointer by inference from `Info.VFS`, which the spec writes
+the same way. Regenerating the vectors against the astral-go revision that declares the types
+ends the exception.
+
+**`vfs.read` is the second RAW op** (section 4.7 named `objects.read` as the only one): the node
+answers raw bytes and rejects the query on every failure (astrald `mod/vfs/src/op_read.go` at
+`6e1d92d7`). **`vfs.write` is the second content writer and a body-input op**: it answers `ack`,
+reads `blob` frames until one `mod.objects.commit_msg`, then answers a `mod.vfs.entry`. The
+`objects.create` `Writer` and `WriterContext` take the commit answer's type as their one parameter,
+`ObjectID` unless an op says otherwise, so `vfs.write` reuses them unchanged in behaviour;
+`Writer.answer` is what the commit answered, and `Writer.object_id` is the content's ID for both.
+
+This supersedes section 4.7's statement that `objects.read` is the only RAW op and section 3.1's
+parenthesis saying the same, and adds `vfs.write` to section 4.7's body-input list.
