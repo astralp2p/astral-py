@@ -130,6 +130,7 @@ if TYPE_CHECKING:  # pragma: no cover -- typing only
     from .api.sys import Sys
     from .api.tree import Tree
     from .api.user import User
+    from .api.vfs import Vfs
     from .serve import Handler, Service
 
 __all__ = [
@@ -445,6 +446,13 @@ class Client:
         from .api.user import User
 
         return User(self)
+
+    @functools.cached_property
+    def vfs(self) -> "Vfs":
+        """The `vfs` ops: named virtual filesystems, their files and limits."""
+        from .api.vfs import Vfs
+
+        return Vfs(self)
 
     @functools.cached_property
     def bip137sig(self) -> "Bip137Sig":
@@ -794,7 +802,8 @@ class Client:
             return await s.value(timeout=budget.remaining)
 
     async def call_raw(self, qs: str, **kw: Any) -> bytes:
-        """The unframed response body. The RAW helper, and `objects.read` alone.
+        """The unframed response body. The RAW helper, for `objects.read` and
+        `vfs.read`.
 
         Not an object stream: an accepted query does not always carry objects,
         and framing this one would decode the file as protocol. `timeout` bounds

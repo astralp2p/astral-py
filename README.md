@@ -177,7 +177,7 @@ nothing.
 
 Attached to `Client` as cached properties, one per node module -- `apphost`,
 `auth`, `bip137sig`, `crypto`, `dir`, `ip`, `nat`, `nodes`, `objects`,
-`services`, `shell`, `tree`, `user`:
+`services`, `shell`, `tree`, `user`, `vfs`:
 
 ```python
 await client.apphost.whoami()
@@ -188,6 +188,7 @@ await client.objects.describe(oid)                  # -> list[Descriptor]
 await client.tree.get("/some/path")
 await client.nodes.links(experimental=True)         # Tier 3: opt in per call
 await client.shell.spec()                           # every op the node has
+await client.vfs.ls("/notes", name="drafts")        # one named VFS of the caller
 ```
 
 Importing `astral` registers every wire type in the package, so whether an
@@ -319,7 +320,7 @@ sends them as raw queries and learns their types with `objects.learn`.
 
 ### What is not verified yet
 
-Three things an embedder should know before treating this as finished:
+Four things an embedder should know before treating this as finished:
 
 * **The inbound serving path is mock-verified only.** `serve.py` and
   `registrar.py` -- the listener, the accept loop, the token check, the answer
@@ -333,6 +334,11 @@ Three things an embedder should know before treating this as finished:
   module clients reaches them; `Client.query(allow_unparsed=True)` and
   `Objects.learn` do, so an application that decodes an unregistered type should
   not rely on a byte-exact round trip until 11.4 is settled.
+* **`vfs` is written ahead of the node.** Its named VFSes, `mod.vfs.ref`, the
+  `Name` fields and the identity's limits follow the wire spec of the ticket "VFS:
+  add named VFSes (every op takes a name)", and its type vectors are astral-go
+  pull request #246's own types, at `72c6462a`, before that pull request
+  merged. No node carrying named VFSes was queried (design amendment 11.21).
 * **`py.typed` ships and no type checker runs in this tree.** The annotations
   are there and are not machine-verified, and there is no CI: the three-tier
   suite, the wheel build and the console-script import are run by hand.

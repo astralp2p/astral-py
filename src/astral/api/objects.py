@@ -149,7 +149,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from types import TracebackType
-from typing import Any, Final, Iterable, Iterator, Sequence
+from typing import Any, Final, Generic, Iterable, Iterator, Sequence, TypeVar
 
 from .. import querystring
 from ..blueprint import (
@@ -688,10 +688,13 @@ class SearchQuery:
 
 @record("mod.objects.commit_msg")
 class CommitMsg:
-    """The zero-byte object that commits an `objects.create` writer.
+    """The zero-byte object that commits an `objects.create` or a `vfs.write`
+    writer.
 
     Sent by `Writer.commit()` and by nothing else. The node's own blueprint for
-    the type declares no fields, verified live.
+    the type declares no fields, verified live. `vfs.write` reads the same
+    type to end a file's content (astrald `mod/vfs/src/write.go`
+    `receiveContent` at `6e1d92d7`).
     """
 
 
@@ -720,6 +723,10 @@ def _tokenize(text: str) -> Iterator[str]:
 # --- the writer ----------------------------------------------------------
 
 
+_Answer = TypeVar("_Answer")
+"""The type a content writer's op answers its commit with: `ObjectID` for
+`objects.create`, `astral.api.vfs.Entry` for `vfs.write`."""
+
 _WRITER_SCOPE: Final = object()
 """The token `WriterContext.__aenter__` holds and no caller can spell.
 
@@ -733,8 +740,18 @@ construction, which is the half that can be made true.
 """
 
 
-class Writer:
+class Writer(Generic[_Answer]):
     """An open `objects.create` handle: `write()`, then `commit()` or `discard()`.
+
+    **Two ops write content this way.** `objects.create` and `vfs.write` both
+    answer `ack`, read `blob` frames until a `mod.objects.commit_msg`, and then
+    answer one object: the new object's `object_id.sha256` for
+    `objects.create`, the file's `mod.vfs.entry` for `vfs.write`
+    (`astral.api.vfs`). That answer's type is the writer's one parameter, so
+    `commit()` returns what the op answers and refuses anything else. A
+    `Writer[ObjectID]` is the `objects.create` handle every sentence below
+    describes; a `Writer[Entry]` is the `vfs.write` handle, and the same rules
+    hold for it.
 
     astral-go states the rule in the interface it defines -- "Either Commit() or
     Discard() must be called at the end" -- and enforces nothing. Here it is
@@ -770,9 +787,15 @@ class Writer:
     than a way to lose a committed object.
     """
 
-    __slots__ = ("_stream", "_qs", "_state", "_object_id")
+    __slots__ = ("_stream", "_qs", "_state", "_answer_type", "_answer")
 
-    def __init__(self, stream: Stream, qs: str, _scope: object = None) -> None:
+    def __init__(
+        self,
+        stream: Stream,
+        qs: str,
+        _scope: object = None,
+        _answer_type: type[_Answer] = ObjectID,  # type: ignore[assignment]
+    ) -> None:
         if _scope is not _WRITER_SCOPE:
             raise BadArgument(
                 "Writer is not constructible: `async with objects.create(...)` "
@@ -782,7 +805,8 @@ class Writer:
         self._stream = stream
         self._qs = qs
         self._state = "open"
-        self._object_id: ObjectID | None = None
+        self._answer_type = _answer_type
+        self._answer: _Answer | None = None
 
     def __repr__(self) -> str:
         return f"Writer({self._qs!r}, {self._state})"
@@ -794,13 +818,27 @@ class Writer:
 
     @property
     def committed(self) -> bool:
-        """Whether the data reached storage. `object_id` is set exactly then."""
+        """Whether the data reached storage. `answer` and `object_id` are set
+        exactly then."""
         return self._state == "committed"
 
     @property
+    def answer(self) -> _Answer | None:
+        """What the commit answered, or `None` before a successful commit."""
+        return self._answer
+
+    @property
     def object_id(self) -> ObjectID | None:
-        """The committed object's ID, or `None` before a successful commit."""
-        return self._object_id
+        """The committed content's ID, or `None` before a successful commit.
+
+        For `objects.create` it is the answer itself. For `vfs.write` it is
+        the answered entry's `id`, which is the `Object ID` of the file's
+        content.
+        """
+        answer = self._answer
+        if answer is None or isinstance(answer, ObjectID):
+            return answer
+        return getattr(answer, "id", None)
 
     async def write(self, data: bytes, *, timeout: float | None = None) -> int:
         """Append bytes to the object. Returns how many were written.
@@ -826,8 +864,9 @@ class Writer:
             )
         return len(raw)
 
-    async def commit(self, *, timeout: float | None = None) -> ObjectID:
-        """Commit what was written and return the new object's ID.
+    async def commit(self, *, timeout: float | None = None) -> _Answer:
+        """Commit what was written and return the op's answer: the new
+        object's ID for `objects.create`, the file's entry for `vfs.write`.
 
         Sends `mod.objects.commit_msg` and reads the one answer. astrald ends the
         op on that answer either way -- the repository writer accepts no further
@@ -857,15 +896,18 @@ class Writer:
             self._state = "discarded"
             await self._close()
             raise ProtocolError(f"{self._qs}: the stream ended before the commit answer")
-        if not isinstance(answer, ObjectID):
+        if not isinstance(answer, self._answer_type):
             self._state = "discarded"
             await self._close()
+            expected = getattr(
+                self._answer_type, "ASTRAL_TYPE", self._answer_type.__name__
+            )
             raise ProtocolError(
-                f"{self._qs}: expected 'object_id.sha256', got "
+                f"{self._qs}: expected {expected!r}, got "
                 f"{getattr(answer, 'ASTRAL_TYPE', type(answer).__name__)!r}"
             )
         self._state = "committed"
-        self._object_id = answer
+        self._answer = answer
         await self._close()
         return answer
 
@@ -883,15 +925,19 @@ class Writer:
         await self._stream.aclose()
 
 
-class WriterContext:
-    """What `Objects.create()` returns: the scope a `Writer` may exist in.
+class WriterContext(Generic[_Answer]):
+    """What `Objects.create()` and `Vfs.write()` return: the scope a `Writer`
+    may exist in.
 
     The query is routed on `__aenter__` and not on construction, so building one
     and discarding it opens nothing -- the same rule `StreamContext` follows.
     Public and exported, because it is the return type of a public method.
+
+    `answer` is the type the op answers the commit with, `ObjectID` unless
+    the op says otherwise; the writer refuses any other answer.
     """
 
-    __slots__ = ("_client", "_qs", "_kw", "_ack_timeout", "_writer")
+    __slots__ = ("_client", "_qs", "_kw", "_ack_timeout", "_answer_type", "_writer")
 
     def __init__(
         self,
@@ -899,14 +945,17 @@ class WriterContext:
         qs: str,
         kw: dict[str, Any],
         ack_timeout: float | None,
+        *,
+        answer: type[_Answer] = ObjectID,  # type: ignore[assignment]
     ) -> None:
         self._client = client
         self._qs = qs
         self._kw = kw
         self._ack_timeout = ack_timeout
-        self._writer: Writer | None = None
+        self._answer_type = answer
+        self._writer: Writer[_Answer] | None = None
 
-    async def __aenter__(self) -> Writer:
+    async def __aenter__(self) -> Writer[_Answer]:
         stream = await self._client.query(self._qs, **self._kw)
         try:
             first = await stream.first(timeout=self._ack_timeout)
@@ -922,7 +971,7 @@ class WriterContext:
             # the node's 32 workers with a repository writer open behind it.
             await stream.aclose()
             raise
-        self._writer = Writer(stream, self._qs, _WRITER_SCOPE)
+        self._writer = Writer(stream, self._qs, _WRITER_SCOPE, self._answer_type)
         return self._writer
 
     async def __aexit__(
@@ -1375,9 +1424,10 @@ class Objects(ModuleClient):
     ) -> bytes:
         """An object's bytes. **RAW** -- the response carries no object framing.
 
-        The only RAW op in the SDK. What comes back is what is stored: an astral
-        object reads back in its canonical form, stamp and type header included,
-        and a blob reads back as itself. Verified live.
+        One of the SDK's two RAW ops; `vfs.read` is the other. What comes back
+        is what is stored: an astral object reads back in its canonical form,
+        stamp and type header included, and a blob reads back as itself.
+        Verified live.
 
         `limit` omitted reads to the end of the object. **`limit=0` also reads to
         the end** -- that is astrald's spelling of "no limit" -- so it is refused
@@ -1737,7 +1787,7 @@ class Objects(ModuleClient):
         alloc: int | None = None,
         ack_timeout: float | None = 30.0,
         **kw: Any,
-    ) -> WriterContext:
+    ) -> WriterContext[ObjectID]:
         """`async with objects.create() as w:` -- a new object. **Mutates.**
 
         The node answers `ack`, then reads `blob` frames until

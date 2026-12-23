@@ -2172,3 +2172,61 @@ a disagreement for section 9.2.
 
 This supersedes every earlier section's action names and the tier argument of 11.16.
 The history above stays as it was written: it names the types of the revisions it records.
+
+## 11.21 Sections 1, 3.1 and 4.7 — the `vfs` module client, with named VFSes (AMENDED, implemented)
+
+The ticket "VFS: add named VFSes (every op takes a name)"
+(https://wiki.satforge.dev/doc/vfs-add-named-vfses-every-op-takes-a-name-JXFwaDKspJ) lets one
+identity hold several VFSes, told apart by name, and gives each identity limits that cover all its
+VFSes together: bytes, inodes and the number of VFSes.
+Its Solution plan, "Wire spec", is shared by astrald and every SDK. The SDK had no VFS client
+before it.
+
+**Amendment: `astral/api/vfs.py` is a module client, reached as `client.vfs`.** It
+declares `mod.vfs.entry`, `mod.vfs.info`, `mod.vfs.ref` and the three actions
+`mod.vfs.read_action`, `mod.vfs.write_action` and `mod.vfs.manage_action`, the constants
+`DEFAULT_NAME` (`default`) and `FLAG_FOLDER`, the error texts with `invalid name` and
+`no vfses left`, and one method for each of fourteen ops: `vfs.volumes`, `create`, `set_quota`,
+`set_evaluator`, `ls`, `stat`, `statfs`, `read`, `write`, `mkdir`, `move`, `remove`, `touch` and
+`chtimes`. `vfs.touch` takes no time and sets the node's; `vfs.chtimes` takes `path` and `time`,
+both required, and sets `ModTime` to exactly `time` (astrald `e4b41fca`, astral-docs `daaa334f`,
+the merges that added it).
+`vfs.authorize` has none: an app serves it and the node calls it. Every op that takes `vfs`, except
+`set_quota` and `set_evaluator`, takes `name` and sends it only when the caller gives one, so a call without it acts on the `default`
+VFS; the name rules are the node's to apply. The read and write actions implement
+`apply_constraints` by the wire spec's rule, so `Clause.allows` decides a clause that lists an
+identity (every VFS of it) or a `mod.vfs.ref` (that one VFS).
+
+**Limits belong to the identity** (operator, 2026-12-23, replacing the two levels of 2026-12-21).
+`set_quota` takes the identity and the optional `bytes`, `inodes` and `vfses`, sends only the ones
+given, so an omitted limit stays as it is on the node, and takes no `name`. There is no
+`set_identity_quota`. `mod.vfs.info` keeps `VFS`, `Name`, `Root`, `Usage`, `Quota`, `Inodes`,
+`InodeLimit` and `Evaluator`, where `Usage` and `Inodes` are now the identity's totals and `Quota`
+and `InodeLimit` its limits in effect, and ends with `VFSUsage` and `VFSInodes`, this VFS's own
+usage, then `VFSCount` and `VFSLimit`. A new VFS past the identity's VFS limit is answered
+`no vfses left` (`ERR_NO_VFSES_LEFT`).
+
+**One evaluator per identity** (operator, 2026-12-23). The evaluator belongs to the identity, not
+to one VFS, and answers for every VFS of it; the question it receives carries `Name`.
+`set_evaluator` takes the identity and the optional `endpoint`, which it sends only when given,
+and no `name`; an omitted or empty endpoint clears the evaluator, and the identity needs no VFS.
+`mod.vfs.info` keeps its twelve fields in the same order, and `Evaluator` reports the identity's
+evaluator, the same for every VFS of one identity.
+
+**The named-VFS facts are read ahead of their merge.** The types are read at astral-go
+`72c6462a`, the head of astral-go pull request #246, and `tests/vectors/vfs_types.json` is that
+revision's own `api/vfs` types written by `tests/vectors/vfs_types.go`. `Ref.VFS` is
+`*astral.Identity` there, a pointer like `Info.VFS`. No astrald or astral-docs revision carried
+named VFSes when the module was written, so the wire spec is the authority for how the node
+treats `name`. Moving these reads to the merges of named VFSes ends the exception.
+
+**`vfs.read` is the second RAW op** (section 4.7 named `objects.read` as the only one): the node
+answers raw bytes and rejects the query on every failure (astrald `mod/vfs/src/op_read.go` at
+`6e1d92d7`). **`vfs.write` is the second content writer and a body-input op**: it answers `ack`,
+reads `blob` frames until one `mod.objects.commit_msg`, then answers a `mod.vfs.entry`. The
+`objects.create` `Writer` and `WriterContext` take the commit answer's type as their one parameter,
+`ObjectID` unless an op says otherwise, so `vfs.write` reuses them unchanged in behaviour;
+`Writer.answer` is what the commit answered, and `Writer.object_id` is the content's ID for both.
+
+This supersedes section 4.7's statement that `objects.read` is the only RAW op and section 3.1's
+parenthesis saying the same, and adds `vfs.write` to section 4.7's body-input list.
