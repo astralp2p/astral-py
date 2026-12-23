@@ -525,13 +525,6 @@ ONE_INFO = Accept(objects=[frame(INFO)])
 
 OP_CASES: list[tuple[str, object, str, dict[str, object], dict[str, str]]] = [
     (OP_CREATE, ONE_ACK, "create", {"vfs": VFS_ID}, {"vfs": VFS_ID.hex()}),
-    (
-        OP_SET_EVALUATOR,
-        ONE_ACK,
-        "set_evaluator",
-        {"vfs": VFS_ID.hex()},
-        {"vfs": VFS_ID.hex()},
-    ),
     (OP_LS, Accept(eos=True), "ls", {}, {}),
     (OP_STAT, ONE_ENTRY, "stat", {"path": "/a.txt"}, {"path": "/a.txt"}),
     (OP_STATFS, ONE_INFO, "statfs", {}, {}),
@@ -609,9 +602,10 @@ class NameArgumentTest(VfsCase):
                 self.assertEqual(mock.queries, [])
 
     @bounded()
-    async def test_volumes_and_set_quota_take_no_name(self):
-        """Neither op takes `name`, so the keyword falls through to the query
-        keywords, which refuse it before a query leaves."""
+    async def test_volumes_set_quota_and_set_evaluator_take_no_name(self):
+        """None of the three ops takes `name`, so the keyword falls through to
+        the query keywords, which refuse it before a query leaves.
+        `vfs.set_quota` and `vfs.set_evaluator` act on the identity."""
         async with MockApphost() as mock:
             api = await self.vfs(mock)
             with self.assertRaises(TypeError):
@@ -620,6 +614,10 @@ class NameArgumentTest(VfsCase):
                 await api.set_quota(VFS_ID, name="notes")
             with self.assertRaises(TypeError):
                 await api.set_quota(VFS_ID, bytes=1, name="notes")
+            with self.assertRaises(TypeError):
+                await api.set_evaluator(VFS_ID, name="notes")
+            with self.assertRaises(TypeError):
+                await api.set_evaluator(VFS_ID, endpoint=EVALUATOR, name="notes")
         self.assertEqual(mock.queries, [])
 
     @bounded()
@@ -697,10 +695,34 @@ class OpTest(VfsCase):
 
     @bounded()
     async def test_set_evaluator_sends_the_endpoint_only_when_given(self):
-        _, sent = await self.run_op(
+        answer, sent = await self.run_op(
             OP_SET_EVALUATOR, ONE_ACK, "set_evaluator", VFS_ID, endpoint=EVALUATOR
         )
+        self.assertIsNone(answer)
         self.assertEqual(sent, {"vfs": VFS_ID.hex(), "endpoint": EVALUATOR})
+        # Omitted, the endpoint is not sent and the node clears the evaluator.
+        _, sent = await self.run_op(
+            OP_SET_EVALUATOR, ONE_ACK, "set_evaluator", VFS_ID.hex()
+        )
+        self.assertEqual(sent, {"vfs": VFS_ID.hex()})
+
+    @bounded()
+    async def test_set_evaluator_sends_no_name(self):
+        """The evaluator belongs to the identity and answers for every VFS of
+        it, so the query carries `vfs` and `endpoint` and never `name`
+        (parent wire spec, "Owner role and evaluator")."""
+        async with MockApphost(routes={OP_SET_EVALUATOR: ONE_ACK}) as mock:
+            api = await self.vfs(mock)
+            await api.set_evaluator(VFS_ID, endpoint=EVALUATOR)
+            await api.set_evaluator(VFS_ID, endpoint="")
+        self.assertEqual(
+            [q.query for q in mock.queries],
+            [
+                f"vfs.set_evaluator?endpoint=astral%3A%2F%2F{VFS_ID.hex()}"
+                f"%3Avfs.authorize&vfs={VFS_ID.hex()}",
+                f"vfs.set_evaluator?endpoint=&vfs={VFS_ID.hex()}",
+            ],
+        )
 
     @bounded()
     async def test_ls_answers_the_entries_and_sends_the_path(self):

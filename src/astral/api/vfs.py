@@ -10,7 +10,7 @@ op uses when the caller names none. Fourteen ops have a client below.
 | `vfs.volumes` | ST | `mod.vfs.info` per VFS, then `eos` | takes no `vfs` and no `name` |
 | `vfs.create` | RR | `ack` | `vfs` required, **mutates** |
 | `vfs.set_quota` | RR | `ack` | `vfs` required, takes no `name`, acts on the identity, **mutates** |
-| `vfs.set_evaluator` | RR | `ack` | `vfs` required, **mutates** |
+| `vfs.set_evaluator` | RR | `ack` | `vfs` required, takes no `name`, acts on the identity, **mutates** |
 | `vfs.ls` | ST | `mod.vfs.entry` per entry, then `eos` | |
 | `vfs.stat` | RR | `mod.vfs.entry` | |
 | `vfs.statfs` | RR | `mod.vfs.info` | |
@@ -48,8 +48,9 @@ error texts. Each claim names its file.
 
 ## Names
 
-**Every op that takes `vfs` takes `name` too, and sends it only when the
-caller gives one.** The node reads a missing `name` as `default`, so a call
+**Every op that takes `vfs` takes `name` too, except `vfs.set_quota` and
+`vfs.set_evaluator`, and sends it only when the caller gives one.** Those two
+act on the identity: its limits and its evaluator cover every VFS of it. The node reads a missing `name` as `default`, so a call
 without one acts on the default VFS exactly as it did before VFSes had names.
 An empty `name` is sent as given, and the node answers it `invalid name`. A
 name follows the rules of an entry name: valid UTF-8 of 1 to 255 bytes, no
@@ -262,7 +263,10 @@ class Info:
     effect. A limit of 0 means no limit, and a limit `vfs.set_quota` never set
     is reported with its config value. `evaluator` is the endpoint the node
     asks about a caller its own rules refuse,
-    `astral://<identity-or-alias>:<op>`, and empty means none.
+    `astral://<identity-or-alias>:<op>`, and empty means none. The evaluator
+    belongs to the identity and answers for every VFS of it, so every VFS of
+    one identity reports the same `evaluator` (parent wire spec, "Owner role
+    and evaluator").
     """
 
     vfs: Identity | None = wire("VFS", Ptr("identity"))
@@ -344,7 +348,7 @@ class ManageAction(Check):
     `vfs.volumes`, `vfs.create`, `vfs.set_quota` and `vfs.set_evaluator` ask
     it. `vfs_id` and `name` are both empty for an op over the whole set
     (`vfs.volumes`), and `name` is empty for an op on an identity rather than
-    one VFS (`vfs.set_quota`). It takes no
+    one VFS (`vfs.set_quota` and `vfs.set_evaluator`). It takes no
     constraints, so only a clause without one allows it (astral-go
     `api/vfs/actions.go` `ManageAction` at `72c6462a`).
     """
@@ -430,8 +434,9 @@ class Vfs(ModuleClient):
     async def create(
         self, vfs: Identity | str, *, name: str | None = None, **kw: Any
     ) -> None:
-        """Create the VFS `name` of `vfs`, with an empty root and no
-        evaluator. RR, one `ack`. **Mutates.**
+        """Create the VFS `name` of `vfs`, with an empty root. RR, one
+        `ack`. **Mutates.** The new VFS has no evaluator of its own: the
+        evaluator of `vfs`, if it names one, answers for it.
 
         A VFS that exists succeeds, changes nothing and counts nothing. The
         zero identity answers `not permitted` (astral-docs `vfs.create.md` at
@@ -483,16 +488,25 @@ class Vfs(ModuleClient):
         self,
         vfs: Identity | str,
         *,
-        name: str | None = None,
         endpoint: str | None = None,
         **kw: Any,
     ) -> None:
-        """Set or clear the evaluator of one VFS. RR, one `ack`. **Mutates.**
+        """Set or clear the evaluator of one identity, which answers for
+        every VFS of it. RR, one `ack`. **Mutates.**
 
         `endpoint` is `astral://<identity-or-alias>:<op>`; omitted, it is not
         sent and the op clears the evaluator. The node answers an endpoint of
         another form `invalid endpoint` (astral-docs `vfs.set_evaluator.md` at
         `daaa334f`).
+
+        Takes no `name`: the evaluator is the identity's, and the question the
+        node puts to it carries the `Name` of the VFS asked about. The keyword
+        falls through to the query keywords, which refuse it. The node asks
+        `mod.vfs.manage_action` with `VFSID` set and `Name` empty; without it,
+        only the identity itself goes on, naming `vfs.authorize` of any
+        identity or any op of itself. It refuses a query from the network and
+        needs no VFS of `vfs` to exist (parent wire spec, "Owner role and
+        evaluator").
         """
         if endpoint is not None and not isinstance(endpoint, str):
             raise BadArgumentType(
@@ -501,7 +515,6 @@ class Vfs(ModuleClient):
             )
         params = {
             "vfs": _vfs(vfs, OP_SET_EVALUATOR),
-            "name": _name(name, OP_SET_EVALUATOR),
             "endpoint": endpoint,
         }
         obj = await self._c.call_one(_query(OP_SET_EVALUATOR, params), **kw)
@@ -554,8 +567,8 @@ class Vfs(ModuleClient):
         name: str | None = None,
         **kw: Any,
     ) -> Info:
-        """The facts about one VFS: its root, its own usage and inodes and its
-        evaluator, and its identity's usage, VFS count and limits. RR, one
+        """The facts about one VFS: its root and its own usage and inodes,
+        and its identity's evaluator, usage, VFS count and limits. RR, one
         `mod.vfs.info`."""
         params = {"vfs": _vfs(vfs, OP_STATFS), "name": _name(name, OP_STATFS)}
         obj = await self._c.call_one(_query(OP_STATFS, params), **kw)

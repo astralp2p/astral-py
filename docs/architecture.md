@@ -2191,8 +2191,8 @@ declares `mod.vfs.entry`, `mod.vfs.info`, `mod.vfs.ref` and the three actions
 `chtimes`. `vfs.touch` takes no time and sets the node's; `vfs.chtimes` takes `path` and `time`,
 both required, and sets `ModTime` to exactly `time` (astrald `e4b41fca`, astral-docs `daaa334f`,
 the merges that added it).
-`vfs.authorize` has none: an app serves it and the node calls it. Every op that takes `vfs` takes
-`name` and sends it only when the caller gives one, so a call without it acts on the `default`
+`vfs.authorize` has none: an app serves it and the node calls it. Every op that takes `vfs`, except
+`set_quota` and `set_evaluator`, takes `name` and sends it only when the caller gives one, so a call without it acts on the `default`
 VFS; the name rules are the node's to apply. The read and write actions implement
 `apply_constraints` by the wire spec's rule, so `Clause.allows` decides a clause that lists an
 identity (every VFS of it) or a `mod.vfs.ref` (that one VFS).
@@ -2205,6 +2205,13 @@ given, so an omitted limit stays as it is on the node, and takes no `name`. Ther
 and `InodeLimit` its limits in effect, and ends with `VFSUsage` and `VFSInodes`, this VFS's own
 usage, then `VFSCount` and `VFSLimit`. A new VFS past the identity's VFS limit is answered
 `no vfses left` (`ERR_NO_VFSES_LEFT`).
+
+**One evaluator per identity** (operator, 2026-12-23). The evaluator belongs to the identity, not
+to one VFS, and answers for every VFS of it; the question it receives carries `Name`.
+`set_evaluator` takes the identity and the optional `endpoint`, which it sends only when given,
+and no `name`; an omitted or empty endpoint clears the evaluator, and the identity needs no VFS.
+`mod.vfs.info` keeps its twelve fields in the same order, and `Evaluator` reports the identity's
+evaluator, the same for every VFS of one identity.
 
 **The named-VFS facts are read ahead of their merge.** The types are read at astral-go
 `72c6462a`, the head of astral-go pull request #246, and `tests/vectors/vfs_types.json` is that
