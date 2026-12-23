@@ -29,8 +29,9 @@ pins, and change every contract's and expulsion's bytes, so the SDK reads them
 as those revisions write them before the pins move. Moving the astral-go pin to
 a revision that carries both ends the exception. `mod.apphost.register_request`
 and `mod.sys.register_manager_request` are another exception:
-`test_api_apphost` and `test_api_sys` read them at astral-go `8bfa2352`, which
-drops their permit lists, and moving the pins past that revision ends it.
+`test_api_apphost` reads the first at astral-go `9642644f`, where it is `Name`
+and `Icon`, and `test_api_sys` the second at `8bfa2352`, which drops its permit
+list, and moving the pins past those revisions ends it.
 `Contract.signable_text` is the third: `test_api_auth.ContractTextGoVectorTest`
 reads it at astral-go `951d5dbd`, whose `SignableText` is the line astrald
 `da2d816a` checks, and moving the astral-go pin to that revision ends it.

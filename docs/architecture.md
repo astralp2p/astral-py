@@ -2230,3 +2230,16 @@ reads `blob` frames until one `mod.objects.commit_msg`, then answers a `mod.vfs.
 
 This supersedes section 4.7's statement that `objects.read` is the only RAW op and section 3.1's
 parenthesis saying the same, and adds `vfs.write` to section 4.7's body-input list.
+
+## 11.22 Section 11.15 — the register request carries an icon and no VFS switch (AMENDED, implemented)
+
+astral-go `9642644f` gives `mod.apphost.register_request` two fields, `Name` and `Icon`
+(`api/apphost/register_request.go:23-26` there). An app creates its VFSes by using them and names
+their evaluator with `vfs.set_evaluator`.
+
+**Amendment: the request is `Name` and `Icon`.** `icon` is a `bytes16`, the bytes of an image
+file, empty for none. `Apphost.register` takes `icon` and loses `vfs` and `evaluator`, which fall
+through to the query keywords and are refused with `TypeError`. The request and its citations are
+read at `9642644f`.
+
+This supersedes 11.12's and 11.15's statements that the request declares `Vfs` and `Evaluator`.

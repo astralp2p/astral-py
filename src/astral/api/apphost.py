@@ -56,7 +56,7 @@ a property of astrald rather than an omission here:
 
 **Every `path:line` in this module is read at the revisions `tests/reference.py`
 pins, astrald `6974d9e7` and astral-go `1ec701ca`, except the register
-request's, which are read at astral-go `8bfa2352` (see `RegisterRequest`).**
+request's, which are read at astral-go `9642644f` (see `RegisterRequest`).**
 A claim that names astrald `0254e00c`, the merge of astrald pull request #835,
 cites a file by name and is read there by `SecurityNoteTest`. An
 identity argument travels under the key `identity` and `apphost.cancel`'s nonce
@@ -140,10 +140,10 @@ and cites its sources.
 
 **`apphost.register` reads one object off the channel after it accepts.** The
 query carries one argument, the registrant `nonce`, and
-`mod.apphost.register_request` carries the app's name and its VFS switches
-and no clause. astral-go `8bfa2352` sends both: its client presents one nonce
-per client and sends the object even when it is empty
-(`api/apphost/client/register.go:32-36,48-49,56` there). A node at the astrald
+`mod.apphost.register_request` carries the app's name and icon and no clause.
+astral-go `9642644f` sends both: its client presents one nonce per client and
+sends the object even when it is empty
+(`api/apphost/client/register.go:32-41,53-54,62` there). A node at the astrald
 pin cannot read that request (see `RegisterRequest`).
 
 **The node reads the object and refuses the removed query arguments.** It
@@ -333,45 +333,29 @@ class AccessToken:
 # --- the register request -------------------------------------------------
 #
 # The object `apphost.register` reads off the channel. It is read ahead of the
-# pins: it is astral-go's `api/apphost` type at `8bfa2352`, on the
-# astrald-interim line, whose field order is the wire order, and its field
-# list is `astral.BlueprintOf`'s answer there, which is what a node's
-# `objects.get_blueprint` sends (`mod/objects/src/module.go:238-256` at
-# astrald `6974d9e7`).
+# pins, at astral-go main `9642644f`, whose field order is the wire order.
 
 
 @record("mod.apphost.register_request")
 class RegisterRequest:
-    """What an app sends `apphost.register`, as astral-go `8bfa2352` declares
-    it (`api/apphost/register_request.go:9-27` there).
+    """What an app sends `apphost.register`, as astral-go `9642644f` declares
+    it (`api/apphost/register_request.go:9-26` there).
 
-    `name` is the app's own claim and the node does not verify it. The request
-    asks for no clauses: registration gives the app its hosting contract from
-    the host alone, one clause of `mod.apphost.hosted_identity_role`
-    (`storeAppContract` in `mod/apphost/src/op_register.go` at astrald
-    `0254e00c`), and the app asks for other clauses with
-    `apphost.request_contract` (`register_request.go:13-16`). astral-go
-    `7d6b9d6c` declares the same three fields.
-
-    `vfs` asks the node to create a VFS for the app, and `evaluator` asks it to
-    name the app the evaluator of that VFS. Each is a `Ptr(bool)`: `None` is
-    nil, `0x00` on the wire, and the node reads nil as true; a set value is
-    `0x01` then the `bool` byte. `evaluator` has no effect when `vfs` is false
-    (`register_request.go:18-22,25-26,30-37`).
+    `name` is the app's own claim and the node does not verify it. `icon` is
+    the bytes of the app's icon, an image file, and empty for none; the node
+    stores them as one object and neither reads nor verifies them (`:18-19`).
+    The request asks for no clauses: registration gives the app its hosting
+    contract from the host alone, and the app asks for other clauses with
+    `apphost.request_contract` (`:13-16`). It asks for no VFS and no evaluator
+    either: the app creates its VFSes by using them (`:21-22`).
 
     **A node at the astrald pin cannot read this request.** astrald
-    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has
-    two lists between `Name` and `Vfs`
-    (`api/apphost/register_request.go:24-30` at `1ec701ca`), so it reads the
-    bytes after `Name` as the length of a list and cannot decode the
-    request (inferred from the two field lists; design 11.12 records the same
-    break with the field counts the other way round). Moving the pins onto
-    astral-go `8bfa2352` and an astrald built on it ends that.
+    `6974d9e7` reads the type astral-go `1ec701ca` declares, which has four
+    fields after `Name` (`api/apphost/register_request.go:24-30` there).
     """
 
     name: str = wire("Name", Primitive("string8"))
-    vfs: bool | None = wire("Vfs", Ptr("bool"))
-    evaluator: bool | None = wire("Evaluator", Ptr("bool"))
+    icon: bytes = wire("Icon", Primitive("bytes16"))
 
 
 # --- argument coercion ---------------------------------------------------
@@ -426,15 +410,6 @@ def _app_name(value: str | None, op: str = OP_REGISTER) -> str | None:
     return value
 
 
-def _switch(value: bool | None, key: str, op: str = OP_REGISTER) -> bool | None:
-    """`RegisterRequest.vfs` and `.evaluator`: a `Ptr(bool)`, so `None` is
-    nil and anything but a `bool` is refused here with the op named. An `int`
-    is refused too, so `0` cannot pass for false."""
-    if value is None or isinstance(value, bool):
-        return value
-    raise BadArgumentType(f"{op}: {key} expects a bool or None, got {type(value).__name__}")
-
-
 # One implementation, on `ModuleClient`. These names stay because the call sites
 # and the tests spell them, but the bodies are the base class's: four spellings
 # of one encoder across six modules is how thirteen dialects start.
@@ -467,7 +442,7 @@ class Apphost(ModuleClient):
         # after a dropped one re-attaches to the registration the dropped call
         # filed only when it presents the same nonce, and an app calls again
         # with the client it called with, as astral-go's client does
-        # (`api/apphost/client/client.go:18-23,38` at `8bfa2352`). `register`
+        # (`api/apphost/client/client.go:19-22,47` at `9642644f`). `register`
         # draws the next one once a token arrives for this one.
         self._registrant = secrets.token_hex(16)
 
@@ -567,8 +542,7 @@ class Apphost(ModuleClient):
         self,
         *,
         name: str | None = None,
-        vfs: bool | None = None,
-        evaluator: bool | None = None,
+        icon: bytes = b"",
         **kw: Any,
     ) -> AccessToken:
         """Provision a fresh guest identity and a token for it. WA: one
@@ -581,8 +555,8 @@ class Apphost(ModuleClient):
         in `mod/apphost/src/op_register.go` at astrald `0254e00c`), and answers
         with the token, so this is the bootstrap an app with no credentials
         starts from. The request asks for no clauses; an app asks for them
-        with `apphost.request_contract` (`api/apphost/client/register.go:22-29`
-        at astral-go `8bfa2352`). The default gate admits it on an unclaimed
+        with `apphost.request_contract` (`api/apphost/client/register.go:22-30`
+        at astral-go `9642644f`). The default gate admits it on an unclaimed
         or claimed node, to a session with a token or without, and denies it
         on a fresh one, where `sys.register_manager` is the first app
         (`mod/apphost/src/config.go:85-111`). `name` is the app's own claim
@@ -592,7 +566,7 @@ class Apphost(ModuleClient):
         `nonce` argument: 128 random bits as 32 hex digits. A call after a
         dropped one therefore re-attaches to the registration the dropped call
         filed and receives its token, instead of filing another
-        (`register.go:32-36` there). The nonce outlives a call that ends
+        (`register.go:32-38` there). The nonce outlives a call that ends
         without a token, dropped or refused, so the next call re-attaches to a
         registration still open under it, whatever that call asks for. Once a
         token arrives the module client draws a new nonce, so one module client
@@ -609,27 +583,18 @@ class Apphost(ModuleClient):
         `passphrase` (`core/query_log.go:14` at astrald `411e9fce`); a node
         at the pin redacts the other two alone (`:12`) and logs the nonce.
 
-        `vfs` asks the node to create a VFS for the new identity, and
-        `evaluator` asks it to name the app the evaluator of that VFS at
-        `astral://<app identity>:vfs.authorize`. `None` sends the field nil,
-        which the node reads as true, so a request that names neither gets a
-        VFS the app evaluates; `evaluator` has no effect when `vfs` is false
-        (`api/apphost/register_request.go:18-22,30-37` at `8bfa2352`). The
-        node acts on them after it provisions the identity
-        (`op_register.go:90-92,280-304`).
+        `icon` is the bytes of an image file, at most 65535, which the approver
+        may see beside the name. The node creates no VFS: the app creates each
+        of its VFSes by using it (`api/apphost/register_request.go:18-22` at
+        `9642644f`).
 
-        All three are keyword-only, and the request travels as one object even
-        when every field is empty (`register.go:48-49` there). A `name` over 255
-        UTF-8 bytes raises `BadArgument` before a query leaves; a `vfs` or
-        `evaluator` that is neither a `bool` nor `None` raises
-        `BadArgumentType`. The removed `grant_permits` and `contract_permits`
-        fall through to the query keywords, which refuse them with `TypeError`.
+        Both are keyword-only, and the request travels as one object even when
+        it is empty (`register.go:53-54` there). A `name` over 255 UTF-8 bytes
+        raises `BadArgument` before a query leaves. The removed `vfs`,
+        `evaluator`, `grant_permits` and `contract_permits` fall through to the
+        query keywords, which refuse them with `TypeError`.
         """
-        req = RegisterRequest(
-            name=_app_name(name) or "",
-            vfs=_switch(vfs, "vfs"),
-            evaluator=_switch(evaluator, "evaluator"),
-        )
+        req = RegisterRequest(name=_app_name(name) or "", icon=icon)
         nonce = self._registrant
         qs = querystring.build(OP_REGISTER, _encode(_REGISTRANT, {"nonce": nonce}))
         answers = await self._c.call_with(qs, req, expect=1, **kw)
