@@ -233,7 +233,7 @@ class InteropRequestTest(LiveInteropCase):
         await self.learn(user)
 
         # b1. A fresh app on node1.
-        token = await node.apphost.register(name="astral-py-live-interop", vfs=False)
+        token = await node.apphost.register(name="astral-py-live-interop")
         app_id = token.identity
         say(f"registered app {app_id.text()[:12]}")
 

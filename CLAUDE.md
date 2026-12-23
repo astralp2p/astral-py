@@ -70,19 +70,16 @@ revisions. The captures of contracts from earlier nodes stay verbatim; the
 tests decode them with the nil flag inserted
 (`test_api_user.with_nil_request_id`). Moving the pins to an astrald and an
 astral-go that carry both fields ends this exception.
-**`mod.apphost.register_request` is read ahead of the pins too.** On the same
-line, astral-go `8bfa2352` drops `GrantPermits` and `ContractPermits`, so the
-request is `Name`, `Vfs` and `Evaluator`, and `apphost.register` presents a
+**`mod.apphost.register_request` is read ahead of the pins too**, at astral-go
+main `9642644f`: `Name` and `Icon`, and `apphost.register` presents a
 registrant nonce as its `nonce` argument, one per module client until a call
-receives its token. A node at the astrald pin still reads the permit lists and
-cannot read the request. The evidence is that revision's output
-(`REGISTER_GO_VECTORS` in
-`tests/test_api_apphost.py`, which holds astral-go's own golden hex), and the
-request's citations are read there (design 11.15). The same revision drops
-`GrantPermits` from `mod.sys.register_manager_request`, which the SDK reads
-there as well (`MANAGER_GO_VECTORS` in `tests/test_api_sys.py`). Moving the
-pins to an astrald and an astral-go without the permit lists ends this
-exception.
+receives its token. A node at the astrald pin reads other fields and cannot
+read the request. The evidence is that revision's output (`REGISTER_GO_VECTORS`
+in `tests/test_api_apphost.py`), and the request's citations are read there
+(design 11.22). astral-go `8bfa2352` drops `GrantPermits` from
+`mod.sys.register_manager_request`, which the SDK reads there
+(`MANAGER_GO_VECTORS` in `tests/test_api_sys.py`). Moving the pins past both
+revisions ends this exception.
 **The authorization model is read at astrald `0254e00c` and astral-go
 `7d6b9d6c`** (design 11.20), master at the merge of astrald pull request #835
 and the astral-go it requires (`go.mod:7`): contracts carry `mod.auth.clause`
