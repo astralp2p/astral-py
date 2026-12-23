@@ -2177,15 +2177,16 @@ The history above stays as it was written: it names the types of the revisions i
 
 The ticket "VFS: add named VFSes (every op takes a name)"
 (https://wiki.satforge.dev/doc/vfs-add-named-vfses-every-op-takes-a-name-JXFwaDKspJ) lets one
-identity hold several VFSes, told apart by name, and caps the total of each identity's VFSes.
+identity hold several VFSes, told apart by name, and gives each identity limits that cover all its
+VFSes together: bytes, inodes and the number of VFSes.
 Its Solution plan, "Wire spec", is shared by astrald and every SDK. The SDK had no VFS client
 before it.
 
 **Amendment: `astral/api/vfs.py` is a module client, reached as `client.vfs`.** It
 declares `mod.vfs.entry`, `mod.vfs.info`, `mod.vfs.ref` and the three actions
 `mod.vfs.read_action`, `mod.vfs.write_action` and `mod.vfs.manage_action`, the constants
-`DEFAULT_NAME` (`default`) and `FLAG_FOLDER`, the error texts with `invalid name`, and one method
-for each of fifteen ops: `vfs.volumes`, `create`, `set_quota`, `set_identity_quota`,
+`DEFAULT_NAME` (`default`) and `FLAG_FOLDER`, the error texts with `invalid name` and
+`no vfses left`, and one method for each of fourteen ops: `vfs.volumes`, `create`, `set_quota`,
 `set_evaluator`, `ls`, `stat`, `statfs`, `read`, `write`, `mkdir`, `move`, `remove`, `touch` and
 `chtimes`. `vfs.touch` takes no time and sets the node's; `vfs.chtimes` takes `path` and `time`,
 both required, and sets `ModTime` to exactly `time` (astrald `e4b41fca`, astral-docs `daaa334f`,
@@ -2196,8 +2197,17 @@ VFS; the name rules are the node's to apply. The read and write actions implemen
 `apply_constraints` by the wire spec's rule, so `Clause.allows` decides a clause that lists an
 identity (every VFS of it) or a `mod.vfs.ref` (that one VFS).
 
+**Limits belong to the identity** (operator, 2026-12-23, replacing the two levels of 2026-12-21).
+`set_quota` takes the identity and the optional `bytes`, `inodes` and `vfses`, sends only the ones
+given, so an omitted limit stays as it is on the node, and takes no `name`. There is no
+`set_identity_quota`. `mod.vfs.info` keeps `VFS`, `Name`, `Root`, `Usage`, `Quota`, `Inodes`,
+`InodeLimit` and `Evaluator`, where `Usage` and `Inodes` are now the identity's totals and `Quota`
+and `InodeLimit` its limits in effect, and ends with `VFSUsage` and `VFSInodes`, this VFS's own
+usage, then `VFSCount` and `VFSLimit`. A new VFS past the identity's VFS limit is answered
+`no vfses left` (`ERR_NO_VFSES_LEFT`).
+
 **The named-VFS facts are read ahead of their merge.** The types are read at astral-go
-`ed08bb35`, the head of astral-go pull request #246, and `tests/vectors/vfs_types.json` is that
+`72c6462a`, the head of astral-go pull request #246, and `tests/vectors/vfs_types.json` is that
 revision's own `api/vfs` types written by `tests/vectors/vfs_types.go`. `Ref.VFS` is
 `*astral.Identity` there, a pointer like `Info.VFS`. No astrald or astral-docs revision carried
 named VFSes when the module was written, so the wire spec is the authority for how the node

@@ -102,8 +102,8 @@ there. `RegisterManagerRequest.ContractPermits` keeps its name and now holds
 clauses. Prose that cites the pins by `path:line` stays a claim about the pins;
 a claim that names `0254e00c` cites the file by name.
 **`astral.api.vfs` is read ahead of the merge of named VFSes** (design
-11.21). Its types are read at astral-go `ed08bb35`, the head of astral-go pull
-request #246, which declares named VFSes, `mod.vfs.ref` and the identity cap;
+11.21). Its types are read at astral-go `72c6462a`, the head of astral-go pull
+request #246, which declares named VFSes, `mod.vfs.ref` and the identity's limits;
 `tests/vectors/vfs_types.json` is that revision's own output
 (`tests/vectors/vfs_types.go`). How the node treats `name` comes from the wire
 spec of the ticket "VFS: add named VFSes (every op takes a name)", since no

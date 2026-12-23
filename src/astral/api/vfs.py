@@ -3,14 +3,13 @@ and name.
 
 A VFS belongs to an identity and has a name. One identity may hold several
 VFSes, told apart by name, and the VFS named `DEFAULT_NAME` is the one every
-op uses when the caller names none. Fifteen ops have a client below.
+op uses when the caller names none. Fourteen ops have a client below.
 
 | Op | Mode | Answer | Notes |
 |---|---|---|---|
 | `vfs.volumes` | ST | `mod.vfs.info` per VFS, then `eos` | takes no `vfs` and no `name` |
 | `vfs.create` | RR | `ack` | `vfs` required, **mutates** |
-| `vfs.set_quota` | RR | `ack` | `vfs` required, **mutates** |
-| `vfs.set_identity_quota` | RR | `ack` | `vfs` required, takes no `name`, **mutates** |
+| `vfs.set_quota` | RR | `ack` | `vfs` required, takes no `name`, acts on the identity, **mutates** |
 | `vfs.set_evaluator` | RR | `ack` | `vfs` required, **mutates** |
 | `vfs.ls` | ST | `mod.vfs.entry` per entry, then `eos` | |
 | `vfs.stat` | RR | `mod.vfs.entry` | |
@@ -28,13 +27,13 @@ that op, and the node calls it; no app calls it.
 
 ## Where the facts come from
 
-**The types are read at astral-go `ed08bb35`, ahead of its merge.** That
+**The types are read at astral-go `72c6462a`, ahead of its merge.** That
 revision is the head of astral-go pull request #246, which declares named
 VFSes in `api/vfs`: `Name` in `mod.vfs.info` and in the three actions,
-`mod.vfs.ref`, the four identity fields of `mod.vfs.info`, `DefaultName`,
-`ErrInvalidName` and the method names `vfs.set_identity_quota` and
-`vfs.chtimes`. It follows the wire spec of the parent ticket "VFS: add named
-VFSes (every op takes a name)"
+`mod.vfs.ref`, the identity's limits and the VFS's own usage in
+`mod.vfs.info`, `DefaultName`, `ErrInvalidName`, `ErrNoVFSesLeft` and the
+method name `vfs.chtimes`. It follows the wire spec of the parent ticket
+"VFS: add named VFSes (every op takes a name)"
 (https://wiki.satforge.dev/doc/vfs-add-named-vfses-every-op-takes-a-name-JXFwaDKspJ,
 Solution plan, Wire spec), which is the authority for how the node treats
 `name`. No astrald or astral-docs revision carried named VFSes when this
@@ -60,7 +59,7 @@ authorizes the caller, and answers `invalid name` there.
 
 **`vfs` is an identity, never a directory name.** Every op binds it as
 `*astral.Identity`, which parses 66 hex characters or `anyone` and nothing else
-(astral-go `astral/identity.go` `ParseIdentity` at `ed08bb35`). This client
+(astral-go `astral/identity.go` `ParseIdentity` at `72c6462a`). This client
 parses the argument and refuses a name, as `astral.api.nodes` does. Omitted,
 it defaults to the caller on every op that does not require it.
 
@@ -104,6 +103,7 @@ __all__ = [
     "ERR_NO_INODES_LEFT",
     "ERR_NO_STORAGE",
     "ERR_NO_SUCH_VFS",
+    "ERR_NO_VFSES_LEFT",
     "ERR_QUOTA_EXCEEDED",
     "FLAG_FOLDER",
     "OP_CHTIMES",
@@ -114,7 +114,6 @@ __all__ = [
     "OP_READ",
     "OP_REMOVE",
     "OP_SET_EVALUATOR",
-    "OP_SET_IDENTITY_QUOTA",
     "OP_SET_QUOTA",
     "OP_STAT",
     "OP_STATFS",
@@ -136,9 +135,9 @@ __all__ = [
 OP_VOLUMES: Final = "vfs.volumes"
 OP_CREATE: Final = "vfs.create"
 OP_SET_QUOTA: Final = "vfs.set_quota"
-OP_SET_IDENTITY_QUOTA: Final = "vfs.set_identity_quota"
-"""New with the identity cap (parent wire spec, "Limits, two levels";
-astral-go `MethodSetIdentityQuota` at `ed08bb35`)."""
+"""Sets the limits of an identity, which cover all its VFSes together (parent
+wire spec, "Limits belong to the identity"). There is no
+`vfs.set_identity_quota`."""
 OP_SET_EVALUATOR: Final = "vfs.set_evaluator"
 OP_LS: Final = "vfs.ls"
 OP_STAT: Final = "vfs.stat"
@@ -151,19 +150,19 @@ OP_REMOVE: Final = "vfs.remove"
 OP_TOUCH: Final = "vfs.touch"
 OP_CHTIMES: Final = "vfs.chtimes"
 # The names above are astral-go's `Method*` constants (`api/vfs/module.go` at
-# `ed08bb35`).
+# `72c6462a`).
 
 DEFAULT_NAME: Final = "default"
 """The name of the VFS an op acts on when the caller names none. astral-go's
-`DefaultName` (`api/vfs/name.go` at `ed08bb35`)."""
+`DefaultName` (`api/vfs/name.go` at `72c6462a`)."""
 
 FLAG_FOLDER: Final = 1 << 0
 """Bit 0 of `Entry.flags`: set for a folder, clear for a file. Bits 1 to 15
 are zero in this version (astral-go `api/vfs/entry.go` `FlagFolder` at
-`ed08bb35`)."""
+`72c6462a`)."""
 
 # The error texts, each an `error_message` that surfaces as `RemoteError` with
-# this `message`, each astral-go's (`api/vfs/errors.go` at `ed08bb35`);
+# this `message`, each astral-go's (`api/vfs/errors.go` at `72c6462a`);
 # `ERR_NOT_PERMITTED` is `auth.ErrNotPermitted`'s text.
 ERR_NOT_PERMITTED: Final = "not permitted"
 ERR_NO_SUCH_VFS: Final = "no such vfs"
@@ -177,14 +176,20 @@ ERR_IS_A_FOLDER: Final = "is a folder"
 ERR_ALREADY_EXISTS: Final = "already exists"
 ERR_FOLDER_NOT_EMPTY: Final = "folder not empty"
 ERR_QUOTA_EXCEEDED: Final = "quota exceeded"
+"""A change that would take the identity's bytes over its byte limit."""
 ERR_NO_INODES_LEFT: Final = "no inodes left"
+"""A change that would take the identity's inodes over its inode limit."""
+ERR_NO_VFSES_LEFT: Final = "no vfses left"
+"""A new VFS for an identity that already holds as many VFSes as its VFS
+limit; nothing is created. astral-go's `ErrNoVFSesLeft` (parent wire spec,
+"Limits belong to the identity")."""
 ERR_INVALID_TIME: Final = "invalid time"
 ERR_NO_STORAGE: Final = "no storage"
 ERR_INVALID_ENDPOINT: Final = "invalid endpoint"
 
 _NAME_MAX: Final = 255
 """The longest name in bytes (astral-go `api/vfs/name.go` `MaxNameLen` at
-`ed08bb35`)."""
+`72c6462a`)."""
 
 _UINT64_MAX: Final = (1 << 64) - 1
 
@@ -205,6 +210,7 @@ _SPECS: Final[dict[str, Spec]] = {
     "time": Primitive("time"),
     "to": Primitive("string16"),
     "vfs": Primitive("identity"),
+    "vfses": Primitive("uint64"),
 }
 
 
@@ -214,7 +220,7 @@ _SPECS: Final[dict[str, Spec]] = {
 @record("mod.vfs.entry")
 class Entry:
     """One name in a folder (astral-go `api/vfs/entry.go` `Entry` at
-    `ed08bb35`; named VFSes leave it unchanged).
+    `72c6462a`; named VFSes leave it unchanged).
 
     `id` is the `Object ID` of the content for a file and of the folder's
     `mod.vfs.directory` for a folder, so a file's size is `id.size`. The folder
@@ -239,21 +245,24 @@ class Entry:
 
 @record("mod.vfs.info")
 class Info:
-    """The facts about one VFS: astral-go `ed08bb35`'s `Info`
-    (`api/vfs/info.go`), with `Name` after `VFS` and the four identity fields
-    after `Evaluator`, as the parent wire spec orders them.
+    """The facts about one VFS and the limits of its identity: astral-go
+    `72c6462a`'s `Info` (`api/vfs/info.go`), with `Name` after `VFS` and this
+    VFS's own usage and the VFS count after `Evaluator`, as the parent wire
+    spec orders them.
 
-    `usage` counts the bytes of file content, each distinct `Object ID` once.
-    `quota` and `inode_limit` are this VFS's limits, and 0 means no limit.
-    `inodes` counts the entries of the VFS, files and folders, and not the
-    root. `evaluator` is the endpoint the node asks about a caller its own rules
-    refuse, `astral://<identity-or-alias>:<op>`, and empty means none.
-
-    The identity fields report the cap over every VFS of `vfs`:
-    `identity_usage` and `identity_inodes` are the sums of `usage` and
-    `inodes` over them, where content held by two VFSes counts in each, and
-    `identity_quota` and `identity_inode_limit` are the cap, 0 meaning none
-    (parent wire spec, "Limits, two levels"). A change must fit both levels.
+    Limits belong to the identity and cover all its VFSes together; no VFS
+    has limits of its own (parent wire spec, "Limits belong to the
+    identity"). `usage` and `inodes` are the identity's totals, the sums over
+    every VFS of `vfs`, where content held by two VFSes counts in each.
+    `quota` and `inode_limit` are the identity's byte and inode limits in
+    effect. `vfs_usage` and `vfs_inodes` are this VFS's own: the bytes of file
+    content, each distinct `Object ID` once, and the entries, files and
+    folders, not counting the root. `vfs_count` is the number of the
+    identity's VFSes, `default` included, and `vfs_limit` its VFS limit in
+    effect. A limit of 0 means no limit, and a limit `vfs.set_quota` never set
+    is reported with its config value. `evaluator` is the endpoint the node
+    asks about a caller its own rules refuse,
+    `astral://<identity-or-alias>:<op>`, and empty means none.
     """
 
     vfs: Identity | None = wire("VFS", Ptr("identity"))
@@ -264,10 +273,10 @@ class Info:
     inodes: int = wire("Inodes", Primitive("uint64"))
     inode_limit: int = wire("InodeLimit", Primitive("uint64"))
     evaluator: str = wire("Evaluator", Primitive("string8"))
-    identity_usage: int = wire("IdentityUsage", Primitive("uint64"))
-    identity_quota: int = wire("IdentityQuota", Primitive("uint64"))
-    identity_inodes: int = wire("IdentityInodes", Primitive("uint64"))
-    identity_inode_limit: int = wire("IdentityInodeLimit", Primitive("uint64"))
+    vfs_usage: int = wire("VFSUsage", Primitive("uint64"))
+    vfs_inodes: int = wire("VFSInodes", Primitive("uint64"))
+    vfs_count: int = wire("VFSCount", Primitive("uint64"))
+    vfs_limit: int = wire("VFSLimit", Primitive("uint64"))
 
 
 @record("mod.vfs.ref")
@@ -279,7 +288,7 @@ class Ref:
     of the same identity (`ReadAction.apply_constraints`).
 
     `vfs` is a pointer field with a presence byte, as `Info.vfs` and every
-    action's `VFSID` are: astral-go `ed08bb35` declares `VFS *astral.Identity`
+    action's `VFSID` are: astral-go `72c6462a` declares `VFS *astral.Identity`
     (`api/vfs/ref.go` `Ref`).
     """
 
@@ -295,7 +304,7 @@ class ReadAction(Check):
     `path` is the path the op names, as sent, and is empty for an action on the
     whole VFS (`vfs.statfs`, a read by `Object ID`). The node always sets the
     resolved name, `default` included (astral-go `api/vfs/actions.go`
-    `ReadAction` at `ed08bb35`).
+    `ReadAction` at `72c6462a`).
     It is also the question an evaluator receives.
     """
 
@@ -315,7 +324,7 @@ class WriteAction(Check):
 
     The write ops ask it: `vfs.write`, `vfs.mkdir`, `vfs.move` (once for each
     of its two paths), `vfs.remove`, `vfs.touch` and `vfs.chtimes` (astral-go
-    `api/vfs/actions.go` `WriteAction` at `ed08bb35`; astral-docs
+    `api/vfs/actions.go` `WriteAction` at `72c6462a`; astral-docs
     `vfs.chtimes.md` at `daaa334f`).
     """
 
@@ -332,12 +341,12 @@ class WriteAction(Check):
 class ManageAction(Check):
     """Permission for the actor to administer VFSes.
 
-    `vfs.volumes`, `vfs.create`, `vfs.set_quota`, `vfs.set_identity_quota`
-    and `vfs.set_evaluator` ask it. `vfs_id` and `name` are both empty for an
-    op over the whole set (`vfs.volumes`), and `name` is empty for an op on an
-    identity rather than one VFS (`vfs.set_identity_quota`). It takes no
+    `vfs.volumes`, `vfs.create`, `vfs.set_quota` and `vfs.set_evaluator` ask
+    it. `vfs_id` and `name` are both empty for an op over the whole set
+    (`vfs.volumes`), and `name` is empty for an op on an identity rather than
+    one VFS (`vfs.set_quota`). It takes no
     constraints, so only a clause without one allows it (astral-go
-    `api/vfs/actions.go` `ManageAction` at `ed08bb35`).
+    `api/vfs/actions.go` `ManageAction` at `72c6462a`).
     """
 
     vfs_id: Identity | None = wire("VFSID", Ptr("identity"))
@@ -347,7 +356,7 @@ class ManageAction(Check):
 def _covers(constraints: Any, vfs_id: Identity | None, name: str) -> bool:
     """Whether a constraints bundle covers the VFS `name` of `vfs_id`.
 
-    The parent wire spec's rule, astral-go `ed08bb35`'s `lists`
+    The parent wire spec's rule, astral-go `72c6462a`'s `lists`
     (`api/vfs/actions.go`): a member that is a non-zero
     identity covers every VFS of that identity, and a `Ref` with a non-zero
     `vfs` and a valid `name` covers that one VFS. Any other member makes the
@@ -378,7 +387,7 @@ def _covers(constraints: Any, vfs_id: Identity | None, name: str) -> bool:
 def _valid_name(name: str) -> bool:
     """The rules of an entry name, which a VFS name follows: valid UTF-8 of 1
     to 255 bytes, no `/`, no NUL, and not `.` or `..` (astral-go
-    `api/vfs/name.go` `ValidateVFSName` and `Ref.IsValid` at `ed08bb35`)."""
+    `api/vfs/name.go` `ValidateVFSName` and `Ref.IsValid` at `72c6462a`)."""
     if not isinstance(name, str) or name in (".", "..") or "/" in name or "\0" in name:
         return False
     try:
@@ -421,11 +430,14 @@ class Vfs(ModuleClient):
     async def create(
         self, vfs: Identity | str, *, name: str | None = None, **kw: Any
     ) -> None:
-        """Create the VFS `name` of `vfs`, with an empty root, the default
-        limits and no evaluator. RR, one `ack`. **Mutates.**
+        """Create the VFS `name` of `vfs`, with an empty root and no
+        evaluator. RR, one `ack`. **Mutates.**
 
-        A VFS that exists succeeds and changes nothing. The zero identity
-        answers `not permitted` (astral-docs `vfs.create.md` at `daaa334f`).
+        A VFS that exists succeeds, changes nothing and counts nothing. The
+        zero identity answers `not permitted` (astral-docs `vfs.create.md` at
+        `daaa334f`). When the identity already holds as many VFSes as its VFS
+        limit, the node answers `no vfses left` and creates nothing (parent
+        wire spec, "Limits belong to the identity").
         """
         obj = await self._c.call_one(
             _query(OP_CREATE, {"vfs": _vfs(vfs, OP_CREATE), "name": _name(name, OP_CREATE)}),
@@ -437,53 +449,35 @@ class Vfs(ModuleClient):
         self,
         vfs: Identity | str,
         *,
-        name: str | None = None,
         bytes: int | None = None,  # noqa: A002 -- the op's argument is `bytes`
         inodes: int | None = None,
+        vfses: int | None = None,
         **kw: Any,
     ) -> None:
-        """Set the byte limit and the inode limit of one VFS. RR, one `ack`.
-        **Mutates.**
+        """Set the limits of one identity, which cover all its VFSes
+        together. RR, one `ack`. **Mutates.**
 
-        The op sets both limits, so an omitted argument, which is not sent,
-        removes that limit; 0 means no limit. A limit below the current usage
-        is accepted and refuses further growth (astral-docs `vfs.set_quota.md`
-        at `daaa334f`).
+        `bytes` limits the sum of `Usage` over the identity's VFSes, `inodes`
+        the sum of `Inodes`, and `vfses` the number of its VFSes, `default`
+        included. Each is sent only when given, and an omitted one leaves that
+        limit as it is, so a limit never set keeps following the node's
+        config; 0 means no limit. A limit below the current usage or count is
+        accepted: it refuses growth and new VFSes, and removes nothing.
+
+        Takes no `name`: the limits are the identity's, and the keyword falls
+        through to the query keywords, which refuse it. The node asks
+        `mod.vfs.manage_action` with `VFSID` set and `Name` empty, refuses a
+        query from the network and the zero identity, and needs no VFS of
+        `vfs` to exist (parent wire spec, "Limits belong to the identity").
         """
         params = {
             "vfs": _vfs(vfs, OP_SET_QUOTA),
-            "name": _name(name, OP_SET_QUOTA),
             "bytes": _uint64(bytes, OP_SET_QUOTA, "bytes"),
             "inodes": _uint64(inodes, OP_SET_QUOTA, "inodes"),
+            "vfses": _uint64(vfses, OP_SET_QUOTA, "vfses"),
         }
         obj = await self._c.call_one(_query(OP_SET_QUOTA, params), **kw)
         self._expect(obj, Ack, OP_SET_QUOTA)
-
-    async def set_identity_quota(
-        self,
-        vfs: Identity | str,
-        *,
-        bytes: int | None = None,  # noqa: A002 -- the op's argument is `bytes`
-        inodes: int | None = None,
-        **kw: Any,
-    ) -> None:
-        """Set the cap over every VFS of one identity. RR, one `ack`.
-        **Mutates.**
-
-        Takes no `name`: the cap is the identity's, and a change to any of its
-        VFSes must fit both that VFS's limits and this cap. `bytes` and
-        `inodes` are sent only when given, and 0 means no cap. The node asks
-        `mod.vfs.manage_action` with `VFSID` set and `Name` empty, refuses a
-        query from the network, and needs no VFS of `vfs` to exist (parent
-        wire spec, "Limits, two levels").
-        """
-        params = {
-            "vfs": _vfs(vfs, OP_SET_IDENTITY_QUOTA),
-            "bytes": _uint64(bytes, OP_SET_IDENTITY_QUOTA, "bytes"),
-            "inodes": _uint64(inodes, OP_SET_IDENTITY_QUOTA, "inodes"),
-        }
-        obj = await self._c.call_one(_query(OP_SET_IDENTITY_QUOTA, params), **kw)
-        self._expect(obj, Ack, OP_SET_IDENTITY_QUOTA)
 
     async def set_evaluator(
         self,
@@ -560,8 +554,9 @@ class Vfs(ModuleClient):
         name: str | None = None,
         **kw: Any,
     ) -> Info:
-        """The facts about one VFS: its root, usage, inodes, limits and
-        evaluator, and its identity's cap. RR, one `mod.vfs.info`."""
+        """The facts about one VFS: its root, its own usage and inodes and its
+        evaluator, and its identity's usage, VFS count and limits. RR, one
+        `mod.vfs.info`."""
         params = {"vfs": _vfs(vfs, OP_STATFS), "name": _name(name, OP_STATFS)}
         obj = await self._c.call_one(_query(OP_STATFS, params), **kw)
         return self._expect(obj, Info, OP_STATFS)
@@ -615,8 +610,8 @@ class Vfs(ModuleClient):
 
         A refusal before the `ack`, `is a folder` or `not a folder` among them,
         raises `RemoteError` on entering the scope. One after it, `quota
-        exceeded` among them, raises `RemoteError` from `commit()` and changes
-        nothing. `ack_timeout` bounds the `ack` alone, as on `objects.create`.
+        exceeded` or `no inodes left` when the identity would pass its limit
+        among them, raises `RemoteError` from `commit()` and changes nothing. `ack_timeout` bounds the `ack` alone, as on `objects.create`.
         """
         qs = _query(OP_WRITE, _target(path, vfs, name, OP_WRITE))
         return WriterContext(self._c, qs, kw, ack_timeout, answer=Entry)

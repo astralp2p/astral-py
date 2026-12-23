@@ -4,7 +4,7 @@
   spec of the parent ticket "VFS: add named VFSes (every op takes a name)"
   gives (`WIRE_SPEC`), which is the authority for field order. Then against
   astral-go's own types: `vectors/vfs_types.json` is the output of
-  `vectors/vfs_types.go`, built inside astral-go `ed08bb35`, the head of
+  `vectors/vfs_types.go`, built inside astral-go `72c6462a`, the head of
   astral-go pull request #246, which encodes that revision's `api/vfs` types
   (the file's `Source` says exactly how). Each value round-trips through
   binary, JSON and text, and its ObjectID is astral-go's.
@@ -44,6 +44,7 @@ from astral.api.vfs import (
     ERR_NO_INODES_LEFT,
     ERR_NO_STORAGE,
     ERR_NO_SUCH_VFS,
+    ERR_NO_VFSES_LEFT,
     ERR_QUOTA_EXCEEDED,
     FLAG_FOLDER,
     OP_CHTIMES,
@@ -54,7 +55,6 @@ from astral.api.vfs import (
     OP_READ,
     OP_REMOVE,
     OP_SET_EVALUATOR,
-    OP_SET_IDENTITY_QUOTA,
     OP_SET_QUOTA,
     OP_STAT,
     OP_STATFS,
@@ -148,10 +148,10 @@ WIRE_SPEC: dict[str, list[tuple[str, object]]] = {
         ("Inodes", UINT64),
         ("InodeLimit", UINT64),
         ("Evaluator", STRING8),
-        ("IdentityUsage", UINT64),
-        ("IdentityQuota", UINT64),
-        ("IdentityInodes", UINT64),
-        ("IdentityInodeLimit", UINT64),
+        ("VFSUsage", UINT64),
+        ("VFSInodes", UINT64),
+        ("VFSCount", UINT64),
+        ("VFSLimit", UINT64),
     ],
     "mod.vfs.ref": [("VFS", IDENTITY_PTR), ("Name", STRING8)],
     "mod.vfs.read_action": CHECK
@@ -161,7 +161,7 @@ WIRE_SPEC: dict[str, list[tuple[str, object]]] = {
     "mod.vfs.manage_action": CHECK + [("VFSID", IDENTITY_PTR), ("Name", STRING8)],
 }
 """The parent wire spec's field lists, in wire order, with the widths
-astral-go `ed08bb35` declares. `mod.vfs.entry` is unchanged by the spec; the
+astral-go `72c6462a` declares. `mod.vfs.entry` is unchanged by the spec; the
 action fields are `auth.Check`'s `Nonce` and `ActorID`. `Ref.VFS` is
 `*astral.Identity` there, a pointer like `Info.VFS`."""
 
@@ -173,15 +173,15 @@ INFO = Info(
     vfs=VFS_ID,
     name="notes",
     root=ID_A,
-    usage=6,
+    usage=12,
     quota=1073741824,
-    inodes=1,
+    inodes=3,
     inode_limit=1000000,
     evaluator=EVALUATOR,
-    identity_usage=12,
-    identity_quota=4294967296,
-    identity_inodes=3,
-    identity_inode_limit=5000,
+    vfs_usage=6,
+    vfs_inodes=1,
+    vfs_count=2,
+    vfs_limit=16,
 )
 
 VALUES: dict[str, object] = {
@@ -241,8 +241,8 @@ class WireSpecTest(unittest.TestCase):
 
     def test_name_follows_the_identity_in_every_named_type(self):
         """The one rule the spec adds to the existing types: `Name` right after
-        the field naming the identity, and the identity fields after
-        `Evaluator`."""
+        the field naming the identity, and this VFS's own usage and the VFS
+        count after `Evaluator`."""
         for cls, before in (
             (Info, "VFS"),
             (Ref, "VFS"),
@@ -256,7 +256,7 @@ class WireSpecTest(unittest.TestCase):
         names = [f.wire_name for f in Info.FIELDS]
         self.assertEqual(
             names[names.index("Evaluator") + 1 :],
-            ["IdentityUsage", "IdentityQuota", "IdentityInodes", "IdentityInodeLimit"],
+            ["VFSUsage", "VFSInodes", "VFSCount", "VFSLimit"],
         )
 
     def test_every_blueprint_is_the_go_codec_s(self):
@@ -354,6 +354,7 @@ class SurfaceTest(unittest.TestCase):
                 ERR_FOLDER_NOT_EMPTY,
                 ERR_QUOTA_EXCEEDED,
                 ERR_NO_INODES_LEFT,
+                ERR_NO_VFSES_LEFT,
                 ERR_INVALID_TIME,
                 ERR_NO_STORAGE,
                 ERR_INVALID_ENDPOINT,
@@ -370,6 +371,7 @@ class SurfaceTest(unittest.TestCase):
                 "folder not empty",
                 "quota exceeded",
                 "no inodes left",
+                "no vfses left",
                 "invalid time",
                 "no storage",
                 "invalid endpoint",
@@ -378,19 +380,22 @@ class SurfaceTest(unittest.TestCase):
 
     def test_the_op_names_are_the_vfs_ops_but_authorize(self):
         ops = {
-            OP_VOLUMES, OP_CREATE, OP_SET_QUOTA, OP_SET_IDENTITY_QUOTA,
-            OP_SET_EVALUATOR, OP_LS, OP_STAT, OP_STATFS, OP_READ, OP_WRITE,
-            OP_MKDIR, OP_MOVE, OP_REMOVE, OP_TOUCH, OP_CHTIMES,
+            OP_VOLUMES, OP_CREATE, OP_SET_QUOTA, OP_SET_EVALUATOR, OP_LS,
+            OP_STAT, OP_STATFS, OP_READ, OP_WRITE, OP_MKDIR, OP_MOVE,
+            OP_REMOVE, OP_TOUCH, OP_CHTIMES,
         }
         self.assertEqual(
             {op.removeprefix("vfs.") for op in ops},
             {
-                "volumes", "create", "set_quota", "set_identity_quota",
-                "set_evaluator", "ls", "stat", "statfs", "read", "write",
-                "mkdir", "move", "remove", "touch", "chtimes",
+                "volumes", "create", "set_quota", "set_evaluator", "ls",
+                "stat", "statfs", "read", "write", "mkdir", "move", "remove",
+                "touch", "chtimes",
             },
         )
         self.assertFalse(any(name.startswith("OP_AUTH") for name in vfs_module.__all__))
+        self.assertNotIn("OP_SET_IDENTITY_QUOTA", vfs_module.__all__)
+        self.assertFalse(hasattr(vfs_module, "OP_SET_IDENTITY_QUOTA"))
+        self.assertFalse(hasattr(Vfs, "set_identity_quota"))
         for op in ops:
             with self.subTest(op=op):
                 self.assertTrue(callable(getattr(Vfs, op.removeprefix("vfs."))))
@@ -520,7 +525,6 @@ ONE_INFO = Accept(objects=[frame(INFO)])
 
 OP_CASES: list[tuple[str, object, str, dict[str, object], dict[str, str]]] = [
     (OP_CREATE, ONE_ACK, "create", {"vfs": VFS_ID}, {"vfs": VFS_ID.hex()}),
-    (OP_SET_QUOTA, ONE_ACK, "set_quota", {"vfs": VFS_ID}, {"vfs": VFS_ID.hex()}),
     (
         OP_SET_EVALUATOR,
         ONE_ACK,
@@ -605,7 +609,7 @@ class NameArgumentTest(VfsCase):
                 self.assertEqual(mock.queries, [])
 
     @bounded()
-    async def test_volumes_and_set_identity_quota_take_no_name(self):
+    async def test_volumes_and_set_quota_take_no_name(self):
         """Neither op takes `name`, so the keyword falls through to the query
         keywords, which refuse it before a query leaves."""
         async with MockApphost() as mock:
@@ -613,7 +617,9 @@ class NameArgumentTest(VfsCase):
             with self.assertRaises(TypeError):
                 await api.volumes(name="notes")
             with self.assertRaises(TypeError):
-                await api.set_identity_quota(VFS_ID, name="notes")
+                await api.set_quota(VFS_ID, name="notes")
+            with self.assertRaises(TypeError):
+                await api.set_quota(VFS_ID, bytes=1, name="notes")
         self.assertEqual(mock.queries, [])
 
     @bounded()
@@ -651,35 +657,43 @@ class OpTest(VfsCase):
         self.assertEqual(sent, {"vfs": VFS_ID.hex(), "name": "notes"})
 
     @bounded()
-    async def test_set_quota_sends_each_limit_only_when_given(self):
-        _, sent = await self.run_op(
-            OP_SET_QUOTA, ONE_ACK, "set_quota", VFS_ID, name="notes", bytes=2147483648
-        )
-        self.assertEqual(sent, {"vfs": VFS_ID.hex(), "name": "notes", "bytes": "2147483648"})
-        _, sent = await self.run_op(
-            OP_SET_QUOTA, ONE_ACK, "set_quota", VFS_ID, bytes=0, inodes=5000
-        )
-        self.assertEqual(sent, {"vfs": VFS_ID.hex(), "bytes": "0", "inodes": "5000"})
-
-    @bounded()
-    async def test_set_identity_quota_sends_vfs_and_the_cap(self):
+    async def test_set_quota_sends_vfs_and_the_three_limits_of_the_identity(self):
         answer, sent = await self.run_op(
-            OP_SET_IDENTITY_QUOTA,
+            OP_SET_QUOTA,
             ONE_ACK,
-            "set_identity_quota",
+            "set_quota",
             VFS_ID,
             bytes=(1 << 64) - 1,
             inodes=10,
+            vfses=4,
         )
         self.assertIsNone(answer)
         self.assertEqual(
             sent,
-            {"vfs": VFS_ID.hex(), "bytes": "18446744073709551615", "inodes": "10"},
+            {
+                "vfs": VFS_ID.hex(),
+                "bytes": "18446744073709551615",
+                "inodes": "10",
+                "vfses": "4",
+            },
         )
-        _, sent = await self.run_op(
-            OP_SET_IDENTITY_QUOTA, ONE_ACK, "set_identity_quota", VFS_ID.hex()
-        )
-        self.assertEqual(sent, {"vfs": VFS_ID.hex()})
+
+    @bounded()
+    async def test_set_quota_sends_each_limit_only_when_given(self):
+        """An omitted limit is not sent, so the node leaves it as it is."""
+        for kwargs, limits in (
+            ({}, {}),
+            ({"bytes": 2147483648}, {"bytes": "2147483648"}),
+            ({"inodes": 5000}, {"inodes": "5000"}),
+            ({"vfses": 0}, {"vfses": "0"}),
+            ({"bytes": 0, "vfses": 2}, {"bytes": "0", "vfses": "2"}),
+        ):
+            with self.subTest(kwargs=kwargs):
+                _, sent = await self.run_op(
+                    OP_SET_QUOTA, ONE_ACK, "set_quota", VFS_ID.hex(), **kwargs
+                )
+                self.assertEqual(sent, {"vfs": VFS_ID.hex(), **limits})
+                self.assertNotIn("name", sent)
 
     @bounded()
     async def test_set_evaluator_sends_the_endpoint_only_when_given(self):
@@ -772,7 +786,8 @@ class OpTest(VfsCase):
             (OP_STAT, "stat", ("/a",), {"name": ""}, ERR_INVALID_NAME),
             (OP_LS, "ls", (), {"name": "missing"}, ERR_NO_SUCH_VFS),
             (OP_CREATE, "create", (VFS_ID,), {"name": "notes"}, ERR_NOT_PERMITTED),
-            (OP_SET_IDENTITY_QUOTA, "set_identity_quota", (VFS_ID,), {}, ERR_NOT_PERMITTED),
+            (OP_CREATE, "create", (VFS_ID,), {"name": "photos"}, ERR_NO_VFSES_LEFT),
+            (OP_SET_QUOTA, "set_quota", (VFS_ID,), {}, ERR_NOT_PERMITTED),
         ):
             with self.subTest(op=op):
                 route = Accept(objects=[error_frame(text)])
@@ -810,9 +825,13 @@ class OpTest(VfsCase):
             with self.assertRaises(BadArgument):
                 await api.set_quota(VFS_ID, bytes=-1)
             with self.assertRaises(BadArgument):
-                await api.set_identity_quota(VFS_ID, inodes=1 << 64)
+                await api.set_quota(VFS_ID, inodes=1 << 64)
+            with self.assertRaises(BadArgument):
+                await api.set_quota(VFS_ID, vfses=-1)
             with self.assertRaises(BadArgumentType):
-                await api.set_identity_quota(VFS_ID, bytes=True)
+                await api.set_quota(VFS_ID, bytes=True)
+            with self.assertRaises(BadArgumentType):
+                await api.set_quota(VFS_ID, vfses="16")  # type: ignore[arg-type]
             with self.assertRaises(BadArgumentType):
                 await api.read("/a", offset="1")  # type: ignore[arg-type]
             with self.assertRaises(BadArgumentType):

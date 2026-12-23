@@ -335,9 +335,9 @@ Four things an embedder should know before treating this as finished:
   `Objects.learn` do, so an application that decodes an unregistered type should
   not rely on a byte-exact round trip until 11.4 is settled.
 * **`vfs` is written ahead of the node.** Its named VFSes, `mod.vfs.ref`, the
-  `Name` fields and the identity cap follow the wire spec of the ticket "VFS:
+  `Name` fields and the identity's limits follow the wire spec of the ticket "VFS:
   add named VFSes (every op takes a name)", and its type vectors are astral-go
-  pull request #246's own types, at `ed08bb35`, before that pull request
+  pull request #246's own types, at `72c6462a`, before that pull request
   merged. No node carrying named VFSes was queried (design amendment 11.21).
 * **`py.typed` ships and no type checker runs in this tree.** The annotations
   are there and are not machine-verified, and there is no CI: the three-tier

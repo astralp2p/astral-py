@@ -2,7 +2,7 @@
 // reads from tests/vectors/vfs_types.json, under that file's "Vectors" key.
 //
 // To run it, copy this file to cmd/vfsvectors/main.go in a tree of astral-go
-// ed08bb35 (git archive ed08bb35), the head of astral-go pull request #246,
+// 72c6462a (git archive 72c6462a), the head of astral-go pull request #246,
 // and run `go run ./cmd/vfsvectors` there. The SDK never builds or imports it.
 //
 // Every value is that tree's own api/vfs type, encoded by its own WriteTo,
@@ -87,9 +87,9 @@ func main() {
 		// nanoseconds wrap (test_api_auth pins that divergence).
 		vec("entry_zero", &vfs.Entry{ModTime: epoch, CreationTime: epoch}, false),
 		vec("info_full", &vfs.Info{
-			VFS: vfsID, Name: "notes", Root: *id, Usage: 6, Quota: 1073741824, Inodes: 1,
+			VFS: vfsID, Name: "notes", Root: *id, Usage: 12, Quota: 1073741824, Inodes: 3,
 			InodeLimit: 1000000, Evaluator: "astral://03b2704948bb2e4603ccb1bcd5f01f5df9aa52cbf94b6b54a3978df81185bd7ae1:vfs.authorize",
-			IdentityUsage: 12, IdentityQuota: 4294967296, IdentityInodes: 3, IdentityInodeLimit: 5000,
+			VFSUsage: 6, VFSInodes: 1, VFSCount: 2, VFSLimit: 16,
 		}, true),
 		vec("info_zero", &vfs.Info{}, false),
 		vec("ref_full", &vfs.Ref{VFS: vfsID, Name: "default"}, true),
